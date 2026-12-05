@@ -1,4 +1,4 @@
-import { forwardBackend } from "../../../../_lib/proxy";
+import { forwardBackend } from "../../../_lib/proxy";
 
 export async function POST(request: Request, context: { params: Promise<{ notificationId: string }> }) {
   const { notificationId } = await context.params;
