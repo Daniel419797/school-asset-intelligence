@@ -14,7 +14,7 @@ use axum::{
 };
 use sai_contracts::{Capability, ModuleId, ModuleManifest};
 use sai_identity::{IdentityError, IssuedSession, PgIdentityRepository, StaffAdminEvent, StaffPrincipal, StaffRole, StaffUserSummary};
-use sai_audit::{AuditError, AuditFindingEvent, AuditFindingWorkflow, AuditRunDetail, AuditRunSummary, AuditSummary, AuditFindingException, AuditFindingExceptionEvent, ReportExportEvent, StaffNotification, OperationalTrends, CreateScheduledReportSchedule, ScheduledReportSchedule, ScheduledReportRunSummary, ScheduledReportRun, DuplicateCandidateEvidence, DuplicateInvestigation, DuplicateInvestigationEvent, PgAuditRepository};
+use sai_audit::{AuditError, AuditFindingEvent, AuditFindingWorkflow, AuditRunDetail, AuditRunSummary, AuditSummary, AuditFindingException, AuditFindingExceptionEvent, ReportExportEvent, StaffNotification, OperationalTrends, CreateScheduledReportSchedule, ScheduledReportSchedule, ScheduledReportRunSummary, ScheduledReportRun, ScheduledReportAccessEvent, DuplicateCandidateEvidence, DuplicateInvestigation, DuplicateInvestigationEvent, PgAuditRepository};
 use sai_discovery::{AgentAssetLink, AgentEnrollment, AgentEnrollmentInput, AgentLinkEvent, AgentPrincipal, AgentSummary, BatchResult, ClaimedScanJob, CreateScanBatchInput, DeviceObservation, DiscoveryError, LatestAgentObservation, LinkedAgentObservation, ObservationInput, PgDiscoveryRepository, ScanBatchSummary, ScanRun, ScanRunSummary};
 use sai_inventory::{ActorKind, Asset, AssetCondition, AssetHistoryEntry, AssetLifecycle, AssetPage, AssetQrEvent, AuditActor, CreateAsset, InventoryError, IssuedQrLabel, PgInventoryRepository, AssetMaintenanceRecord, CreateMaintenanceRecord};
 use sai_kernel::{
@@ -1289,11 +1289,23 @@ async fn get_scheduled_report_run(
     headers: axum::http::HeaderMap,
     Path(run_id): Path<Uuid>,
 ) -> Result<Json<ScheduledReportRun>, ApiError> {
-    let _staff = require_staff(&state, &headers).await?;
+    let staff = require_staff(&state, &headers).await?;
     let repository = state.audit.as_ref().ok_or(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "audit service is unavailable"))?;
-    repository.get_report_run(run_id).await?
-        .map(Json)
-        .ok_or(ApiError::new(StatusCode::NOT_FOUND, "scheduled report archive not found"))
+    let archive = repository.get_report_run(run_id).await?
+        .ok_or(ApiError::new(StatusCode::NOT_FOUND, "scheduled report archive not found"))?;
+    repository.record_report_archive_access(staff.id, run_id).await?
+        .ok_or(ApiError::new(StatusCode::NOT_FOUND, "scheduled report archive not found"))?;
+    Ok(Json(archive))
+}
+
+async fn list_scheduled_report_access(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Query(query): Query<AuditRunsQuery>,
+) -> Result<Json<Vec<ScheduledReportAccessEvent>>, ApiError> {
+    let _manager = require_inventory_manager(&state, &headers).await?;
+    let repository = state.audit.as_ref().ok_or(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "audit service is unavailable"))?;
+    Ok(Json(repository.list_report_archive_access(query.limit.unwrap_or(50)).await?))
 }
 
 async fn list_report_exports(
@@ -1840,6 +1852,7 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/reports/schedules/{schedule_id}/enabled", patch(set_report_schedule_enabled))
         .route("/api/v1/reports/scheduled-runs", get(list_scheduled_report_runs))
         .route("/api/v1/reports/scheduled-runs/{run_id}", get(get_scheduled_report_run))
+        .route("/api/v1/reports/archive-access", get(list_scheduled_report_access))
         .route("/api/v1/reports/trends", get(operational_trends))
         .route("/api/v1/notifications", get(list_notifications))
         .route("/api/v1/notifications/{notification_id}/read", post(mark_notification_read))
