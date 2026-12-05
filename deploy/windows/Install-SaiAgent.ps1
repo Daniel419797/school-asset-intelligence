@@ -27,9 +27,16 @@ $configPath = Join-Path $installRoot "agent-config.json"
 $runnerPath = Join-Path $installRoot "Run-SaiAgent.ps1"
 Copy-Item -LiteralPath $AgentExecutable -Destination $executablePath -Force
 
+$tokenBytes = [Text.Encoding]::UTF8.GetBytes($AgentToken)
+$protectedToken = [Security.Cryptography.ProtectedData]::Protect(
+    $tokenBytes,
+    $null,
+    [Security.Cryptography.DataProtectionScope]::LocalMachine
+)
+[Array]::Clear($tokenBytes, 0, $tokenBytes.Length)
 $config = [ordered]@{
     serverUrl = $ServerUrl.TrimEnd("/")
-    agentToken = $AgentToken
+    agentTokenProtected = [Convert]::ToBase64String($protectedToken)
     stateDatabase = (Join-Path $installRoot "agent-state.db")
 }
 $config | ConvertTo-Json | Set-Content -LiteralPath $configPath -Encoding UTF8
@@ -39,7 +46,14 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $config = Get-Content -LiteralPath (Join-Path $root "agent-config.json") -Raw | ConvertFrom-Json
 $env:SAI_SERVER_URL = [string]$config.serverUrl
-$env:SAI_AGENT_TOKEN = [string]$config.agentToken
+$protectedToken = [Convert]::FromBase64String([string]$config.agentTokenProtected)
+$tokenBytes = [Security.Cryptography.ProtectedData]::Unprotect(
+    $protectedToken,
+    $null,
+    [Security.Cryptography.DataProtectionScope]::LocalMachine
+)
+$env:SAI_AGENT_TOKEN = [Text.Encoding]::UTF8.GetString($tokenBytes)
+[Array]::Clear($tokenBytes, 0, $tokenBytes.Length)
 $env:SAI_AGENT_STATE_DB = [string]$config.stateDatabase
 & (Join-Path $root "sai-agent.exe")
 exit $LASTEXITCODE
