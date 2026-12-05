@@ -6,5 +6,10 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+async-trait = "0.1"
 sai-contracts = { path = "../contracts" }
+serde_json = "1"
 thiserror.workspace = true
+tokio = { version = "1", features = ["sync", "macros", "rt", "time"] }
+tracing = "0.1"
+uuid.workspace = true
