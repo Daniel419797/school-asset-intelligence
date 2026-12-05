@@ -91,7 +91,7 @@ fn open_queue() -> Result<Connection> {
     }
     if !names.iter().any(|name| name == "next_attempt_at") {
         connection.execute(
-            "ALTER TABLE observation_queue ADD COLUMN next_attempt_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP",
+            "ALTER TABLE observation_queue ADD COLUMN next_attempt_at TEXT NOT NULL DEFAULT '1970-01-01 00:00:00'",
             [],
         )?;
     }
