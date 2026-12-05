@@ -36,9 +36,14 @@ The browser never receives the Rust bearer token. The Next.js route handlers kee
 - Asset registration for administrators and inventory managers.
 - Condition and lifecycle updates for authorized staff, each requiring an audit reason.
 - Asset history timeline showing actor, action, reason, and timestamp.
+- Append-only maintenance and repair records with work type, description, performer/vendor, date, and optional NGN cost.
+- Device-local IndexedDB queue for offline condition, lifecycle, and location edits, with ordered synchronization and explicit conflict review.
 - Administrator staff access page for account creation, role changes, deactivation, and immutable administration history.
 - Candidate observation history and reason-bearing agent-to-asset reconciliation.
 - Scanner agent enrollment/revocation, one-time token display, and device-location assignment.
 - Live audit review page for new discoveries, repeated hostnames, never-observed/stale/missing linked devices, and damaged assets.\n- Print-ready inventory and audit report; staff can save it as PDF using the browser print dialog.
 
 The installable PWA shell supports phone-camera QR scans, authenticated asset resolution, printable/revocable labels, and reason-bearing condition, lifecycle, and location edits. QR bearer tokens stay in URL fragments and are submitted in POST bodies, not URL paths. Mobile edits are stored in IndexedDB when offline or when the API is temporarily unavailable. On reconnection, the queue submits edits in order using the asset version captured at edit time; after a successful update, only the next queued edit for that asset is rebased to the returned server version. Concurrent changes by another staff member become visible conflicts and are never silently overwritten. Staff can review, retry synchronization, or explicitly remove queued conflicts at `/offline`. The Constellation combines canonical assets with the latest observation from each active scanner agent. New devices appear as unmatched candidates; staff can inspect observation history and manually link a candidate to one existing asset with an audited reason. Linked devices show online, stale (24 hours), and missing (7 days) states. Administrators can enroll and revoke agents from the Agent Fleet page.
+
+
+See [mobile offline field operations](../../docs/mobile-offline-operations.md) and [maintenance records](../../docs/maintenance-records.md) for operational behaviour and limitations.
