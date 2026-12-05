@@ -446,3 +446,25 @@ td small { color: var(--muted); margin-top: 4px; font-size: 9px; }
   .audit-review-buttons { width:100%; }
   .audit-review-buttons button { flex:1; }
 }
+
+
+.audit-duplicate-review {
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid var(--border, #343a46);
+  border-radius: 12px;
+  display: grid;
+  gap: .75rem;
+}
+.audit-duplicate-review > strong { font-size: .9rem; }
+.audit-duplicate-review .audit-review-controls { margin-top: 0; }
+.audit-duplicate-review select,
+.audit-duplicate-review input {
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid var(--border, #343a46);
+  border-radius: 8px;
+  padding: .55rem .7rem;
+  background: var(--surface, #11151c);
+  color: inherit;
+}
