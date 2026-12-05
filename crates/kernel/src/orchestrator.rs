@@ -246,9 +246,9 @@ mod tests {
             test_module("audit", &["inventory"], events.clone(), false),
             test_module("inventory", &[], events.clone(), false),
         ];
-        let mut orchestrator = ModuleOrchestrator::new(
-            modules, &[Capability::PublishEvents].into_iter().collect(),
-        ).unwrap();
+        let mut orchestrator =
+            ModuleOrchestrator::new(modules, &[Capability::PublishEvents].into_iter().collect())
+                .unwrap();
 
         orchestrator.start().await.unwrap();
         assert!(orchestrator.status().iter().all(|item| item.state == ModuleState::Ready));
@@ -272,10 +272,20 @@ mod tests {
         ).unwrap();
 
         assert!(orchestrator.start().await.is_err());
-        assert!(matches!(orchestrator.start().await, Err(OrchestratorError::AlreadyStarted)));
-        assert_eq!(*events.lock().unwrap(), vec![
-            "init:inventory", "init:audit", "start:inventory", "start:audit", "stop:inventory",
-        ]);
+        assert!(matches!(
+            orchestrator.start().await,
+            Err(OrchestratorError::AlreadyStarted)
+        ));
+        assert_eq!(
+            *events.lock().unwrap(),
+            vec![
+                "init:inventory",
+                "init:audit",
+                "start:inventory",
+                "start:audit",
+                "stop:inventory",
+            ]
+        );
     }
 
     #[test]
