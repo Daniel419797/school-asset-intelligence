@@ -46,7 +46,7 @@ The agent reports observations as untrusted discovery evidence. It never creates
 3. Run an elevated PowerShell session on the laptop and execute:
 
    ```powershell
-   .\\Install-SaiScanner.ps1 -PackageSource \\\\school-server\\packages\\sai-scanner.exe -ServerUrl https://inventory.school.local
+   .\\scripts\\Install-SaiScanner.ps1 -PackageSource \\\\school-server\\packages\\sai-scanner.exe -ServerUrl https://inventory.school.local
    ```
 
 4. Paste the one-time token when the hidden prompt appears. The installer creates a six-hour Windows Scheduled Task and starts the first scan.
