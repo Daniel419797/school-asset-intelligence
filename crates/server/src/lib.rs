@@ -1346,6 +1346,15 @@ struct ScanRunsQuery {
     limit: Option<i64>,
 }
 
+async fn scan_run_observations(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(scan_run_id): Path<Uuid>,
+) -> Result<Json<Vec<DeviceObservation>>, ApiError> {
+    let _staff = require_staff(&state, &headers).await?;
+    Ok(Json(discovery_repository(&state)?.observations_for_scan(scan_run_id).await?))
+}
+
 async fn list_scan_runs(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
@@ -1622,6 +1631,7 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/agents/{agent_id}/link-history", get(agent_link_history))
         .route("/api/v1/agents/{agent_id}/observations", get(agent_observations))
         .route("/api/v1/scans", get(list_scan_runs))
+        .route("/api/v1/scans/{scan_run_id}/observations", get(scan_run_observations))
         .route("/api/v1/agent/scans", post(start_agent_scan))
         .route("/api/v1/agent/scans/{scan_run_id}/observations", post(submit_agent_observations))
         .route("/api/v1/agent/scans/{scan_run_id}/complete", post(complete_agent_scan))
