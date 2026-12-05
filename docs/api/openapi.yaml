@@ -867,6 +867,27 @@ paths:
         "403": { description: Permission denied }
         "404": { description: Asset not found }
         "409": { description: Invalid lifecycle transition }
+  /api/v1/sync/status:
+    get:
+      summary: Read synchronization consumer status
+      description: Inventory managers and administrators can inspect pending domain events and local archive checkpoint activity. This endpoint does not enable remote replication.
+      responses:
+        "200":
+          description: Current local archive consumer status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pending_events, archived_events, aggregate_streams, consumer_checkpoints]
+                properties:
+                  pending_events: { type: integer, format: int64 }
+                  archived_events: { type: integer, format: int64 }
+                  aggregate_streams: { type: integer, format: int64 }
+                  consumer_checkpoints: { type: integer, format: int64 }
+                  last_processed_at: { type: string, format: date-time, nullable: true }
+        "401": { description: Authentication required }
+        "403": { description: Inventory management permission required }
+        "503": { description: Synchronization service unavailable }
 components:
   securitySchemes:
     AgentBearer:
