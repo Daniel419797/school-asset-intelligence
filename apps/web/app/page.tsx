@@ -102,13 +102,13 @@ export default function HomePage() {
     0,
   );
 
-  async function fetchHistory(assetId: string): Promise<AssetHistory[]> {
+  const fetchHistory = useCallback(async (assetId: string): Promise<AssetHistory[]> => {
     const response = await fetch("/api/inventory/assets/" + assetId + "/history", { cache: "no-store" });
     if (!response.ok) return [];
     return response.json();
-  }
+  }, []);
 
-  async function openAsset(assetId: string) {
+  const openAsset = useCallback(async (assetId: string) => {
     setSelectedCandidate(null);
     try {
       const responses = await Promise.all([
@@ -121,7 +121,16 @@ export default function HomePage() {
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to open asset.");
     }
-  }
+  }, [fetchHistory]);
+
+  useEffect(() => {
+    if (!staff) return;
+    const assetId = new URLSearchParams(window.location.search).get("assetId");
+    if (assetId) {
+      void openAsset(assetId);
+      window.history.replaceState(null, "", "/");
+    }
+  }, [staff, openAsset]);
 
   function openNode(node: ConstellationNode) {
     if (node.node_kind === "registered_asset") {
