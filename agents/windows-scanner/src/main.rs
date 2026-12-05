@@ -1,6 +1,7 @@
 use std::{
     env,
     fs,
+    io::Read,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -248,8 +249,7 @@ fn load_agent_token() -> Result<String> {
     token_protection::unprotect(&protected)
 }
 
-fn provision_token() -> Result<()> {
-    let token = rpassword::prompt_password("Paste the one-time scanner agent token: ")?;
+fn store_agent_token(token: &str) -> Result<()> {
     if !(32..=128).contains(&token.len()) {
         bail!("agent token has an invalid length");
     }
@@ -263,6 +263,17 @@ fn provision_token() -> Result<()> {
     println!("Protected agent token saved to {}", path.display());
     println!("The raw token was not written to disk.");
     Ok(())
+}
+
+fn provision_token() -> Result<()> {
+    let token = rpassword::prompt_password("Paste the one-time scanner agent token: ")?;
+    store_agent_token(&token)
+}
+
+fn provision_token_from_stdin() -> Result<()> {
+    let mut token = String::new();
+    std::io::stdin().read_to_string(&mut token)?;
+    store_agent_token(token.trim())
 }
 
 fn endpoint(base: &Url, path: &str) -> Result<Url> {
@@ -561,6 +572,9 @@ async fn main() -> Result<()> {
     let command = env::args().nth(1).unwrap_or_else(|| "scan".to_owned());
     if command == "provision" {
         return provision_token();
+    }
+    if command == "provision-stdin" {
+        return provision_token_from_stdin();
     }
 
     let config = load_config()?;
