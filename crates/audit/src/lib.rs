@@ -329,7 +329,7 @@ impl PgAuditRepository {
     }
 
     /// Persist a point-in-time audit result. Each run and its evidence are immutable.
-    pub async fn create_run(&self) -> Result<AuditRunDetail, AuditError> {
+    pub async fn create_run(&self, actor_staff_id: Option<Uuid>) -> Result<AuditRunDetail, AuditError> {
         let snapshot = self.snapshot().await?;
         let run_id = Uuid::new_v4();
         let mut transaction = self.pool.begin().await?;
@@ -396,8 +396,8 @@ impl PgAuditRepository {
                 aggregate_id: run_id,
                 event_type: "audit.run_created".into(),
                 schema_version: 1,
-                actor_kind: "system".into(),
-                actor_id: None,
+                actor_kind: if actor_staff_id.is_some() { "staff" } else { "system" }.into(),
+                actor_id: actor_staff_id,
                 causation_id: None,
                 correlation_id: Some(run_id),
                 payload: serde_json::json!({ "run": run, "findings": snapshot.findings }),
@@ -1718,7 +1718,7 @@ impl PgAuditRepository {
         let run_id = Uuid::new_v4();
         let started_at = Utc::now();
         let (status, payload, error_message, total, high, medium, low) =
-            match self.create_run().await {
+            match self.create_run(None).await {
                 Ok(audit_run) => match self.operational_trends(30).await {
                     Ok(trends) => {
                         let assets = sqlx::query_as::<_, ScheduledAssetSummary>(
