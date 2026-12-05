@@ -4,7 +4,7 @@ A local-first asset inventory and audit platform for schools and other multi-dev
 
 School Asset Intelligence is being designed to make it possible to discover, identify, track, audit, and report on school-owned devices across a local network. Its first deployment target is a school environment with 100+ Windows laptops, shared staff access, and intermittent access to the person responsible for operating the system.
 
-> **Project status:** Architecture and specification phase. The system is not yet implemented or production-ready. Features described here are design goals, not claims of existing functionality.
+> **Project status:** Early implementation. The Rust contracts, kernel registry, lifecycle orchestrator, event bus, and initial HTTP host are under active development. Inventory persistence, authentication, scanner workflows, and school deployment are not yet implemented; this is not production-ready.
 
 ## Why this project exists
 
@@ -57,7 +57,7 @@ These are initial choices, subject to validation with working prototypes and dep
 - `docs/engineering/` — module contracts and engineering rules.
 - `docs/security/` — threat model and security requirements.
 - `apps/` — planned user-facing applications.
-- `crates/` — planned Rust workspace crates.
+- `crates/` — Rust workspace, shared contracts, kernel, and executable server host.
 - `agents/` — planned device discovery agents.
 - `deploy/` — planned deployment and operations assets.
 
@@ -84,9 +84,9 @@ To activate CI, connect this GitHub repository to CircleCI and enable the projec
 
 ## Current milestone
 
-**M0 — Architecture foundation**
+**M1 — Core kernel and workspace (in progress)**
 
-The current work defines system boundaries, module contracts, local-first behaviour, and security requirements before implementation begins. See [Architecture overview](docs/architecture/overview.md) and the [implementation roadmap](docs/architecture/roadmap.md).
+The workspace now contains shared contracts, module registration and capability validation, lifecycle orchestration, a bounded in-process event bus, and an executable Axum host with liveness, readiness, and module-status endpoints. The server binds to loopback by default. See [Architecture overview](docs/architecture/overview.md), the [implementation roadmap](docs/architecture/roadmap.md), and [server instructions](crates/server/README.md).
 
 ## Data and privacy
 
