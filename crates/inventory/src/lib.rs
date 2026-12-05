@@ -9,7 +9,7 @@ use chrono::{DateTime, Utc};
 use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{postgres::PgPoolOptions, FromRow, PgPool};
+use sqlx::{postgres::PgPoolOptions, FromRow, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error)]
@@ -20,6 +20,8 @@ pub enum InventoryError {
     NotFound(Uuid),
     #[error("asset changed since this update was prepared")]
     Conflict,
+    #[error("idempotency key was already used with a different request")]
+    IdempotencyConflict,
     #[error("invalid asset lifecycle transition from {from:?} to {to:?}")]
     InvalidLifecycleTransition { from: AssetLifecycle, to: AssetLifecycle },
     #[error("asset code already exists: {0}")]
@@ -400,9 +402,23 @@ impl PgInventoryRepository {
         reason: &str,
         actor: AuditActor,
         expected_updated_at: DateTime<Utc>,
+        mutation_id: Uuid,
     ) -> Result<Asset, InventoryError> {
         validate_reason(reason)?;
         let mut transaction = self.pool.begin().await?;
+        let staff_id = actor.id.ok_or_else(|| InventoryError::Validation("staff actor required for idempotent asset mutation".into()))?;
+        let (request_hash, replay) = prepare_mutation(
+            &mut transaction,
+            staff_id,
+            "condition",
+            mutation_id,
+            id,
+            serde_json::json!({ "value": condition, "reason": reason.trim(), "expected_updated_at": expected_updated_at }),
+        ).await?;
+        if let Some(asset) = replay {
+            transaction.commit().await?;
+            return Ok(asset);
+        }
         let previous = sqlx::query_as::<_, Asset>(
             r#"
             SELECT id, asset_code, name, category, manufacturer, model,
@@ -421,6 +437,7 @@ impl PgInventoryRepository {
             return Err(InventoryError::Conflict);
         }
         if previous.condition == condition {
+            store_mutation_receipt(&mut transaction, staff_id, "condition", mutation_id, id, &request_hash, &previous).await?;
             transaction.commit().await?;
             return Ok(previous);
         }
@@ -450,6 +467,7 @@ impl PgInventoryRepository {
         )
         .await?;
 
+        store_mutation_receipt(&mut transaction, staff_id, "condition", mutation_id, id, &request_hash, &updated).await?;
         transaction.commit().await?;
         Ok(updated)
     }
@@ -461,10 +479,24 @@ impl PgInventoryRepository {
         reason: &str,
         actor: AuditActor,
         expected_updated_at: DateTime<Utc>,
+        mutation_id: Uuid,
     ) -> Result<Asset, InventoryError> {
         validate_required("location", location, 120)?;
         validate_required("reason", reason, 500)?;
         let mut transaction = self.pool.begin().await?;
+        let staff_id = actor.id.ok_or_else(|| InventoryError::Validation("staff actor required for idempotent asset mutation".into()))?;
+        let (request_hash, replay) = prepare_mutation(
+            &mut transaction,
+            staff_id,
+            "location",
+            mutation_id,
+            id,
+            serde_json::json!({ "value": location.trim(), "reason": reason.trim(), "expected_updated_at": expected_updated_at }),
+        ).await?;
+        if let Some(asset) = replay {
+            transaction.commit().await?;
+            return Ok(asset);
+        }
         let previous = sqlx::query_as::<_, Asset>(
             r#"
             SELECT id, asset_code, name, category, manufacturer, model,
@@ -483,6 +515,7 @@ impl PgInventoryRepository {
             return Err(InventoryError::Conflict);
         }
         if previous.location == location.trim() {
+            store_mutation_receipt(&mut transaction, staff_id, "location", mutation_id, id, &request_hash, &previous).await?;
             transaction.commit().await?;
             return Ok(previous);
         }
@@ -512,6 +545,7 @@ impl PgInventoryRepository {
         )
         .await?;
 
+        store_mutation_receipt(&mut transaction, staff_id, "location", mutation_id, id, &request_hash, &updated).await?;
         transaction.commit().await?;
         Ok(updated)
     }
@@ -523,9 +557,23 @@ impl PgInventoryRepository {
         reason: &str,
         actor: AuditActor,
         expected_updated_at: DateTime<Utc>,
+        mutation_id: Uuid,
     ) -> Result<Asset, InventoryError> {
         validate_reason(reason)?;
         let mut transaction = self.pool.begin().await?;
+        let staff_id = actor.id.ok_or_else(|| InventoryError::Validation("staff actor required for idempotent asset mutation".into()))?;
+        let (request_hash, replay) = prepare_mutation(
+            &mut transaction,
+            staff_id,
+            "lifecycle",
+            mutation_id,
+            id,
+            serde_json::json!({ "value": lifecycle, "reason": reason.trim(), "expected_updated_at": expected_updated_at }),
+        ).await?;
+        if let Some(asset) = replay {
+            transaction.commit().await?;
+            return Ok(asset);
+        }
         let previous = sqlx::query_as::<_, Asset>(
             r#"
             SELECT id, asset_code, name, category, manufacturer, model,
@@ -544,6 +592,7 @@ impl PgInventoryRepository {
             return Err(InventoryError::Conflict);
         }
         if previous.lifecycle == lifecycle {
+            store_mutation_receipt(&mut transaction, staff_id, "lifecycle", mutation_id, id, &request_hash, &previous).await?;
             transaction.commit().await?;
             return Ok(previous);
         }
@@ -579,6 +628,7 @@ impl PgInventoryRepository {
         )
         .await?;
 
+        store_mutation_receipt(&mut transaction, staff_id, "lifecycle", mutation_id, id, &request_hash, &updated).await?;
         transaction.commit().await?;
         Ok(updated)
     }
@@ -880,6 +930,65 @@ async fn insert_qr_event(
     .bind(actor_staff_id)
     .bind(action)
     .bind(reason)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
+
+async fn prepare_mutation(
+    transaction: &mut Transaction<'_, Postgres>,
+    staff_id: Uuid,
+    operation: &str,
+    mutation_id: Uuid,
+    asset_id: Uuid,
+    request: serde_json::Value,
+) -> Result<(Vec<u8>, Option<Asset>), InventoryError> {
+    let canonical = serde_json::to_vec(&(operation, asset_id, request))?;
+    let request_hash = Sha256::digest(canonical).to_vec();
+    let lock_material = Sha256::digest(format!("{staff_id}:{operation}:{mutation_id}").as_bytes());
+    let lock_key = i64::from_be_bytes(lock_material[..8].try_into().expect("SHA-256 prefix"));
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(lock_key)
+        .execute(&mut **transaction)
+        .await?;
+
+    let existing = sqlx::query_as::<_, (Vec<u8>, serde_json::Value)>(
+        "SELECT request_hash, response FROM asset_mutation_receipts WHERE staff_id = $1 AND operation = $2 AND mutation_id = $3"
+    )
+    .bind(staff_id)
+    .bind(operation)
+    .bind(mutation_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+
+    if let Some((stored_hash, response)) = existing {
+        if stored_hash != request_hash {
+            return Err(InventoryError::IdempotencyConflict);
+        }
+        return Ok((request_hash, Some(serde_json::from_value(response)?)));
+    }
+    Ok((request_hash, None))
+}
+
+async fn store_mutation_receipt(
+    transaction: &mut Transaction<'_, Postgres>,
+    staff_id: Uuid,
+    operation: &str,
+    mutation_id: Uuid,
+    asset_id: Uuid,
+    request_hash: &[u8],
+    response: &Asset,
+) -> Result<(), InventoryError> {
+    sqlx::query(
+        "INSERT INTO asset_mutation_receipts (staff_id, operation, mutation_id, asset_id, request_hash, response) VALUES ($1, $2, $3, $4, $5, $6)"
+    )
+    .bind(staff_id)
+    .bind(operation)
+    .bind(mutation_id)
+    .bind(asset_id)
+    .bind(request_hash)
+    .bind(serde_json::to_value(response)?)
     .execute(&mut **transaction)
     .await?;
     Ok(())
