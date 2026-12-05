@@ -1,0 +1,89 @@
+# School Asset Intelligence
+
+A local-first asset inventory and audit platform for schools and other multi-device environments.
+
+School Asset Intelligence is being designed to make it possible to discover, identify, track, audit, and report on school-owned devices across a local network. Its first deployment target is a school environment with 100+ Windows laptops, shared staff access, and intermittent access to the person responsible for operating the system.
+
+> **Project status:** Architecture and specification phase. The system is not yet implemented or production-ready. Features described here are design goals, not claims of existing functionality.
+
+## Why this project exists
+
+Manual asset registers become unreliable when devices move, are repaired, renamed, replaced, or disappear from a routine inspection. This project aims to provide a repeatable evidence trail for the state of an institution's assets.
+
+The initial scope includes:
+
+- A central inventory service and staff dashboard.
+- A lightweight Windows scanner that discovers approved device information and submits it over the school Wi-Fi/LAN.
+- Batch collection for auditing multiple devices.
+- QR-based physical identification, with phone-based scanning and controlled editing.
+- Audit comparisons that flag newly observed, missing, duplicated, changed, and damaged assets for human review.
+- Asset history, assignments, maintenance records, and accountability.
+- PDF reports and shared staff access.
+- Local operation when internet access is unavailable, with safe synchronization when connectivity returns.
+
+## Architectural direction
+
+The backend will be Rust-first and use a **microkernel-inspired modular monolith**:
+
+- A small core owns identity, authorization, module registration, configuration, API boundaries, and reliable event dispatch.
+- Domain modules own their behaviour and data boundaries.
+- Modules communicate through versioned contracts and events rather than reaching into one another's tables.
+- The first deployment is a single service for operational simplicity. Modules are not separate microservices.
+- Future third-party or independently developed extensions may be isolated with WebAssembly/WASI after the core is stable.
+
+This is an application architecture inspired by microkernel principles. It is not an operating-system microkernel.
+
+## Planned technology baseline
+
+| Area | Direction |
+|---|---|
+| Core/backend | Rust |
+| HTTP API | Axum |
+| Async runtime | Tokio |
+| Database access | SQLx |
+| Central database | PostgreSQL |
+| Local persistence and queued work | SQLite |
+| Windows discovery agent | Rust |
+| Web dashboard | Next.js + TypeScript |
+| Mobile field interface | Progressive Web App |
+| API contract | Versioned HTTP API and OpenAPI |
+| Extension isolation (future) | WebAssembly/WASI |
+
+These are initial choices, subject to validation with working prototypes and deployment tests.
+
+## Repository map
+
+- `docs/architecture/` — system structure and architecture decisions.
+- `docs/engineering/` — module contracts and engineering rules.
+- `docs/security/` — threat model and security requirements.
+- `apps/` — planned user-facing applications.
+- `crates/` — planned Rust workspace crates.
+- `agents/` — planned device discovery agents.
+- `deploy/` — planned deployment and operations assets.
+
+Directories for implementation will be introduced when their first working components are ready.
+
+## Development principles
+
+1. Local network operations must not depend on a cloud round trip.
+2. A loss of internet must not silently lose collected inventory evidence.
+3. Duplicate submissions and retries must be safe.
+4. Asset identity must not depend only on a computer's hostname.
+5. Audit findings are evidence for review, not automatic declarations of loss or damage.
+6. Every important change must have an attributable audit record.
+7. Modules must have explicit contracts, permissions, ownership, and tests.
+8. Security and privacy must be designed before collecting device data.
+9. Deployment must be portable from a developer machine to a permanent school host.
+10. Features are complete only when tested against realistic LAN and failure scenarios.
+
+## Current milestone
+
+**M0 — Architecture foundation**
+
+The current work defines system boundaries, module contracts, local-first behaviour, and security requirements before implementation begins. See [Architecture overview](docs/architecture/overview.md) and the [implementation roadmap](docs/architecture/roadmap.md).
+
+## Data and privacy
+
+Do not commit real school records, student or staff personal data, device serial numbers, MAC addresses, credentials, tokens, private network details, database files, or production configuration. Use synthetic fixtures for examples and tests. Keep secrets in environment variables or a deployment secret store.
+
+The repository is public for portfolio visibility. Public visibility does not grant an open-source license; no license has been selected yet.
