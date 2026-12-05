@@ -81,6 +81,7 @@
 - [x] Expose new, stale, missing, and damaged states in the Constellation and audit review page.
 - [ ] Add duplicate-device review, finding acknowledgement/resolution, and exception workflows.
 - [x] Persist immutable audit run snapshots and expose authenticated create/list/retrieve APIs.
+- [x] Add dashboard access to saved runs, snapshot evidence, finding review state, reason-bearing transitions, and append-only review history.
 - [x] Flag shared hardware profiles across distinct scanner agents as low-severity human-review candidates; never auto-merge or label devices as duplicates from specifications alone.
 - [ ] Detect changed hardware profiles over time with an explicit evidence and confidence model.
 
