@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { AssetDetailPanel } from "./components/asset-detail-panel";
 import { ConstellationMap } from "./components/constellation-map";
+import { DiscoveryDetailPanel } from "./components/discovery-detail-panel";
 import { LoginScreen } from "./components/login-screen";
 import type { Asset, AssetCondition, ConstellationGroup, ConstellationSnapshot, Staff, AssetHistory } from "@/lib/types";
 
@@ -19,6 +20,7 @@ export default function HomePage() {
   const [department, setDepartment] = useState("all");
   const [location, setLocation] = useState("all");
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
+  const [selectedCandidate, setSelectedCandidate] = useState<ConstellationNode | null>(null);
   const [history, setHistory] = useState<AssetHistory[]>([]);
   const [showCreate, setShowCreate] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -80,7 +82,7 @@ export default function HomePage() {
         ...group,
         nodes: group.nodes.filter((node) =>
           !term ||
-          node.asset_code.toLowerCase().includes(term) ||
+          (node.asset_code ?? "").toLowerCase().includes(term) ||
           node.name.toLowerCase().includes(term) ||
           node.category.toLowerCase().includes(term),
         ),
@@ -107,6 +109,7 @@ export default function HomePage() {
   }
 
   async function openAsset(assetId: string) {
+    setSelectedCandidate(null);
     try {
       const responses = await Promise.all([
         fetch("/api/inventory/assets/" + assetId, { cache: "no-store" }),
@@ -117,6 +120,16 @@ export default function HomePage() {
       setHistory(responses[1]);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to open asset.");
+    }
+  }
+
+  function openNode(node: ConstellationNode) {
+    if (node.node_kind === "registered_asset") {
+      void openAsset(node.id);
+    } else {
+      setSelectedAsset(null);
+      setHistory([]);
+      setSelectedCandidate(node);
     }
   }
 
@@ -221,8 +234,8 @@ export default function HomePage() {
           </div>
 
           <section className="metric-row" aria-label="Inventory summary">
-            <div className="metric"><span>REGISTERED DEVICES</span><strong>{snapshot?.total_assets ?? "—"}</strong><small>Canonical asset records</small></div>
-            <div className="metric"><span>LOCATION GROUPS</span><strong>{allGroups.length}</strong><small>Department / location groups</small></div>
+            <div className="metric"><span>REGISTERED DEVICES</span><strong>{snapshot?.registered_assets ?? "—"}</strong><small>Canonical asset records</small></div>
+            <div className="metric"><span>NEW DISCOVERIES</span><strong>{snapshot?.discovered_candidates ?? 0}</strong><small>Unmatched scanner observations</small></div>
             <div className="metric"><span>CONDITION ALERTS</span><strong className={damagedCount ? "metric-alert" : ""}>{damagedCount}</strong><small>Human-reported damaged devices</small></div>
             <div className="metric"><span>IN REPAIR</span><strong>{repairCount}</strong><small>Assets in repair lifecycle</small></div>
           </section>
@@ -263,8 +276,9 @@ export default function HomePage() {
                     <span><i className="legend-damaged" />Damaged</span>
                     <span><i className="legend-repair" />In repair</span>
                     <span><i className="legend-retired" />Retired</span>
+                    <span><i className="legend-discovered" />New discovery</span>
                   </div>
-                  <ConstellationMap groups={filteredGroups} selectedId={selectedAsset?.id ?? null} onSelect={openAsset} />
+                  <ConstellationMap groups={filteredGroups} selectedId={selectedAsset?.id ?? selectedCandidate?.id ?? null} onSelect={openNode} />
                 </>
               )}
               {!loading && view === "list" && (
@@ -273,11 +287,11 @@ export default function HomePage() {
                     <thead><tr><th>Asset</th><th>Department / location</th><th>Condition</th><th>Lifecycle</th></tr></thead>
                     <tbody>
                       {visibleNodes.map((node) => (
-                        <tr key={node.id} className={selectedAsset?.id === node.id ? "row-selected" : ""} onClick={() => void openAsset(node.id)}>
-                          <td><strong>{node.asset_code}</strong><small>{node.name}</small></td>
+                        <tr key={node.id} className={selectedAsset?.id === node.id ? "row-selected" : ""} onClick={() => openNode(node)}>
+                          <td><strong>{node.asset_code ?? node.name}</strong><small>{node.node_kind === "discovered_candidate" ? "New discovery" : node.name}</small></td>
                           <td>{node.department}<small>{node.location}</small></td>
-                          <td><span className={"status-pill status-" + node.condition}>{node.condition}</span></td>
-                          <td>{node.lifecycle.replace("_", " ")}</td>
+                          <td>{node.condition ? <span className={"status-pill status-" + node.condition}>{node.condition}</span> : <span className="candidate-pill">Unassessed</span>}</td>
+                          <td>{node.lifecycle ? node.lifecycle.replace("_", " ") : "Discovered"}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -285,16 +299,25 @@ export default function HomePage() {
                   {visibleNodes.length === 0 && <div className="empty-state">No assets match the current filters.</div>}
                 </div>
               )}
-              <p className="data-note">Registered asset records only. Newly discovered devices and audit findings will appear when the scanner and audit modules are connected.</p>
+              <p className="data-note">Registered assets and latest scanner observations. Discovery candidates remain unmatched until a staff member reviews and registers them.</p>
             </section>
 
-            <AssetDetailPanel
-              asset={selectedAsset}
-              history={history}
-              staff={staff}
-              onClose={() => { setSelectedAsset(null); setHistory([]); }}
-              onUpdated={refreshSelected}
-            />
+            {selectedCandidate ? (
+              <DiscoveryDetailPanel
+                candidate={selectedCandidate}
+                department={filteredGroups.find((group) => group.nodes.some((node) => node.id === selectedCandidate.id))?.department ?? "Unassigned"}
+                location={filteredGroups.find((group) => group.nodes.some((node) => node.id === selectedCandidate.id))?.location ?? "Unassigned"}
+                onClose={() => setSelectedCandidate(null)}
+              />
+            ) : (
+              <AssetDetailPanel
+                asset={selectedAsset}
+                history={history}
+                staff={staff}
+                onClose={() => { setSelectedAsset(null); setHistory([]); }}
+                onUpdated={refreshSelected}
+              />
+            )}
           </div>
         </main>
       </div>
