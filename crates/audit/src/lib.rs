@@ -11,6 +11,8 @@ use uuid::Uuid;
 pub enum AuditError {
     #[error("audit query failed: {0}")]
     Database(#[from] sqlx::Error),
+    #[error("audit snapshot serialization failed: {0}")]
+    Serialization(#[from] serde_json::Error),
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -25,6 +27,23 @@ pub struct AuditFinding {
     pub agent_ids: Vec<Uuid>,
     pub hostname: Option<String>,
     pub detected_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct AuditRunSummary {
+    pub id: Uuid,
+    pub generated_at: DateTime<Utc>,
+    pub total_findings: i32,
+    pub high_findings: i32,
+    pub medium_findings: i32,
+    pub low_findings: i32,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AuditRunDetail {
+    pub run: AuditRunSummary,
+    pub findings: Vec<AuditFinding>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -102,6 +121,112 @@ impl PgAuditRepository {
 
     pub fn from_pool(pool: PgPool) -> Self {
         Self { pool }
+    }
+
+    /// Persist a point-in-time audit result. Each run and its evidence are immutable.
+    pub async fn create_run(&self) -> Result<AuditRunDetail, AuditError> {
+        let snapshot = self.snapshot().await?;
+        let run_id = Uuid::new_v4();
+        let mut transaction = self.pool.begin().await?;
+        let run = sqlx::query_as::<_, AuditRunSummary>(
+            r#"
+            INSERT INTO audit_runs (
+                id, generated_at, total_findings,
+                high_findings, medium_findings, low_findings
+            )
+            VALUES ($1, $2, $3, $4, $5, $6)
+            RETURNING id, generated_at, total_findings,
+                      high_findings, medium_findings, low_findings, created_at
+            "#,
+        )
+        .bind(run_id)
+        .bind(snapshot.generated_at)
+        .bind(snapshot.total_findings as i32)
+        .bind(snapshot.high as i32)
+        .bind(snapshot.medium as i32)
+        .bind(snapshot.low as i32)
+        .fetch_one(&mut *transaction)
+        .await?;
+
+        for finding in &snapshot.findings {
+            sqlx::query(
+                r#"
+                INSERT INTO audit_run_findings (
+                    id, run_id, finding_key, finding_type, severity, finding
+                )
+                VALUES ($1, $2, $3, $4, $5, $6)
+                "#,
+            )
+            .bind(Uuid::new_v4())
+            .bind(run_id)
+            .bind(&finding.id)
+            .bind(&finding.finding_type)
+            .bind(&finding.severity)
+            .bind(serde_json::to_value(finding)?)
+            .execute(&mut *transaction)
+            .await?;
+        }
+
+        transaction.commit().await?;
+        Ok(AuditRunDetail {
+            run,
+            findings: snapshot.findings,
+        })
+    }
+
+    /// Return recent immutable audit run metadata, newest first.
+    pub async fn list_runs(&self, limit: i64) -> Result<Vec<AuditRunSummary>, AuditError> {
+        let limit = limit.clamp(1, 100);
+        Ok(sqlx::query_as::<_, AuditRunSummary>(
+            r#"
+            SELECT id, generated_at, total_findings,
+                   high_findings, medium_findings, low_findings, created_at
+            FROM audit_runs
+            ORDER BY generated_at DESC, id DESC
+            LIMIT $1
+            "#,
+        )
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Retrieve a previously persisted audit snapshot without recomputing it.
+    pub async fn get_run(&self, run_id: Uuid) -> Result<Option<AuditRunDetail>, AuditError> {
+        let run = sqlx::query_as::<_, AuditRunSummary>(
+            r#"
+            SELECT id, generated_at, total_findings,
+                   high_findings, medium_findings, low_findings, created_at
+            FROM audit_runs
+            WHERE id = $1
+            "#,
+        )
+        .bind(run_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        let Some(run) = run else {
+            return Ok(None);
+        };
+
+        let rows = sqlx::query_scalar::<_, serde_json::Value>(
+            r#"
+            SELECT finding
+            FROM audit_run_findings
+            WHERE run_id = $1
+            ORDER BY CASE severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
+                     recorded_at ASC, id ASC
+            "#,
+        )
+        .bind(run_id)
+        .fetch_all(&self.pool)
+        .await?;
+        let findings = rows
+            .into_iter()
+            .map(serde_json::from_value)
+            .collect::<Result<Vec<AuditFinding>, _>>()?;
+
+        Ok(Some(AuditRunDetail { run, findings }))
     }
 
     pub async fn snapshot(&self) -> Result<AuditSummary, AuditError> {
