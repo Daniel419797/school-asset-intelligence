@@ -27,6 +27,6 @@ The scanner does not collect serial numbers, MAC addresses, hardware UUIDs, user
 
 ## Delivery semantics
 
-Agents create a scan run using a stable external run UUID. Repeating the same request returns the existing run. Each observation carries an idempotency UUID unique to the agent. Duplicate submissions have no second effect. Batches expose accepted, duplicate, and rejected counts; one malformed observation does not silently make the entire batch appear successful.
+Agents create a scan run using a stable external run UUID. Repeating the same request returns the existing run. Each observation carries an idempotency UUID unique to the agent. Duplicate submissions with identical payloads have no second effect. Reusing an idempotency key with changed payload data is rejected. Batches expose accepted, duplicate, and rejected counts; one malformed observation does not silently make the entire batch appear successful.
 
-Observations are evidence only. They are not automatically registered as trusted inventory assets and are not automatically matched to canonical assets.
+The Constellation displays the latest observation from each active agent as a distinct unmatched candidate, grouped under the agent's assigned department and location. Observations are evidence only. They are not automatically registered as trusted inventory assets and are not automatically matched to canonical assets.
