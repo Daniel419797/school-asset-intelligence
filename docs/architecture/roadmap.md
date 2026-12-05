@@ -110,7 +110,7 @@
 - [x] Define optimistic-concurrency conflict policy; preserve conflicts for human review and prohibit automatic last-write-wins or device-driven canonical asset changes.
 - Add authenticated remote access or optional remote sync endpoint only after a school-approved network and identity deployment decision.
 - Test internet outages, reconnects, duplicate delivery, and partial failures.
-- [ ] Ensure Constellation projections recover consistently after synchronization and reconnect.
+- [x] Keep the Constellation query-backed from canonical assets, accepted observations, and agent links; refresh it after PWA queue acknowledgements and during active scan runs.
 
 **Exit gate:** LAN workflows remain available during internet loss and queued changes synchronize without silent data loss.
 
