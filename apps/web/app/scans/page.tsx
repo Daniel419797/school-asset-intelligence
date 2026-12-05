@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { ScanRunSummary, Staff } from "@/lib/types";
+import type { DeviceObservation, ScanRunSummary, Staff } from "@/lib/types";
 
 function formatDuration(startedAt: string, completedAt: string | null) {
   const end = completedAt ? new Date(completedAt).getTime() : Date.now();
@@ -18,6 +18,9 @@ export default function ScanHistoryPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  const [expandedRun, setExpandedRun] = useState<string | null>(null);
+  const [observations, setObservations] = useState<Record<string, DeviceObservation[]>>({});
+  const [loadingObservations, setLoadingObservations] = useState<string | null>(null);
 
   const loadRuns = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -49,6 +52,32 @@ export default function ScanHistoryPage() {
     const interval = window.setInterval(() => void loadRuns(true), 5000);
     return () => window.clearInterval(interval);
   }, [staff, loadRuns]);
+
+  async function toggleObservations(runId: string) {
+    if (expandedRun === runId) { setExpandedRun(null); return; }
+    setExpandedRun(runId);
+    if (observations[runId]) return;
+    setLoadingObservations(runId);
+    try {
+      const response = await fetch("/api/scans/" + encodeURIComponent(runId) + "/observations", { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Unable to load scan observations.");
+      setObservations((current) => ({ ...current, [runId]: result as DeviceObservation[] }));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to load scan observations.");
+    } finally {
+      setLoadingObservations(null);
+    }
+  }
+
+  function capacity(bytes: number) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return "Unavailable";
+    const units = ["B", "KB", "GB", "TB"];
+    let value = bytes;
+    let unit = 0;
+    while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
+    return value.toFixed(1) + " " + units[unit];
+  }
 
   if (authLoading) return <main className="staff-page"><p>Checking session…</p></main>;
   if (!staff) return <main className="staff-page"><a href="/">← Return to sign in</a><p>Sign in to review scan activity.</p></main>;
@@ -104,7 +133,24 @@ export default function ScanHistoryPage() {
                   <span><strong>{run.duplicate_count}</strong> duplicates</span>
                   <span><strong>{run.rejected_count}</strong> rejected</span>
                 </div>
-                <a href={"/?agentId=" + run.agent_id}>Open agent</a>
+                <div className="scan-run-actions">
+                  <button className="audit-history-toggle" onClick={() => void toggleObservations(run.id)}>{expandedRun === run.id ? "Hide observations" : "View observations"}</button>
+                  <a href={"/?agentId=" + run.agent_id}>Open agent</a>
+                </div>
+                {loadingObservations === run.id && <p className="muted-copy">Loading observations…</p>}
+                {expandedRun === run.id && observations[run.id] && (
+                  <div className="scan-observation-list">
+                    {observations[run.id].length === 0 ? <p>No observations were accepted in this run.</p> : observations[run.id].map((observation) => (
+                      <div key={observation.id}>
+                        <strong>{observation.hostname}</strong>
+                        <span>{[observation.manufacturer, observation.model].filter(Boolean).join(" ") || "Model unavailable"}</span>
+                        <span>{observation.cpu_name ?? "CPU unavailable"}</span>
+                        <span>{capacity(observation.memory_bytes)} RAM · {capacity(observation.storage_bytes)} storage</span>
+                        <small>{new Date(observation.observed_at).toLocaleString()}</small>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </article>
             ))}
           </div>
