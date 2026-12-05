@@ -13,7 +13,7 @@ use axum::{
     Json, Router,
 };
 use sai_contracts::{Capability, ModuleId, ModuleManifest};
-use sai_identity::{IssuedSession, PgIdentityRepository, StaffPrincipal};
+use sai_identity::{IdentityError, IssuedSession, PgIdentityRepository, StaffAdminEvent, StaffPrincipal, StaffRole, StaffUserSummary};
 use sai_inventory::{ActorKind, Asset, AssetCondition, AssetHistoryEntry, AssetLifecycle, AssetPage, AuditActor, CreateAsset, InventoryError, PgInventoryRepository};
 use sai_kernel::{
     module::{KernelModule, ModuleError, ModuleHealth, ModuleState},
@@ -463,6 +463,24 @@ impl IntoResponse for ApiError {
     }
 }
 
+impl From<IdentityError> for ApiError {
+    fn from(error: IdentityError) -> Self {
+        match error {
+            IdentityError::InvalidEmail
+            | IdentityError::InvalidDisplayName
+            | IdentityError::WeakPassword
+            | IdentityError::InvalidReason => Self::new(StatusCode::BAD_REQUEST, "invalid staff data"),
+            IdentityError::DuplicateEmail => Self::new(StatusCode::CONFLICT, "staff email already exists"),
+            IdentityError::NotFound => Self::new(StatusCode::NOT_FOUND, "staff account not found"),
+            IdentityError::SelfDeactivation => Self::new(StatusCode::CONFLICT, "you cannot deactivate your own account"),
+            IdentityError::InvalidCredentials => Self::new(StatusCode::UNAUTHORIZED, "invalid credentials"),
+            IdentityError::Database(_) | IdentityError::PasswordHash | IdentityError::Serialization(_) => {
+                Self::new(StatusCode::INTERNAL_SERVER_ERROR, "staff operation failed")
+            }
+        }
+    }
+}
+
 impl From<InventoryError> for ApiError {
     fn from(error: InventoryError) -> Self {
         match error {
@@ -493,6 +511,106 @@ async fn require_staff(
         .authenticate_session(token)
         .await
         .map_err(|_| ApiError::new(StatusCode::UNAUTHORIZED, "invalid or expired session"))
+}
+
+async fn require_administrator(
+    state: &AppState,
+    headers: &axum::http::HeaderMap,
+) -> Result<StaffPrincipal, ApiError> {
+    let principal = require_staff(state, headers).await?;
+    if !principal.role.can_manage_staff() {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "administrator permission required"));
+    }
+    Ok(principal)
+}
+
+fn identity_repository(state: &AppState) -> Result<&PgIdentityRepository, ApiError> {
+    state.identity.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "identity service is unavailable",
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct CreateStaffRequest {
+    email: String,
+    display_name: String,
+    password: String,
+    role: StaffRole,
+    reason: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ChangeStaffRoleRequest {
+    role: StaffRole,
+    reason: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct DeactivateStaffRequest {
+    reason: String,
+}
+
+async fn list_staff(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<Vec<StaffUserSummary>>, ApiError> {
+    let _administrator = require_administrator(&state, &headers).await?;
+    Ok(Json(identity_repository(&state)?.list_staff_users().await?))
+}
+
+async fn create_staff(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(request): Json<CreateStaffRequest>,
+) -> Result<(StatusCode, Json<StaffUserSummary>), ApiError> {
+    let administrator = require_administrator(&state, &headers).await?;
+    let created = identity_repository(&state)?
+        .create_staff_user(
+            &request.email,
+            &request.display_name,
+            &request.password,
+            request.role,
+            administrator.id,
+            &request.reason,
+        )
+        .await?;
+    Ok((StatusCode::CREATED, Json(created)))
+}
+
+async fn change_staff_role(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(staff_id): Path<Uuid>,
+    Json(request): Json<ChangeStaffRoleRequest>,
+) -> Result<Json<StaffUserSummary>, ApiError> {
+    let administrator = require_administrator(&state, &headers).await?;
+    let updated = identity_repository(&state)?
+        .update_staff_role(staff_id, request.role, administrator.id, &request.reason)
+        .await?;
+    Ok(Json(updated))
+}
+
+async fn deactivate_staff(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(staff_id): Path<Uuid>,
+    Json(request): Json<DeactivateStaffRequest>,
+) -> Result<Json<StaffUserSummary>, ApiError> {
+    let administrator = require_administrator(&state, &headers).await?;
+    let updated = identity_repository(&state)?
+        .deactivate_staff_user(staff_id, administrator.id, &request.reason)
+        .await?;
+    Ok(Json(updated))
+}
+
+async fn staff_history(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(staff_id): Path<Uuid>,
+) -> Result<Json<Vec<StaffAdminEvent>>, ApiError> {
+    let _administrator = require_administrator(&state, &headers).await?;
+    Ok(Json(identity_repository(&state)?.staff_history(staff_id).await?))
 }
 
 fn inventory_repository(state: &AppState) -> Result<&PgInventoryRepository, ApiError> {
@@ -613,6 +731,10 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/auth/me", get(current_staff))
+        .route("/api/v1/staff", get(list_staff).post(create_staff))
+        .route("/api/v1/staff/{staff_id}/role", patch(change_staff_role))
+        .route("/api/v1/staff/{staff_id}/deactivate", post(deactivate_staff))
+        .route("/api/v1/staff/{staff_id}/history", get(staff_history))
         .route("/api/v1/constellation", get(constellation))
         .route("/api/v1/inventory/assets", get(list_assets).post(create_asset))
         .route("/api/v1/inventory/assets/{asset_id}", get(get_asset))
