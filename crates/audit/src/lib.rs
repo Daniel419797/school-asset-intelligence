@@ -119,6 +119,7 @@ struct DuplicateProfileRow {
 #[derive(Debug, FromRow)]
 struct HardwareProfileChangeRow {
     agent_id: Uuid,
+    current_observation_id: Uuid,
     agent_name: String,
     previous_observed_at: DateTime<Utc>,
     current_observed_at: DateTime<Utc>,
@@ -531,7 +532,7 @@ impl PgAuditRepository {
         let hardware_changes = sqlx::query_as::<_, HardwareProfileChangeRow>(
             r#"
             WITH ranked AS (
-                SELECT o.agent_id, o.observed_at, o.received_at,
+                SELECT o.id, o.agent_id, o.observed_at, o.received_at,
                        o.manufacturer, o.model, o.cpu_name, o.memory_bytes, o.storage_bytes,
                        ROW_NUMBER() OVER (
                            PARTITION BY o.agent_id
@@ -540,41 +541,41 @@ impl PgAuditRepository {
                 FROM device_observations o
             ),
             compared AS (
-                SELECT a.id AS agent_id, a.name AS agent_name,
+                SELECT a.id AS agent_id, latest.id AS current_observation_id, a.name AS agent_name,
                        previous.observed_at AS previous_observed_at,
-                       current.observed_at AS current_observed_at,
+                       latest.observed_at AS current_observed_at,
                        previous.manufacturer AS previous_manufacturer,
-                       current.manufacturer AS current_manufacturer,
+                       latest.manufacturer AS current_manufacturer,
                        previous.model AS previous_model,
-                       current.model AS current_model,
+                       latest.model AS current_model,
                        previous.cpu_name AS previous_cpu,
-                       current.cpu_name AS current_cpu,
+                       latest.cpu_name AS current_cpu,
                        previous.memory_bytes AS previous_memory_bytes,
-                       current.memory_bytes AS current_memory_bytes,
+                       latest.memory_bytes AS current_memory_bytes,
                        previous.storage_bytes AS previous_storage_bytes,
-                       current.storage_bytes AS current_storage_bytes,
+                       latest.storage_bytes AS current_storage_bytes,
                        ARRAY_REMOVE(ARRAY[
                            CASE WHEN NULLIF(BTRIM(previous.manufacturer), '') IS NOT NULL
-                                  AND NULLIF(BTRIM(current.manufacturer), '') IS NOT NULL
-                                  AND LOWER(BTRIM(previous.manufacturer)) <> LOWER(BTRIM(current.manufacturer))
+                                  AND NULLIF(BTRIM(latest.manufacturer), '') IS NOT NULL
+                                  AND LOWER(BTRIM(previous.manufacturer)) <> LOWER(BTRIM(latest.manufacturer))
                                 THEN 'manufacturer' END,
                            CASE WHEN NULLIF(BTRIM(previous.model), '') IS NOT NULL
-                                  AND NULLIF(BTRIM(current.model), '') IS NOT NULL
-                                  AND LOWER(BTRIM(previous.model)) <> LOWER(BTRIM(current.model))
+                                  AND NULLIF(BTRIM(latest.model), '') IS NOT NULL
+                                  AND LOWER(BTRIM(previous.model)) <> LOWER(BTRIM(latest.model))
                                 THEN 'model' END,
                            CASE WHEN NULLIF(BTRIM(previous.cpu_name), '') IS NOT NULL
-                                  AND NULLIF(BTRIM(current.cpu_name), '') IS NOT NULL
-                                  AND LOWER(BTRIM(previous.cpu_name)) <> LOWER(BTRIM(current.cpu_name))
+                                  AND NULLIF(BTRIM(latest.cpu_name), '') IS NOT NULL
+                                  AND LOWER(BTRIM(previous.cpu_name)) <> LOWER(BTRIM(latest.cpu_name))
                                 THEN 'cpu' END,
-                           CASE WHEN previous.memory_bytes > 0 AND current.memory_bytes > 0
-                                  AND previous.memory_bytes <> current.memory_bytes
+                           CASE WHEN previous.memory_bytes > 0 AND latest.memory_bytes > 0
+                                  AND previous.memory_bytes <> latest.memory_bytes
                                 THEN 'memory' END,
-                           CASE WHEN previous.storage_bytes > 0 AND current.storage_bytes > 0
-                                  AND previous.storage_bytes <> current.storage_bytes
+                           CASE WHEN previous.storage_bytes > 0 AND latest.storage_bytes > 0
+                                  AND previous.storage_bytes <> latest.storage_bytes
                                 THEN 'storage' END
                        ], NULL) AS changed_fields
                 FROM discovery_agents a
-                JOIN ranked current ON current.agent_id = a.id AND current.position = 1
+                JOIN ranked latest ON latest.agent_id = a.id AND latest.position = 1
                 JOIN ranked previous ON previous.agent_id = a.id AND previous.position = 2
                 WHERE a.revoked_at IS NULL
             )
@@ -596,7 +597,7 @@ impl PgAuditRepository {
                 id: format!(
                     "hardware-profile-change:{}:{}",
                     change.agent_id,
-                    change.current_observed_at.timestamp()
+                    change.current_observation_id
                 ),
                 finding_type: "hardware_profile_changed".into(),
                 severity: confidence.into(),
