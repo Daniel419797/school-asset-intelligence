@@ -473,6 +473,8 @@ impl From<IdentityError> for ApiError {
             IdentityError::DuplicateEmail => Self::new(StatusCode::CONFLICT, "staff email already exists"),
             IdentityError::NotFound => Self::new(StatusCode::NOT_FOUND, "staff account not found"),
             IdentityError::SelfDeactivation => Self::new(StatusCode::CONFLICT, "you cannot deactivate your own account"),
+            IdentityError::SelfRoleChange => Self::new(StatusCode::CONFLICT, "you cannot change your own role"),
+            IdentityError::LastAdministrator => Self::new(StatusCode::CONFLICT, "the last active administrator cannot be demoted or deactivated"),
             IdentityError::InvalidCredentials => Self::new(StatusCode::UNAUTHORIZED, "invalid credentials"),
             IdentityError::Database(_) | IdentityError::PasswordHash | IdentityError::Serialization(_) => {
                 Self::new(StatusCode::INTERNAL_SERVER_ERROR, "staff operation failed")
