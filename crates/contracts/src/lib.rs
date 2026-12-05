@@ -28,6 +28,7 @@ pub enum Capability {
     ReadAssetSummaries,
     WriteInventory,
     ManageIdentity,
+    ManageDiscoveryAgents,
 }
 
 /// Static description used by the registry to validate a built-in module.
