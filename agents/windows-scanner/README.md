@@ -18,9 +18,10 @@ Set these environment variables for the scanner process:
 
 - `SAI_SERVER_URL` — server base URL, for example `http://192.168.1.10:8080` on a trusted school LAN or an HTTPS URL.
 - `SAI_AGENT_TOKEN` — one-time enrolled agent credential. Never put it in source control or command-line arguments.
+- `SAI_ALLOW_INSECURE_LAN=true` — optional development-only override for plain HTTP on a trusted isolated test LAN.
 - `SAI_AGENT_QUEUE_PATH` — optional SQLite outbox path. On Windows the default is under `%ProgramData%\SchoolAssetIntelligence\queue.sqlite`.
 
-The agent refuses plain HTTP to non-loopback hosts. For production or untrusted networks, configure HTTPS and secure secret storage. The current environment-variable token source is a development/bootstrap mechanism; Windows DPAPI-backed secret storage and managed installation are still required before broad rollout.
+The agent refuses plain HTTP to non-loopback hosts by default. For an isolated test LAN only, an administrator can explicitly set `SAI_ALLOW_INSECURE_LAN=true`; this exposes bearer credentials to network interception and must not be used for production or untrusted networks. Configure HTTPS and secure secret storage before broad rollout. The current environment-variable token source is a development/bootstrap mechanism; Windows DPAPI-backed secret storage and managed installation are still required before broad rollout.
 
 ## Commands
 
