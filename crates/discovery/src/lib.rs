@@ -1,0 +1,564 @@
+//! Scanner enrollment, scan-run tracking, and idempotent device observations.
+
+use std::time::Duration;
+
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use chrono::{DateTime, Duration as ChronoDuration, Utc};
+use rand::{rngs::OsRng, RngCore};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use sqlx::{postgres::PgPoolOptions, FromRow, PgPool};
+use uuid::Uuid;
+
+const MAX_BATCH_SIZE: usize = 100;
+const MAX_MEMORY_BYTES: i64 = 4_i64 * 1024 * 1024 * 1024 * 1024;
+const MAX_STORAGE_BYTES: i64 = 1024_i64 * 1024 * 1024 * 1024 * 1024;
+
+#[derive(Debug, thiserror::Error)]
+pub enum DiscoveryError {
+    #[error("invalid discovery input: {0}")]
+    Validation(String),
+    #[error("agent credential is invalid or revoked")]
+    Unauthorized,
+    #[error("agent was not found")]
+    AgentNotFound,
+    #[error("scan run was not found")]
+    ScanNotFound,
+    #[error("scan run is already closed")]
+    ScanClosed,
+    #[error("agent name already exists")]
+    DuplicateAgentName,
+    #[error("database operation failed: {0}")]
+    Database(#[from] sqlx::Error),
+    #[error("database migration failed: {0}")]
+    Migration(#[from] sqlx::migrate::MigrateError),
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct AgentSummary {
+    pub id: Uuid,
+    pub name: String,
+    pub enrolled_by: Uuid,
+    pub enrollment_reason: String,
+    pub agent_version: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub last_seen_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<DateTime<Utc>>,
+    pub revoked_by: Option<Uuid>,
+    pub revocation_reason: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AgentEnrollment {
+    pub token: String,
+    pub agent: AgentSummary,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AgentPrincipal {
+    pub id: Uuid,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct ScanRun {
+    pub id: Uuid,
+    pub agent_id: Uuid,
+    pub external_run_id: Uuid,
+    pub status: String,
+    pub started_at: DateTime<Utc>,
+    pub completed_at: Option<DateTime<Utc>>,
+    pub accepted_count: i32,
+    pub duplicate_count: i32,
+    pub rejected_count: i32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ObservationInput {
+    pub idempotency_key: Uuid,
+    pub observed_at: DateTime<Utc>,
+    pub hostname: String,
+    pub manufacturer: Option<String>,
+    pub model: Option<String>,
+    pub os_name: Option<String>,
+    pub os_version: Option<String>,
+    pub cpu_name: Option<String>,
+    pub memory_bytes: i64,
+    pub storage_bytes: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ObservationRejection {
+    pub idempotency_key: Uuid,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BatchResult {
+    pub accepted: usize,
+    pub duplicates: usize,
+    pub rejected: usize,
+    pub rejections: Vec<ObservationRejection>,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct DeviceObservation {
+    pub id: Uuid,
+    pub agent_id: Uuid,
+    pub scan_run_id: Uuid,
+    pub idempotency_key: Uuid,
+    pub observed_at: DateTime<Utc>,
+    pub hostname: String,
+    pub manufacturer: Option<String>,
+    pub model: Option<String>,
+    pub os_name: Option<String>,
+    pub os_version: Option<String>,
+    pub cpu_name: Option<String>,
+    pub memory_bytes: i64,
+    pub storage_bytes: i64,
+    pub received_at: DateTime<Utc>,
+}
+
+#[derive(Clone)]
+pub struct PgDiscoveryRepository {
+    pool: PgPool,
+}
+
+impl PgDiscoveryRepository {
+    pub async fn connect(database_url: &str) -> Result<Self, DiscoveryError> {
+        let pool = PgPoolOptions::new()
+            .max_connections(10)
+            .acquire_timeout(Duration::from_secs(5))
+            .connect(database_url)
+            .await?;
+        sqlx::migrate!("../migrations").run(&pool).await?;
+        Ok(Self { pool })
+    }
+
+    pub fn from_pool(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    pub async fn enroll_agent(
+        &self,
+        name: &str,
+        actor_staff_id: Uuid,
+        reason: &str,
+    ) -> Result<AgentEnrollment, DiscoveryError> {
+        validate_text("agent name", name, 120)?;
+        validate_text("enrollment reason", reason, 500)?;
+        let mut random = [0_u8; 32];
+        OsRng.fill_bytes(&mut random);
+        let token = URL_SAFE_NO_PAD.encode(random);
+        let token_hash = hash_token(&token);
+        let id = Uuid::new_v4();
+
+        let agent = sqlx::query_as::<_, AgentSummary>(
+            r#"
+            INSERT INTO discovery_agents (
+                id, name, token_hash, enrolled_by, enrollment_reason
+            )
+            VALUES ($1, $2, $3, $4, $5)
+            RETURNING id, name, enrolled_by, enrollment_reason, agent_version,
+                      created_at, last_seen_at, revoked_at, revoked_by, revocation_reason
+            "#,
+        )
+        .bind(id)
+        .bind(name.trim())
+        .bind(token_hash.as_slice())
+        .bind(actor_staff_id)
+        .bind(reason.trim())
+        .fetch_one(&self.pool)
+        .await
+        .map_err(map_duplicate_agent_name)?;
+
+        Ok(AgentEnrollment { token, agent })
+    }
+
+    pub async fn list_agents(&self) -> Result<Vec<AgentSummary>, DiscoveryError> {
+        Ok(sqlx::query_as::<_, AgentSummary>(
+            r#"
+            SELECT id, name, enrolled_by, enrollment_reason, agent_version,
+                   created_at, last_seen_at, revoked_at, revoked_by, revocation_reason
+            FROM discovery_agents
+            ORDER BY name ASC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    pub async fn authenticate_agent(
+        &self,
+        token: &str,
+    ) -> Result<AgentPrincipal, DiscoveryError> {
+        if token.len() < 32 || token.len() > 128 {
+            return Err(DiscoveryError::Unauthorized);
+        }
+        let token_hash = hash_token(token);
+        let agent = sqlx::query_as::<_, AgentPrincipal>(
+            r#"
+            SELECT id, name
+            FROM discovery_agents
+            WHERE token_hash = $1 AND revoked_at IS NULL
+            "#,
+        )
+        .bind(token_hash.as_slice())
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(DiscoveryError::Unauthorized)?;
+
+        sqlx::query("UPDATE discovery_agents SET last_seen_at = NOW() WHERE id = $1")
+            .bind(agent.id)
+            .execute(&self.pool)
+            .await?;
+
+        Ok(agent)
+    }
+
+    pub async fn revoke_agent(
+        &self,
+        agent_id: Uuid,
+        actor_staff_id: Uuid,
+        reason: &str,
+    ) -> Result<AgentSummary, DiscoveryError> {
+        validate_text("revocation reason", reason, 500)?;
+        let updated = sqlx::query_as::<_, AgentSummary>(
+            r#"
+            UPDATE discovery_agents
+            SET revoked_at = COALESCE(revoked_at, NOW()),
+                revoked_by = COALESCE(revoked_by, $2),
+                revocation_reason = COALESCE(revocation_reason, $3)
+            WHERE id = $1
+            RETURNING id, name, enrolled_by, enrollment_reason, agent_version,
+                      created_at, last_seen_at, revoked_at, revoked_by, revocation_reason
+            "#,
+        )
+        .bind(agent_id)
+        .bind(actor_staff_id)
+        .bind(reason.trim())
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(DiscoveryError::AgentNotFound)?;
+        Ok(updated)
+    }
+
+    pub async fn start_scan(
+        &self,
+        agent_id: Uuid,
+        external_run_id: Uuid,
+        started_at: DateTime<Utc>,
+    ) -> Result<ScanRun, DiscoveryError> {
+        let now = Utc::now();
+        if started_at > now + ChronoDuration::minutes(5)
+            || started_at < now - ChronoDuration::days(1)
+        {
+            return Err(DiscoveryError::Validation(
+                "scan start time is outside the accepted clock window".into(),
+            ));
+        }
+
+        let inserted = sqlx::query_as::<_, ScanRun>(
+            r#"
+            INSERT INTO discovery_scan_runs (id, agent_id, external_run_id, started_at)
+            SELECT $1, id, $2, $3
+            FROM discovery_agents
+            WHERE id = $4 AND revoked_at IS NULL
+            ON CONFLICT (agent_id, external_run_id) DO NOTHING
+            RETURNING id, agent_id, external_run_id, status, started_at,
+                      completed_at, accepted_count, duplicate_count, rejected_count
+            "#,
+        )
+        .bind(Uuid::new_v4())
+        .bind(external_run_id)
+        .bind(started_at)
+        .bind(agent_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        if let Some(scan) = inserted {
+            return Ok(scan);
+        }
+
+        sqlx::query_as::<_, ScanRun>(
+            r#"
+            SELECT id, agent_id, external_run_id, status, started_at,
+                   completed_at, accepted_count, duplicate_count, rejected_count
+            FROM discovery_scan_runs
+            WHERE agent_id = $1 AND external_run_id = $2
+            "#,
+        )
+        .bind(agent_id)
+        .bind(external_run_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(DiscoveryError::Unauthorized)
+    }
+
+    pub async fn submit_observations(
+        &self,
+        agent_id: Uuid,
+        scan_run_id: Uuid,
+        observations: Vec<ObservationInput>,
+    ) -> Result<BatchResult, DiscoveryError> {
+        if observations.is_empty() || observations.len() > MAX_BATCH_SIZE {
+            return Err(DiscoveryError::Validation(format!(
+                "batch must contain between 1 and {MAX_BATCH_SIZE} observations"
+            )));
+        }
+
+        let mut transaction = self.pool.begin().await?;
+        let scan = sqlx::query_as::<_, ScanRun>(
+            r#"
+            SELECT id, agent_id, external_run_id, status, started_at,
+                   completed_at, accepted_count, duplicate_count, rejected_count
+            FROM discovery_scan_runs
+            WHERE id = $1 AND agent_id = $2
+            FOR UPDATE
+            "#,
+        )
+        .bind(scan_run_id)
+        .bind(agent_id)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or(DiscoveryError::ScanNotFound)?;
+
+        if scan.status != "running" {
+            return Err(DiscoveryError::ScanClosed);
+        }
+
+        let mut result = BatchResult {
+            accepted: 0,
+            duplicates: 0,
+            rejected: 0,
+            rejections: Vec::new(),
+        };
+
+        for observation in observations {
+            if let Err(reason) = validate_observation(&observation) {
+                result.rejected += 1;
+                result.rejections.push(ObservationRejection {
+                    idempotency_key: observation.idempotency_key,
+                    reason,
+                });
+                continue;
+            }
+
+            let inserted = sqlx::query(
+                r#"
+                INSERT INTO device_observations (
+                    id, agent_id, scan_run_id, idempotency_key, observed_at,
+                    hostname, manufacturer, model, os_name, os_version, cpu_name,
+                    memory_bytes, storage_bytes
+                )
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                ON CONFLICT (agent_id, idempotency_key) DO NOTHING
+                "#,
+            )
+            .bind(Uuid::new_v4())
+            .bind(agent_id)
+            .bind(scan_run_id)
+            .bind(observation.idempotency_key)
+            .bind(observation.observed_at)
+            .bind(observation.hostname.trim())
+            .bind(trim_optional(observation.manufacturer.as_deref()))
+            .bind(trim_optional(observation.model.as_deref()))
+            .bind(trim_optional(observation.os_name.as_deref()))
+            .bind(trim_optional(observation.os_version.as_deref()))
+            .bind(trim_optional(observation.cpu_name.as_deref()))
+            .bind(observation.memory_bytes)
+            .bind(observation.storage_bytes)
+            .execute(&mut *transaction)
+            .await?;
+
+            if inserted.rows_affected() == 1 {
+                result.accepted += 1;
+            } else {
+                result.duplicates += 1;
+            }
+        }
+
+        sqlx::query(
+            r#"
+            UPDATE discovery_scan_runs
+            SET accepted_count = accepted_count + $2,
+                duplicate_count = duplicate_count + $3,
+                rejected_count = rejected_count + $4
+            WHERE id = $1
+            "#,
+        )
+        .bind(scan_run_id)
+        .bind(result.accepted as i32)
+        .bind(result.duplicates as i32)
+        .bind(result.rejected as i32)
+        .execute(&mut *transaction)
+        .await?;
+
+        transaction.commit().await?;
+        Ok(result)
+    }
+
+    pub async fn complete_scan(
+        &self,
+        agent_id: Uuid,
+        scan_run_id: Uuid,
+    ) -> Result<ScanRun, DiscoveryError> {
+        let updated = sqlx::query_as::<_, ScanRun>(
+            r#"
+            UPDATE discovery_scan_runs
+            SET status = CASE WHEN rejected_count > 0 THEN 'partial' ELSE 'completed' END,
+                completed_at = COALESCE(completed_at, NOW())
+            WHERE id = $1 AND agent_id = $2 AND status = 'running'
+            RETURNING id, agent_id, external_run_id, status, started_at,
+                      completed_at, accepted_count, duplicate_count, rejected_count
+            "#,
+        )
+        .bind(scan_run_id)
+        .bind(agent_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        if let Some(scan) = updated {
+            return Ok(scan);
+        }
+
+        sqlx::query_as::<_, ScanRun>(
+            r#"
+            SELECT id, agent_id, external_run_id, status, started_at,
+                   completed_at, accepted_count, duplicate_count, rejected_count
+            FROM discovery_scan_runs
+            WHERE id = $1 AND agent_id = $2
+            "#,
+        )
+        .bind(scan_run_id)
+        .bind(agent_id)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(DiscoveryError::ScanNotFound)
+    }
+
+    pub async fn observations_for_scan(
+        &self,
+        scan_run_id: Uuid,
+    ) -> Result<Vec<DeviceObservation>, DiscoveryError> {
+        Ok(sqlx::query_as::<_, DeviceObservation>(
+            r#"
+            SELECT id, agent_id, scan_run_id, idempotency_key, observed_at,
+                   hostname, manufacturer, model, os_name, os_version, cpu_name,
+                   memory_bytes, storage_bytes, received_at
+            FROM device_observations
+            WHERE scan_run_id = $1
+            ORDER BY observed_at ASC, id ASC
+            "#,
+        )
+        .bind(scan_run_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+}
+
+fn validate_observation(observation: &ObservationInput) -> Result<(), String> {
+    validate_text("hostname", &observation.hostname, 255).map_err(|error| error.to_string())?;
+    validate_optional_text("manufacturer", observation.manufacturer.as_deref(), 120)?;
+    validate_optional_text("model", observation.model.as_deref(), 120)?;
+    validate_optional_text("os_name", observation.os_name.as_deref(), 120)?;
+    validate_optional_text("os_version", observation.os_version.as_deref(), 120)?;
+    validate_optional_text("cpu_name", observation.cpu_name.as_deref(), 180)?;
+
+    if observation.memory_bytes <= 0 || observation.memory_bytes > MAX_MEMORY_BYTES {
+        return Err("memory_bytes is outside the accepted range".into());
+    }
+    if observation.storage_bytes < 0 || observation.storage_bytes > MAX_STORAGE_BYTES {
+        return Err("storage_bytes is outside the accepted range".into());
+    }
+
+    let now = Utc::now();
+    if observation.observed_at > now + ChronoDuration::minutes(5)
+        || observation.observed_at < now - ChronoDuration::days(180)
+    {
+        return Err("observation timestamp is outside the accepted clock window".into());
+    }
+    Ok(())
+}
+
+fn validate_text(field: &str, value: &str, max: usize) -> Result<(), DiscoveryError> {
+    let value = value.trim();
+    if value.is_empty() || value.len() > max || value.chars().any(char::is_control) {
+        return Err(DiscoveryError::Validation(format!(
+            "{field} must be non-empty, contain no control characters, and be at most {max} bytes"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_optional_text(
+    field: &str,
+    value: Option<&str>,
+    max: usize,
+) -> Result<(), String> {
+    if let Some(value) = value {
+        if value.trim().is_empty() || value.len() > max || value.chars().any(char::is_control) {
+            return Err(format!("{field} must be non-empty, contain no control characters, and be at most {max} bytes"));
+        }
+    }
+    Ok(())
+}
+
+fn trim_optional(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim)
+}
+
+fn hash_token(token: &str) -> [u8; 32] {
+    Sha256::digest(token.as_bytes()).into()
+}
+
+fn map_duplicate_agent_name(error: sqlx::Error) -> DiscoveryError {
+    if let sqlx::Error::Database(database_error) = &error {
+        if database_error.code().as_deref() == Some("23505") {
+            return DiscoveryError::DuplicateAgentName;
+        }
+    }
+    DiscoveryError::Database(error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn valid_observation() -> ObservationInput {
+        ObservationInput {
+            idempotency_key: Uuid::new_v4(),
+            observed_at: Utc::now(),
+            hostname: "ICT-LAB-001".into(),
+            manufacturer: Some("Example Manufacturer".into()),
+            model: Some("Example Model".into()),
+            os_name: Some("Windows".into()),
+            os_version: Some("11".into()),
+            cpu_name: Some("Example CPU".into()),
+            memory_bytes: 16 * 1024 * 1024 * 1024,
+            storage_bytes: 512 * 1024 * 1024 * 1024,
+        }
+    }
+
+    #[test]
+    fn accepts_the_initial_minimal_hardware_allowlist() {
+        assert!(validate_observation(&valid_observation()).is_ok());
+    }
+
+    #[test]
+    fn rejects_control_characters_and_invalid_memory() {
+        let mut observation = valid_observation();
+        observation.hostname = "ICT-LAB\n001".into();
+        assert!(validate_observation(&observation).is_err());
+
+        let mut observation = valid_observation();
+        observation.memory_bytes = 0;
+        assert!(validate_observation(&observation).is_err());
+    }
+
+    #[test]
+    fn hashes_agent_tokens_one_way() {
+        assert_ne!(hash_token("agent-token-a"), hash_token("agent-token-b"));
+        assert_eq!(hash_token("agent-token"), hash_token("agent-token"));
+    }
+}
