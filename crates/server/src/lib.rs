@@ -1973,7 +1973,8 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
                 ticker.tick().await;
                 for _ in 0..5 {
                     match audit.execute_one_due_report().await {
-                        Ok(Some(run)) => info!(run_id = %run.id, status = %run.status, "scheduled report archived"),
+                        Ok(Some(run)) if run.status == "failed" => warn!(run_id = %run.id, "scheduled report failed; archive contains a safe diagnostic"),
+                        Ok(Some(run)) => info!(run_id = %run.id, "scheduled report archived"),
                         Ok(None) => break,
                         Err(error) => {
                             warn!(%error, "scheduled report execution failed");
