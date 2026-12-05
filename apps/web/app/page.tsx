@@ -80,6 +80,26 @@ export default function HomePage() {
       .catch((caught) => setError(caught instanceof Error ? caught.message : "Unable to resolve QR label."));
   }, [staff, openAsset]);
 
+  useEffect(() => {
+    if (!staff || !snapshot) return;
+    const agentId = new URLSearchParams(window.location.search).get("agentId");
+    if (!agentId) return;
+    for (const group of snapshot.groups) {
+      const candidate = group.nodes.find((node) =>
+        node.node_kind === "discovered_candidate" && node.source_agent_id === agentId
+      );
+      if (candidate) {
+        setSelectedAsset(null);
+        setHistory([]);
+        setSelectedCandidate(candidate);
+        window.history.replaceState(null, "", window.location.pathname);
+        return;
+      }
+    }
+    setError("This agent no longer has an unmatched discovery candidate.");
+    window.history.replaceState(null, "", window.location.pathname);
+  }, [staff, snapshot]);
+
   const allGroups = snapshot?.groups ?? [];
   const departments = useMemo(
     () => Array.from(new Set(allGroups.map((group) => group.department))).sort(),
