@@ -279,16 +279,16 @@ impl PgDiscoveryRepository {
         let token = URL_SAFE_NO_PAD.encode(random);
         let token_hash = hash_token(&token);
         let id = Uuid::new_v4();
+        let mut transaction = self.pool.begin().await?;
 
         let agent = sqlx::query_as::<_, AgentSummary>(
-            r#"
-            INSERT INTO discovery_agents (
-                id, name, department, location, token_hash, enrolled_by, enrollment_reason
-            )
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
-            RETURNING id, name, department, location, enrolled_by, enrollment_reason, agent_version,
-                      created_at, last_seen_at, revoked_at, revoked_by, revocation_reason
-            "#,
+            r#"INSERT INTO discovery_agents (
+                   id, name, department, location, token_hash, enrolled_by, enrollment_reason
+               )
+               VALUES ($1, $2, $3, $4, $5, $6, $7)
+               RETURNING id, name, department, location, enrolled_by, enrollment_reason,
+                         agent_version, created_at, last_seen_at, revoked_at, revoked_by,
+                         revocation_reason"#
         )
         .bind(id)
         .bind(name.trim())
@@ -297,10 +297,26 @@ impl PgDiscoveryRepository {
         .bind(token_hash.as_slice())
         .bind(actor_staff_id)
         .bind(reason.trim())
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *transaction)
         .await
         .map_err(map_duplicate_agent_name)?;
 
+        sai_sync::append_event(
+            &mut transaction,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "agent".into(),
+                aggregate_id: id,
+                event_type: "discovery.agent_enrolled".into(),
+                schema_version: 1,
+                actor_kind: "staff".into(),
+                actor_id: Some(actor_staff_id),
+                causation_id: None,
+                correlation_id: Some(id),
+                payload: serde_json::to_value(&agent)?,
+            },
+        ).await?;
+
+        transaction.commit().await?;
         Ok(AgentEnrollment { token, agent })
     }
 
@@ -350,6 +366,20 @@ impl PgDiscoveryRepository {
             .await
             .map_err(map_duplicate_agent_name)?;
 
+            sai_sync::append_event(
+                &mut transaction,
+                sai_sync::NewDomainEvent {
+                    aggregate_type: "agent".into(),
+                    aggregate_id: agent.id,
+                    event_type: "discovery.agent_enrolled".into(),
+                    schema_version: 1,
+                    actor_kind: "staff".into(),
+                    actor_id: Some(actor_staff_id),
+                    causation_id: None,
+                    correlation_id: Some(agent.id),
+                    payload: serde_json::to_value(&agent)?,
+                },
+            ).await?;
             enrollments.push(AgentEnrollment { token, agent });
         }
 
@@ -410,23 +440,53 @@ impl PgDiscoveryRepository {
         reason: &str,
     ) -> Result<AgentSummary, DiscoveryError> {
         validate_text("revocation reason", reason, 500)?;
+        let mut transaction = self.pool.begin().await?;
+        let current = sqlx::query_as::<_, AgentSummary>(
+            r#"SELECT id, name, department, location, enrolled_by, enrollment_reason,
+                      agent_version, created_at, last_seen_at, revoked_at, revoked_by,
+                      revocation_reason
+               FROM discovery_agents WHERE id = $1 FOR UPDATE"#
+        )
+        .bind(agent_id)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or(DiscoveryError::AgentNotFound)?;
+
+        if current.revoked_at.is_some() {
+            transaction.commit().await?;
+            return Ok(current);
+        }
+
         let updated = sqlx::query_as::<_, AgentSummary>(
-            r#"
-            UPDATE discovery_agents
-            SET revoked_at = COALESCE(revoked_at, NOW()),
-                revoked_by = COALESCE(revoked_by, $2),
-                revocation_reason = COALESCE(revocation_reason, $3)
-            WHERE id = $1
-            RETURNING id, name, department, location, enrolled_by, enrollment_reason, agent_version,
-                      created_at, last_seen_at, revoked_at, revoked_by, revocation_reason
-            "#,
+            r#"UPDATE discovery_agents
+               SET revoked_at = NOW(), revoked_by = $2, revocation_reason = $3
+               WHERE id = $1
+               RETURNING id, name, department, location, enrolled_by, enrollment_reason,
+                         agent_version, created_at, last_seen_at, revoked_at, revoked_by,
+                         revocation_reason"#
         )
         .bind(agent_id)
         .bind(actor_staff_id)
         .bind(reason.trim())
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or(DiscoveryError::AgentNotFound)?;
+        .fetch_one(&mut *transaction)
+        .await?;
+
+        sai_sync::append_event(
+            &mut transaction,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "agent".into(),
+                aggregate_id: agent_id,
+                event_type: "discovery.agent_revoked".into(),
+                schema_version: 1,
+                actor_kind: "staff".into(),
+                actor_id: Some(actor_staff_id),
+                causation_id: None,
+                correlation_id: Some(agent_id),
+                payload: serde_json::json!({ "agent": updated, "reason": reason.trim() }),
+            },
+        ).await?;
+
+        transaction.commit().await?;
         Ok(updated)
     }
 
