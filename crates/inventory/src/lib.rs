@@ -944,6 +944,9 @@ async fn prepare_mutation(
     asset_id: Uuid,
     request: serde_json::Value,
 ) -> Result<(Vec<u8>, Option<Asset>), InventoryError> {
+    if mutation_id.is_nil() {
+        return Err(InventoryError::Validation("mutation_id must be a non-nil UUID".into()));
+    }
     let canonical = serde_json::to_vec(&(operation, asset_id, request))?;
     let request_hash = Sha256::digest(canonical).to_vec();
     let lock_material = Sha256::digest(format!("{staff_id}:{operation}:{mutation_id}").as_bytes());
