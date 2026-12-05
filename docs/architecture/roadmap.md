@@ -50,8 +50,9 @@
 - [x] Add Windows-specific CIM/SMBIOS enrichment for manufacturer and device model, leaving unavailable or generic values unset.
 - [x] Add a Windows scheduled-task installer with a SYSTEM task principal, machine-scoped DPAPI token protection, and restrictive configuration/queue ACLs.
 - [x] Add an uninstall script that removes the scheduled task, executable, and local DPAPI credential; local outbox purge is explicit.
-- [ ] Add signed agent distribution and managed fleet upgrades.
-- [ ] Add Windows service installation, managed upgrades, and signed agent distribution.
+- [x] Add an administrator-initiated Windows updater that pins an independently configured Authenticode publisher thumbprint, rejects invalid signatures and non-forward versions, verifies the staged executable, and rolls back failed replacement.
+- [ ] Establish the production code-signing certificate, signed release pipeline/manifest, and managed fleet rollout.
+- [ ] Add Windows service installation and health-verified managed upgrades.
 - [x] Add durable bounded exponential retry/backoff with jitter for queued observations, preserving retry timing across process restarts.
 - [x] Retain rejected observations and expose local pending/rejected counts and rejection reasons through the scanner `--status` command.
 - [x] Add scan-run history with live polling of running statuses and accepted/duplicate/rejected observation counts.
