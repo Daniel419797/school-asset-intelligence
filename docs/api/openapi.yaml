@@ -351,15 +351,21 @@ components:
         condition: { $ref: "#/components/schemas/AssetCondition" }
         reason: { type: string, minLength: 1, maxLength: 500 }
     Asset:
-      allOf:
-        - $ref: "#/components/schemas/CreateAsset"
-        - type: object
-          required: [id, lifecycle, created_at, updated_at]
-          properties:
-            id: { type: string, format: uuid }
-            lifecycle: { $ref: "#/components/schemas/AssetLifecycle" }
-            created_at: { type: string, format: date-time }
-            updated_at: { type: string, format: date-time }
+      type: object
+      required: [id, asset_code, name, category, department, location, condition, lifecycle, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        asset_code: { type: string, maxLength: 64 }
+        name: { type: string, maxLength: 160 }
+        category: { type: string, maxLength: 80 }
+        manufacturer: { type: [string, "null"], maxLength: 120 }
+        model: { type: [string, "null"], maxLength: 120 }
+        department: { type: string, maxLength: 120 }
+        location: { type: string, maxLength: 120 }
+        condition: { $ref: "#/components/schemas/AssetCondition" }
+        lifecycle: { $ref: "#/components/schemas/AssetLifecycle" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
     AssetHistoryEntry:
       type: object
       required: [id, asset_id, actor_kind, action, reason, new_state, recorded_at]
