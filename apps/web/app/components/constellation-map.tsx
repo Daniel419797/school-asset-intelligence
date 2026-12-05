@@ -9,7 +9,11 @@ type Props = {
 };
 
 function nodeTone(node: ConstellationNode) {
-  if (node.node_kind === "discovered_candidate") return "#a28bd5";
+  if (node.discovery_state === "missing") return "#d76b6b";
+  if (node.discovery_state === "stale") return "#d99a45";
+  if (node.discovery_state === "new") return "#a28bd5";
+  if (node.discovery_state === "online") return "#69b7a4";
+  if (node.discovery_state === "revoked") return "#778196";
   if (node.lifecycle === "retired") return "#778196";
   if (node.lifecycle === "in_repair") return "#d99a45";
   if (node.condition === "damaged") return "#d76b6b";
@@ -80,7 +84,7 @@ export function ConstellationMap({ groups, selectedId, onSelect }: Props) {
                       {(node.asset_code ?? node.name).length > 10 ? (node.asset_code ?? node.name).slice(-10) : (node.asset_code ?? node.name)}
                     </text>
                     <text x={nodeX} y={y + 33} textAnchor="middle" className="map-node-state">
-                      {node.node_kind === "discovered_candidate" ? "NEW DEVICE" : node.lifecycle === "retired" ? "RETIRED" : node.lifecycle === "in_repair" ? "REPAIR" : node.condition?.toUpperCase()}
+                      {node.discovery_state === "missing" ? "MISSING" : node.discovery_state === "stale" ? "STALE" : node.discovery_state === "new" ? "NEW DEVICE" : node.discovery_state === "online" ? "ONLINE" : node.discovery_state === "revoked" ? "REVOKED" : node.discovery_state === "never_seen" ? "NEVER SEEN" : node.lifecycle === "retired" ? "RETIRED" : node.lifecycle === "in_repair" ? "REPAIR" : node.condition?.toUpperCase()}
                     </text>
                   </g>
                 );
