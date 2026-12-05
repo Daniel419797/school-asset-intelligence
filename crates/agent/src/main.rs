@@ -218,6 +218,11 @@ async fn run_scan() -> Result<()> {
         .build()?;
 
     let connection = open_queue()?;
+    // Persist the fresh observation before any network request so an outage
+    // cannot prevent local collection.
+    let observation = collect_observation()?;
+    enqueue(&connection, &observation)?;
+
     let claimed_response = client.post(format!("{base_url}/api/v1/agent/jobs/next"))
         .bearer_auth(&token)
         .send().await?;
@@ -228,9 +233,6 @@ async fn run_scan() -> Result<()> {
     if let Some(job) = &claimed_job {
         println!("Claimed batch job {} ({})", job.job_id, job.batch_name);
     }
-
-    let observation = collect_observation()?;
-    enqueue(&connection, &observation)?;
 
     let external_run_id = claimed_job.as_ref().map(|job| job.external_run_id).unwrap_or_else(Uuid::new_v4);
     let start = client.post(format!("{base_url}/api/v1/agent/scans"))
