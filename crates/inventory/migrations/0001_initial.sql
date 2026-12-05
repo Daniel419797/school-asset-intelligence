@@ -26,6 +26,7 @@ CREATE TABLE inventory_assets (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE UNIQUE INDEX inventory_assets_asset_code_ci_idx ON inventory_assets (LOWER(asset_code));
 CREATE INDEX inventory_assets_department_idx ON inventory_assets (department);
 CREATE INDEX inventory_assets_location_idx ON inventory_assets (location);
 CREATE INDEX inventory_assets_lifecycle_idx ON inventory_assets (lifecycle);
