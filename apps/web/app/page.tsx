@@ -299,6 +299,7 @@ export default function HomePage() {
             {staff.role === "administrator" && <a className="nav-item" href="/staff"><span className="nav-symbol">♙</span>Staff access</a>}
             <a className="nav-item" href="/audit"><span className="nav-symbol">▤</span>Audit findings</a>
             <a className="nav-item" href="/scans"><span className="nav-symbol">⌁</span>Scan activity</a>
+            <a className="nav-item" href="/scan"><span className="nav-symbol">▦</span>QR field scanner</a>
             <a className="nav-item" href="/reports"><span className="nav-symbol">▧</span>Reports</a>
             {staff.role === "administrator" && <a className="nav-item" href="/agents"><span className="nav-symbol">⌘</span>Scanner agents</a>}
           </div>
