@@ -71,11 +71,30 @@ fn open_queue() -> Result<Connection> {
              payload TEXT NOT NULL,
              state TEXT NOT NULL DEFAULT 'pending',
              last_error TEXT,
+             attempts INTEGER NOT NULL DEFAULT 0,
+             next_attempt_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
              queued_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
          );
          CREATE INDEX IF NOT EXISTS idx_observation_queue_state
              ON observation_queue(state, queued_at);",
     )?;
+    // Upgrade existing installations without requiring the operator to delete the outbox.
+    let mut columns = connection.prepare("PRAGMA table_info(observation_queue)")?;
+    let names = columns.query_map([], |row| row.get::<_, String>(1))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    drop(columns);
+    if !names.iter().any(|name| name == "attempts") {
+        connection.execute(
+            "ALTER TABLE observation_queue ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0",
+            [],
+        )?;
+    }
+    if !names.iter().any(|name| name == "next_attempt_at") {
+        connection.execute(
+            "ALTER TABLE observation_queue ADD COLUMN next_attempt_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP",
+            [],
+        )?;
+    }
     Ok(connection)
 }
 
@@ -162,15 +181,66 @@ fn enqueue(connection: &Connection, observation: &Observation) -> Result<()> {
 }
 
 fn pending(connection: &Connection) -> Result<Vec<Observation>> {
-    let mut statement = connection.prepare(
-        "SELECT payload FROM observation_queue WHERE state = 'pending' ORDER BY queued_at ASC LIMIT 100",
+    let transaction = connection.unchecked_transaction()?;
+    let mut statement = transaction.prepare(
+        "SELECT idempotency_key, payload FROM observation_queue
+         WHERE state = 'pending' AND next_attempt_at <= CURRENT_TIMESTAMP
+         ORDER BY queued_at ASC LIMIT 100",
     )?;
-    let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
     let mut observations = Vec::new();
+    let mut keys = Vec::new();
     for row in rows {
-        observations.push(serde_json::from_str(&row?)?);
+        let (key, payload) = row?;
+        keys.push(key);
+        observations.push(serde_json::from_str(&payload)?);
     }
+    drop(statement);
+    // Reserve the attempt before network I/O. A process crash therefore still
+    // observes the same bounded retry schedule on the next invocation.
+    for key in keys {
+        transaction.execute(
+            "UPDATE observation_queue
+             SET attempts = attempts + 1,
+                 next_attempt_at = datetime(
+                     'now',
+                     '+' || (min(900, 15 * (1 << min(attempts, 6))) + (abs(random()) % 16)) || ' seconds'
+             )
+             WHERE idempotency_key = ?1 AND state = 'pending'",
+            [key],
+        )?;
+    }
+    transaction.commit()?;
     Ok(observations)
+}
+
+fn print_queue_status(connection: &Connection) -> Result<()> {
+    let pending_count: i64 = connection.query_row(
+        "SELECT COUNT(*) FROM observation_queue WHERE state = 'pending'",
+        [],
+        |row| row.get(0),
+    )?;
+    let rejected_count: i64 = connection.query_row(
+        "SELECT COUNT(*) FROM observation_queue WHERE state = 'rejected'",
+        [],
+        |row| row.get(0),
+    )?;
+    println!("Outbox: {pending_count} pending, {rejected_count} rejected");
+    let mut statement = connection.prepare(
+        "SELECT idempotency_key, last_error, attempts
+         FROM observation_queue WHERE state = 'rejected'
+         ORDER BY queued_at ASC LIMIT 100",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?, row.get::<_, i64>(2)?))
+    })?;
+    for row in rows {
+        let (key, reason, attempts) = row?;
+        println!("REJECTED {key} (attempts: {attempts}): {}", reason.unwrap_or_else(|| "no reason supplied".into()));
+    }
+    Ok(())
 }
 
 fn acknowledge(
@@ -288,7 +358,12 @@ async fn run_scan() -> Result<()> {
 
 #[tokio::main]
 async fn main() {
-    if let Err(error) = run_scan().await {
+    let result = if env::args().nth(1).as_deref() == Some("--status") {
+        open_queue().and_then(|connection| print_queue_status(&connection))
+    } else {
+        run_scan().await
+    };
+    if let Err(error) = result {
         eprintln!("sai-agent: {error}");
         std::process::exit(1);
     }
