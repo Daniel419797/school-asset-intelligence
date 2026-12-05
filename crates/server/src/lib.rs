@@ -138,6 +138,14 @@ async fn list_modules(State(state): State<AppState>) -> Json<Vec<ModuleStatusDto
     Json(module_statuses(&kernel))
 }
 
+fn build_router(state: AppState) -> Router {
+    Router::new()
+        .route("/health/live", get(liveness))
+        .route("/health/ready", get(readiness))
+        .route("/api/v1/system/modules", get(list_modules))
+        .with_state(state)
+}
+
 /// Start the HTTP service and shut modules down gracefully when the process stops.
 pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let granted = [
@@ -158,11 +166,7 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
     let state = AppState {
         kernel: Arc::new(Mutex::new(kernel)),
     };
-    let app = Router::new()
-        .route("/health/live", get(liveness))
-        .route("/health/ready", get(readiness))
-        .route("/api/v1/system/modules", get(list_modules))
-        .with_state(state.clone());
+    let app = build_router(state.clone());
 
     let listener = TcpListener::bind(config.bind_address).await?;
     info!(
@@ -188,5 +192,81 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
 async fn shutdown_signal() {
     if let Err(error) = tokio::signal::ctrl_c().await {
         warn!(%error, "failed to install Ctrl-C handler");
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::body::to_bytes;
+    use tower::ServiceExt;
+
+    async fn test_app() -> Router {
+        let granted = [Capability::ReadConfiguration].into_iter().collect();
+        let mut kernel = ModuleOrchestrator::new(
+            vec![Box::new(SystemModule::new())],
+            &granted,
+        )
+        .unwrap();
+        kernel.start().await.unwrap();
+        build_router(AppState {
+            kernel: Arc::new(Mutex::new(kernel)),
+        })
+    }
+
+    #[tokio::test]
+    async fn liveness_endpoint_reports_process_health() {
+        let response = test_app()
+            .await
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/health/live")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn readiness_endpoint_reports_ready_modules() {
+        let response = test_app()
+            .await
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/health/ready")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let payload: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(payload["status"], "ready");
+        assert_eq!(payload["modules"][0]["module_id"], "system");
+    }
+
+    #[tokio::test]
+    async fn module_endpoint_lists_registered_runtime_modules() {
+        let response = test_app()
+            .await
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/v1/system/modules")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let payload: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(payload[0]["state"], "ready");
     }
 }
