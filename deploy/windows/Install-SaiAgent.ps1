@@ -48,7 +48,7 @@ $runner | Set-Content -LiteralPath $runnerPath -Encoding UTF8
 
 # The task runs as LocalSystem. Restrict the enrollment token and queue to
 # SYSTEM and local Administrators.
-& icacls.exe $installRoot /inheritance:r /grant:r "SYSTEM:(OI)(CI)F" "BUILTIN\Administrators:(OI)(CI)F" | Out-Null
+& icacls.exe $installRoot /inheritance:r /grant:r "SYSTEM:(OI)(CI)F" "BUILTIN\Administrators:(OI)(CI)F" /T /C | Out-Null
 if ($LASTEXITCODE -ne 0) {
     throw "Failed to apply restrictive ACLs to $installRoot."
 }
