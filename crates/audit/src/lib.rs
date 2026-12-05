@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sqlx::{postgres::PgPoolOptions, FromRow, PgPool};
 use uuid::Uuid;
 
@@ -269,6 +270,27 @@ impl PgAuditRepository {
         .execute(&mut *transaction)
         .await?;
 
+        sai_sync::append_event(
+            &mut transaction,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "audit_finding".into(),
+                aggregate_id: stable_finding_id(key),
+                event_type: "audit.finding_workflow_updated".into(),
+                schema_version: 1,
+                actor_kind: "staff".into(),
+                actor_id: Some(actor_staff_id),
+                causation_id: None,
+                correlation_id: Some(stable_finding_id(key)),
+                payload: serde_json::json!({
+                    "finding_key": key,
+                    "previous_status": previous_status,
+                    "status": updated.status,
+                    "reason": reason,
+                    "actor_staff_id": actor_staff_id,
+                }),
+            },
+        ).await?;
+
         transaction.commit().await?;
         Ok(updated)
     }
@@ -366,6 +388,21 @@ impl PgAuditRepository {
                 .await?;
             }
         }
+
+        sai_sync::append_event(
+            &mut transaction,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "audit_run".into(),
+                aggregate_id: run_id,
+                event_type: "audit.run_created".into(),
+                schema_version: 1,
+                actor_kind: "system".into(),
+                actor_id: None,
+                causation_id: None,
+                correlation_id: Some(run_id),
+                payload: serde_json::json!({ "run": run, "findings": snapshot.findings }),
+            },
+        ).await?;
 
         transaction.commit().await?;
         Ok(AuditRunDetail {
@@ -833,6 +870,15 @@ fn severity_rank(severity: &str) -> u8 {
     }
 }
 
+fn stable_finding_id(key: &str) -> Uuid {
+    let digest = Sha256::digest(key.as_bytes());
+    let mut bytes = [0_u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    bytes[6] = (bytes[6] & 0x0f) | 0x50;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    Uuid::from_bytes(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -996,6 +1042,20 @@ impl PgAuditRepository {
                VALUES ($1, $2, $3, $4, $5, $6, $7)"#
         ).bind(Uuid::new_v4()).bind(key).bind(actor_staff_id).bind(classification)
          .bind(status).bind(reason).bind(follow_up_at).execute(&mut *tx).await?;
+        sai_sync::append_event(
+            &mut tx,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "audit_finding".into(),
+                aggregate_id: stable_finding_id(key),
+                event_type: "audit.duplicate_investigation_updated".into(),
+                schema_version: 1,
+                actor_kind: "staff".into(),
+                actor_id: Some(actor_staff_id),
+                causation_id: None,
+                correlation_id: Some(stable_finding_id(key)),
+                payload: serde_json::json!({ "finding_key": key, "decision": decision, "reason": reason }),
+            },
+        ).await?;
         tx.commit().await?;
         Ok(decision)
     }
@@ -1137,6 +1197,20 @@ impl PgAuditRepository {
             "INSERT INTO audit_finding_exception_events (id, finding_key, actor_staff_id, action, reason, expires_at) VALUES ($1, $2, $3, $4, $5, $6)"
         ).bind(Uuid::new_v4()).bind(key).bind(actor_staff_id).bind(action)
          .bind(reason).bind(expires_at).execute(&mut *tx).await?;
+        sai_sync::append_event(
+            &mut tx,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "audit_finding".into(),
+                aggregate_id: stable_finding_id(key),
+                event_type: "audit.finding_exception_set".into(),
+                schema_version: 1,
+                actor_kind: "staff".into(),
+                actor_id: Some(actor_staff_id),
+                causation_id: None,
+                correlation_id: Some(stable_finding_id(key)),
+                payload: serde_json::json!({ "finding_key": key, "exception": exception, "action": action }),
+            },
+        ).await?;
         tx.commit().await?;
         Ok(exception)
     }
@@ -1170,6 +1244,20 @@ impl PgAuditRepository {
             "INSERT INTO audit_finding_exception_events (id, finding_key, actor_staff_id, action, reason, expires_at) VALUES ($1, $2, $3, 'revoked', $4, $5)"
         ).bind(Uuid::new_v4()).bind(key).bind(actor_staff_id).bind(reason)
          .bind(exception.expires_at).execute(&mut *tx).await?;
+        sai_sync::append_event(
+            &mut tx,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "audit_finding".into(),
+                aggregate_id: stable_finding_id(key),
+                event_type: "audit.finding_exception_revoked".into(),
+                schema_version: 1,
+                actor_kind: "staff".into(),
+                actor_id: Some(actor_staff_id),
+                causation_id: None,
+                correlation_id: Some(stable_finding_id(key)),
+                payload: serde_json::json!({ "finding_key": key, "exception": exception }),
+            },
+        ).await?;
         tx.commit().await?;
         Ok(exception)
     }
