@@ -184,7 +184,7 @@ async fn run_scan() -> Result<()> {
     if !batch.is_empty() {
         let response = client.post(format!("{base_url}/api/v1/agent/scans/{}/observations", scan.id))
             .bearer_auth(&token)
-            .json(&serde_json::json!({ "observations": batch }))
+            .json(&serde_json::json!({ "observations": &batch }))
             .send().await?;
         if !response.status().is_success() {
             return Err(format!("observation upload failed: HTTP {}", response.status()).into());
