@@ -1193,6 +1193,15 @@ pub struct AuditTrendPoint {
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]
+pub struct ScheduledReportAccessEvent {
+    pub id: Uuid,
+    pub report_run_id: Uuid,
+    pub actor_staff_id: Uuid,
+    pub action: String,
+    pub recorded_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
 pub struct ScheduledAssetSummary {
     pub total_assets: i32,
     pub good_condition: i32,
@@ -1485,6 +1494,38 @@ impl PgAuditRepository {
                LIMIT $1"#,
         )
         .bind(limit)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    pub async fn record_report_archive_access(
+        &self,
+        actor_staff_id: Uuid,
+        run_id: Uuid,
+    ) -> Result<Option<ScheduledReportAccessEvent>, AuditError> {
+        Ok(sqlx::query_as::<_, ScheduledReportAccessEvent>(
+            r#"INSERT INTO scheduled_report_access_events (id, report_run_id, actor_staff_id, action)
+               SELECT $1, id, $2, 'retrieve' FROM scheduled_report_runs WHERE id = $3
+               RETURNING id, report_run_id, actor_staff_id, action, recorded_at"#,
+        )
+        .bind(Uuid::new_v4())
+        .bind(actor_staff_id)
+        .bind(run_id)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    pub async fn list_report_archive_access(
+        &self,
+        limit: i64,
+    ) -> Result<Vec<ScheduledReportAccessEvent>, AuditError> {
+        Ok(sqlx::query_as::<_, ScheduledReportAccessEvent>(
+            r#"SELECT id, report_run_id, actor_staff_id, action, recorded_at
+               FROM scheduled_report_access_events
+               ORDER BY recorded_at DESC, id DESC
+               LIMIT $1"#,
+        )
+        .bind(limit.clamp(1, 200))
         .fetch_all(&self.pool)
         .await?)
     }
