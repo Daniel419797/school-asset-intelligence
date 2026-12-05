@@ -93,14 +93,14 @@ Implemented:
 - Authenticated server APIs, role checks, reason-bearing mutation history, and server-side canonical read models.
 
 Implemented:
-- Transactional event outbox for asset/maintenance/QR changes, scanner enrollment/revocation/linking and scan evidence, staff identity changes, audit runs/reviews/duplicate investigations/exceptions, and scheduled report lifecycle/archives.
+- Transactional event outbox for asset/maintenance/QR changes, scanner enrollment/revocation/linking and scan evidence, staff identity changes, audit runs/reviews/duplicate investigations/exceptions, notification read receipts, report schedules/archives, report exports, and archive access.
 - Immutable per-aggregate event versions and schema-versioned event envelopes.
 - Durable consumer inbox receipts, payload hashes, per-aggregate checkpoints, and a multi-instance-safe local archive worker.
 - Authenticated synchronization backlog/status endpoint.
 
 Not yet implemented:
-- No remote transport, outage/reconnect integration suite, or Constellation projection rebuild consumer yet.
 - Remote synchronization endpoint or multi-site replication.
 - Automated outage/reconnect, duplicate-delivery, and partial-failure integration tests.
+- A dedicated Constellation projection rebuild consumer.
 
 The current system is a single-authority LAN application with resilient client queues, not a distributed multi-master platform.
