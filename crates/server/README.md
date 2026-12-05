@@ -38,6 +38,10 @@ The initial host does not terminate TLS. For a school-LAN pilot, place it behind
 - `GET /api/v1/audit/findings` — compute live new/duplicate/stale/missing/never-observed/damaged findings.
 - `GET /api/v1/notifications` — list authenticated staff notifications generated from saved high/medium-severity audit findings.
 - `GET /api/v1/reports/trends?days=30` — read daily lifecycle transitions and the latest saved audit snapshot per day.
+- `GET /api/v1/reports/schedules` / `POST /api/v1/reports/schedules` — list schedules (staff) or create schedules (manager/admin).
+- `PATCH /api/v1/reports/schedules/{schedule_id}/enabled` — pause or resume a schedule (manager/admin).
+- `GET /api/v1/reports/scheduled-runs` / `GET /api/v1/reports/scheduled-runs/{run_id}` — list archive summaries or retrieve a JSON snapshot; retrieval is access-audited.
+- `GET /api/v1/reports/archive-access` — read immutable archive retrieval history (manager/admin).
 - `POST /api/v1/notifications/{notification_id}/read` — persist a per-user read receipt.
 - `POST /api/v1/audit/findings/workflow` — acknowledge, resolve, or reopen a persisted finding with role checks and a required reason.
 - `GET /api/v1/audit/findings/{finding_key}/history` — read immutable acknowledgement/resolution history.
