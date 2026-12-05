@@ -733,6 +733,29 @@ pub struct DuplicateInvestigationEvent {
     pub recorded_at: DateTime<Utc>,
 }
 
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct DuplicateCandidateEvidence {
+    pub agent_id: Uuid,
+    pub agent_name: String,
+    pub department: String,
+    pub location: String,
+    pub enrolled_at: DateTime<Utc>,
+    pub last_seen_at: Option<DateTime<Utc>>,
+    pub observed_at: Option<DateTime<Utc>>,
+    pub hostname: Option<String>,
+    pub manufacturer: Option<String>,
+    pub model: Option<String>,
+    pub os_name: Option<String>,
+    pub os_version: Option<String>,
+    pub cpu_name: Option<String>,
+    pub memory_bytes: Option<i64>,
+    pub storage_bytes: Option<i64>,
+    pub linked_asset_id: Option<Uuid>,
+    pub linked_asset_code: Option<String>,
+    pub linked_asset_name: Option<String>,
+}
+
 impl PgAuditRepository {
     /// Record a human decision for a persisted duplicate-device candidate.
     /// This never merges agents or canonical inventory assets.
@@ -803,6 +826,50 @@ impl PgAuditRepository {
                       reviewed_at, reason, follow_up_at
                FROM duplicate_investigations WHERE finding_key = $1"#
         ).bind(finding_key).fetch_optional(&self.pool).await?)
+    }
+
+    /// Return the latest available evidence for each agent in a persisted duplicate finding.
+    pub async fn duplicate_candidate_evidence(
+        &self,
+        finding_key: &str,
+    ) -> Result<Vec<DuplicateCandidateEvidence>, AuditError> {
+        let finding_type: Option<String> = sqlx::query_scalar(
+            "SELECT finding_type FROM audit_run_findings WHERE finding_key = $1 ORDER BY recorded_at DESC LIMIT 1"
+        ).bind(finding_key).fetch_optional(&self.pool).await?;
+        let Some(finding_type) = finding_type else { return Err(AuditError::FindingNotFound); };
+        if !matches!(finding_type.as_str(), "possible_duplicate_hostname" | "similar_hardware_profile") {
+            return Err(AuditError::NotDuplicateFinding);
+        }
+        let finding: serde_json::Value = sqlx::query_scalar(
+            "SELECT finding FROM audit_run_findings WHERE finding_key = $1 ORDER BY recorded_at DESC LIMIT 1"
+        ).bind(finding_key).fetch_one(&self.pool).await?;
+        let finding: AuditFinding = serde_json::from_value(finding)?;
+        if finding.agent_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(sqlx::query_as::<_, DuplicateCandidateEvidence>(
+            r#"
+            SELECT a.id AS agent_id, a.name AS agent_name, a.department, a.location,
+                   a.created_at AS enrolled_at, a.last_seen_at,
+                   o.observed_at, o.hostname, o.manufacturer, o.model,
+                   o.os_name, o.os_version, o.cpu_name, o.memory_bytes, o.storage_bytes,
+                   asset.id AS linked_asset_id, asset.asset_code AS linked_asset_code,
+                   asset.name AS linked_asset_name
+            FROM discovery_agents a
+            LEFT JOIN LATERAL (
+                SELECT observed_at, hostname, manufacturer, model, os_name, os_version,
+                       cpu_name, memory_bytes, storage_bytes
+                FROM device_observations
+                WHERE agent_id = a.id
+                ORDER BY observed_at DESC, received_at DESC
+                LIMIT 1
+            ) o ON TRUE
+            LEFT JOIN inventory_agent_links link ON link.agent_id = a.id
+            LEFT JOIN inventory_assets asset ON asset.id = link.asset_id
+            WHERE a.id = ANY($1)
+            ORDER BY a.department, a.location, a.name, a.id
+            "#
+        ).bind(&finding.agent_ids).fetch_all(&self.pool).await?)
     }
 
     pub async fn duplicate_investigation_history(
