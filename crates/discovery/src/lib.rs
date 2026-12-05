@@ -668,10 +668,10 @@ impl PgDiscoveryRepository {
             return Err(DiscoveryError::Validation("scan batch contains duplicate agent IDs".into()));
         }
         let mut tx = self.pool.begin().await?;
-        let active_count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM discovery_agents WHERE id = ANY($1) AND revoked_at IS NULL"
-        ).bind(agent_ids.to_vec()).fetch_one(&mut *tx).await?;
-        if active_count != agent_ids.len() as i64 {
+        let active_ids: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM discovery_agents WHERE id = ANY($1) AND revoked_at IS NULL FOR SHARE"
+        ).bind(agent_ids.to_vec()).fetch_all(&mut *tx).await?;
+        if active_ids.len() != agent_ids.len() {
             return Err(DiscoveryError::Validation("one or more selected agents are missing or revoked".into()));
         }
         let batch_id = Uuid::new_v4();
