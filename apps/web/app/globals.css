@@ -362,3 +362,38 @@ td small { color: var(--muted); margin-top: 4px; font-size: 9px; }
   }
   .print-qr-label .no-print { display: none !important; }
 }
+
+.report-page { max-width: 1320px; }
+.report-document { padding: 28px; background: #fff; color: #18232b; }
+.report-document * { color: inherit; }
+.report-document-header { display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 20px; border-bottom: 2px solid #23333d; }
+.report-document-header h1 { margin: 7px 0; font-size: 25px; }
+.report-document-header p { color: #5d6971; font-size: 10px; }
+.report-document-mark { display: grid; place-items: center; width: 48px; height: 48px; border: 2px solid #23333d; font-size: 16px; font-weight: 800; }
+.report-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 20px 0; border: 1px solid #cbd2d7; }
+.report-kpis > div { display: grid; gap: 6px; padding: 12px; border-right: 1px solid #cbd2d7; }
+.report-kpis > div:last-child { border-right: 0; }
+.report-kpis span { color: #5d6971; font-size: 8px; letter-spacing: .06em; }
+.report-kpis strong { font-size: 23px; }
+.report-section { margin: 22px 0; break-inside: avoid; }
+.report-section h2 { margin: 0 0 9px; padding-bottom: 6px; border-bottom: 1px solid #cbd2d7; font-size: 14px; }
+.report-summary-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.report-summary-grid > div { display: flex; justify-content: space-between; padding: 9px; border: 1px solid #d8dde1; text-transform: capitalize; font-size: 10px; }
+.report-table { width: 100%; border-collapse: collapse; font-size: 9px; }
+.report-table th, .report-table td { padding: 7px 6px; border: 1px solid #d8dde1; text-align: left; vertical-align: top; }
+.report-table th { background: #edf1f3; font-weight: 700; }
+.report-footer { margin-top: 24px; padding-top: 10px; border-top: 1px solid #cbd2d7; color: #5d6971; font-size: 9px; }
+@media (max-width: 760px) {
+  .report-document { padding: 14px; overflow-x: auto; }
+  .report-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .report-kpis > div:nth-child(3n) { border-right: 0; }
+}
+@media print {
+  @page { size: A4 landscape; margin: 12mm; }
+  body { background: #fff !important; }
+  .no-print, .staff-page-header { display: none !important; }
+  .staff-page.report-page { max-width: none; margin: 0; padding: 0; }
+  .report-document { padding: 0; }
+  .report-section { break-inside: avoid; }
+  .report-table { font-size: 8px; }
+}
