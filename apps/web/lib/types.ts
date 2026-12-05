@@ -131,3 +131,36 @@ export type AuditSummary = {
   low: number;
   findings: AuditFinding[];
 };
+
+
+export type AuditRunSummary = {
+  id: string;
+  generated_at: string;
+  total_findings: number;
+  high_findings: number;
+  medium_findings: number;
+  low_findings: number;
+  created_at: string;
+};
+
+export type AuditRunDetail = {
+  run: AuditRunSummary;
+  findings: AuditFinding[];
+};
+
+export type AuditFindingWorkflow = {
+  finding_key: string;
+  status: "open" | "acknowledged" | "resolved";
+  updated_by_staff_id: string;
+  updated_at: string;
+  latest_reason: string;
+};
+
+export type AuditFindingEvent = {
+  id: string;
+  finding_key: string;
+  actor_staff_id: string;
+  action: "acknowledged" | "resolved" | "reopened";
+  reason: string;
+  recorded_at: string;
+};
