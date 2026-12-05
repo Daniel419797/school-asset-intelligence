@@ -9,8 +9,8 @@ param(
     [Parameter(Mandatory = $true)]
     [ValidateScript({ Test-Path -LiteralPath $_ -PathType Leaf })]
     [string]$AgentExecutable,
-    [ValidateRange(1, 24)]
-    [int]$IntervalHours = 6
+    [ValidateRange(5, 1440)]
+    [int]$IntervalMinutes = 15
 )
 
 $ErrorActionPreference = "Stop"
@@ -56,7 +56,7 @@ if ($LASTEXITCODE -ne 0) {
 $taskName = "School Asset Intelligence Discovery"
 $argument = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $runnerPath + '"'
 $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument $argument -WorkingDirectory $installRoot
-$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Hours $IntervalHours) -RepetitionDuration (New-TimeSpan -Days 3650)
+$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes) -RepetitionDuration (New-TimeSpan -Days 3650)
 $taskPrincipal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 15)
 
@@ -64,5 +64,5 @@ Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Pr
 Start-ScheduledTask -TaskName $taskName
 
 Write-Host "Installed scheduled discovery task '$taskName'."
-Write-Host "Runs every $IntervalHours hour(s); observations remain queued locally when the server is unavailable."
+Write-Host "Runs every $IntervalMinutes minute(s); queued batch jobs are claimed on the next check-in, and observations remain queued locally when the server is unavailable."
 Write-Host "Revoke this agent from the SAI staff dashboard before retiring this computer."
