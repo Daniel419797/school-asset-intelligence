@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
 import type { Asset, AssetCondition, AssetHistory, AssetLifecycle, Staff } from "@/lib/types";
 
 type Props = {
@@ -14,6 +15,9 @@ type Props = {
 const conditionOptions: AssetCondition[] = ["good", "fair", "poor", "damaged"];
 const lifecycleOptions: AssetLifecycle[] = ["active", "in_repair", "retired"];
 
+type QrEvent = { id: string; action: string; reason: string; recorded_at: string };
+type IssuedQr = { token: string };
+
 export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: Props) {
   const [condition, setCondition] = useState<AssetCondition>("good");
   const [lifecycle, setLifecycle] = useState<AssetLifecycle>("active");
@@ -21,6 +25,12 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [qrHistory, setQrHistory] = useState<QrEvent[]>([]);
+  const [qrLabel, setQrLabel] = useState<IssuedQr | null>(null);
+  const [qrReason, setQrReason] = useState("");
+  const [qrBusy, setQrBusy] = useState(false);
+  const [qrError, setQrError] = useState("");
+  const [qrNotice, setQrNotice] = useState("");
 
   useEffect(() => {
     if (!asset) return;
@@ -29,6 +39,14 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
     setReason("");
     setError("");
     setNotice("");
+    setQrLabel(null);
+    setQrReason("");
+    setQrError("");
+    setQrNotice("");
+    fetch("/api/inventory/assets/" + asset.id + "/qr/history", { cache: "no-store" })
+      .then(async (response) => response.ok ? (await response.json()) as QrEvent[] : [])
+      .then(setQrHistory)
+      .catch(() => setQrHistory([]));
   }, [asset]);
 
   if (!asset) {
@@ -65,6 +83,68 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
       setError(caught instanceof Error ? caught.message : "Update failed.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  const canManageQr = ["administrator", "inventory_manager"].includes(staff.role);
+  const qrIsActive = qrHistory.length > 0 && qrHistory[0].action === "qr.created";
+  const qrUrl = qrLabel && typeof window !== "undefined"
+    ? window.location.origin + "/#qr=" + qrLabel.token
+    : "";
+
+  async function issueQr() {
+    if (!qrReason.trim()) {
+      setQrError("A reason is required to issue a QR label.");
+      return;
+    }
+    setQrBusy(true);
+    setQrError("");
+    setQrNotice("");
+    try {
+      const response = await fetch("/api/inventory/assets/" + asset.id + "/qr", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: qrReason }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Unable to issue QR label.");
+      setQrLabel({ token: result.token as string });
+      setQrReason("");
+      setQrNotice("New QR label issued. Any previous label has been revoked.");
+      const historyResponse = await fetch("/api/inventory/assets/" + asset.id + "/qr/history", { cache: "no-store" });
+      if (historyResponse.ok) setQrHistory((await historyResponse.json()) as QrEvent[]);
+    } catch (caught) {
+      setQrError(caught instanceof Error ? caught.message : "Unable to issue QR label.");
+    } finally {
+      setQrBusy(false);
+    }
+  }
+
+  async function revokeQr() {
+    if (!qrReason.trim()) {
+      setQrError("A reason is required to revoke the QR label.");
+      return;
+    }
+    setQrBusy(true);
+    setQrError("");
+    setQrNotice("");
+    try {
+      const response = await fetch("/api/inventory/assets/" + asset.id + "/qr", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: qrReason }),
+      });
+      const result = response.status === 204 ? {} : await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Unable to revoke QR label.");
+      setQrLabel(null);
+      setQrReason("");
+      setQrNotice("QR label revoked. Scans using this label will no longer resolve.");
+      const historyResponse = await fetch("/api/inventory/assets/" + asset.id + "/qr/history", { cache: "no-store" });
+      if (historyResponse.ok) setQrHistory((await historyResponse.json()) as QrEvent[]);
+    } catch (caught) {
+      setQrError(caught instanceof Error ? caught.message : "Unable to revoke QR label.");
+    } finally {
+      setQrBusy(false);
     }
   }
 
@@ -116,6 +196,38 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
           </label>
           {error && <p className="form-error" role="alert">{error}</p>}
           {notice && <p className="form-success" role="status">{notice}</p>}
+        </section>
+      )}
+
+      {canManageQr && (
+        <section className="qr-management">
+          <div className="section-heading"><div><span className="eyebrow">PHYSICAL IDENTIFICATION</span><h3>QR label</h3></div><span className={qrIsActive ? "account-state active" : "account-state"}>{qrIsActive ? "Active" : "No active label"}</span></div>
+          <p>Labels contain an opaque, revocable identifier. They do not expose asset details until an authenticated staff member resolves the code.</p>
+          <label>Reason for issuing or revoking
+            <textarea value={qrReason} onChange={(event) => setQrReason(event.target.value)} maxLength={500} rows={2} placeholder="Describe the label issue, replacement, or revocation." />
+          </label>
+          <div className="qr-actions">
+            <button className="secondary-button" disabled={qrBusy} onClick={() => void issueQr()}>{qrBusy ? "Working…" : qrIsActive ? "Replace QR label" : "Generate QR label"}</button>
+            {qrIsActive && <button className="secondary-button" disabled={qrBusy} onClick={() => void revokeQr()}>Revoke label</button>}
+          </div>
+          {qrError && <p className="form-error" role="alert">{qrError}</p>}
+          {qrNotice && <p className="form-success" role="status">{qrNotice}</p>}
+          {qrLabel && (
+            <div className="print-qr-label">
+              <QRCodeSVG value={qrUrl} size={190} level="H" includeMargin />
+              <strong>{asset.asset_code}</strong>
+              <span>{asset.name}</span>
+              <small>{asset.department} · {asset.location}</small>
+              <button className="secondary-button no-print" onClick={() => window.print()}>Print label</button>
+              <p className="qr-secret-note no-print">This label's raw token is shown only once. Print or securely save it now; a replacement revokes this one.</p>
+            </div>
+          )}
+          {qrHistory.length > 0 && (
+            <details className="qr-history">
+              <summary>QR event history ({qrHistory.length})</summary>
+              {qrHistory.map((event) => <p key={event.id}><strong>{event.action.replace(".", " ")}</strong> · {event.reason} · {new Date(event.recorded_at).toLocaleString()}</p>)}
+            </details>
+          )}
         </section>
       )}
 
