@@ -59,3 +59,24 @@ export type ConstellationSnapshot = {
   total_assets: number;
   groups: ConstellationGroup[];
 };
+
+export type StaffUser = {
+  id: string;
+  email: string;
+  display_name: string;
+  role: StaffRole;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type StaffAdminEvent = {
+  id: string;
+  actor_staff_id: string;
+  target_staff_id: string;
+  action: string;
+  reason: string;
+  previous_state: unknown;
+  new_state: unknown;
+  recorded_at: string;
+};
