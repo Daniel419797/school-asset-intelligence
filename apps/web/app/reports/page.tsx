@@ -456,9 +456,9 @@ export default function ReportsPage() {
               <form className="schedule-create-form" onSubmit={(event) => void createSchedule(event)}>
                 <label>Schedule name<input value={scheduleName} maxLength={120} onChange={(event) => setScheduleName(event.target.value)} required /></label>
                 <label>Frequency<select value={scheduleInterval} onChange={(event) => setScheduleInterval(Number(event.target.value))}>
-                  <option value={1440}>Daily</option>
-                  <option value={10080}>Weekly</option>
-                  <option value={60}>Hourly (minimum)</option>
+                  <option value={1440}>Every 24 hours</option>
+                  <option value={10080}>Every 7 days</option>
+                  <option value={60}>Every hour</option>
                 </select></label>
                 <button className="primary-button" type="submit" disabled={scheduleBusy}>Create schedule</button>
               </form>
@@ -467,7 +467,7 @@ export default function ReportsPage() {
             <div className="report-table-wrap"><table className="report-table">
               <thead><tr><th>Name</th><th>Frequency</th><th>Status</th><th>Next run (UTC)</th><th>Last run</th>{canManageReports && <th>Control</th>}</tr></thead>
               <tbody>{reportSchedules.map((schedule) => <tr key={schedule.id}>
-                <td>{schedule.name}</td><td>{schedule.interval_minutes === 1440 ? "Daily" : schedule.interval_minutes === 10080 ? "Weekly" : schedule.interval_minutes + " min"}</td>
+                <td>{schedule.name}</td><td>{schedule.interval_minutes === 1440 ? "Every 24 hours" : schedule.interval_minutes === 10080 ? "Every 7 days" : schedule.interval_minutes === 60 ? "Every hour" : schedule.interval_minutes + " min"}</td>
                 <td>{schedule.enabled ? "Enabled" : "Paused"}</td><td>{new Date(schedule.next_run_at).toLocaleString(undefined, { timeZone: "UTC" })}</td>
                 <td>{schedule.last_run_at ? new Date(schedule.last_run_at).toLocaleString() : "Not run yet"}</td>
                 {canManageReports && <td><button className="secondary-button" disabled={scheduleBusy} onClick={() => void toggleSchedule(schedule)}>{schedule.enabled ? "Pause" : "Resume"}</button></td>}
