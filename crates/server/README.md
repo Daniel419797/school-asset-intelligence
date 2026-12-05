@@ -18,7 +18,7 @@ For a controlled school-LAN development session, explicitly bind to the host int
 SAI_BIND_ADDRESS=0.0.0.0:8080 cargo run --manifest-path crates/Cargo.toml -p sai-server
 ```
 
-Do not expose this initial host to an untrusted network. Staff authentication, agent authentication, inventory HTTP commands, TLS termination, and request authorization are not implemented yet. The PostgreSQL persistence layer exists, but it is not exposed as an unauthenticated write API.
+Do not expose this initial host to an untrusted network. Scanner authentication, inventory HTTP commands, TLS termination, and role enforcement on inventory routes are not implemented yet. Staff login, session resolution, and logout are available when PostgreSQL is configured. The inventory persistence layer is not exposed as an unauthenticated write API.
 
 ## Runtime endpoints
 
@@ -33,6 +33,9 @@ Configuration:
 |---|---|---|
 | `SAI_BIND_ADDRESS` | `127.0.0.1:8080` | Socket address to bind |
 | `SAI_LOG_LEVEL` | `info` | Tracing filter |
-| `SAI_DATABASE_URL` | unset | Optional PostgreSQL URL; enables inventory module and migrations |
+| `SAI_DATABASE_URL` | unset | Optional PostgreSQL URL; enables inventory and identity modules and migrations |
+| `SAI_BOOTSTRAP_ADMIN_EMAIL` | unset | First administrator email; only used while staff table is empty |
+| `SAI_BOOTSTRAP_ADMIN_NAME` | `School Administrator` | First administrator display name |
+| `SAI_BOOTSTRAP_ADMIN_PASSWORD` | unset | First administrator password (minimum 12 characters) |
 
 The system module is a host-runtime capability, not an inventory-domain implementation.
