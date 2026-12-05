@@ -28,18 +28,19 @@ export function OfflineSyncManager() {
       if (document.visibilityState === "visible") void sync();
     }
 
+    function onSynced() {
+      window.location.reload();
+    }
+
     window.addEventListener("online", onOnline);
     document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("sai:offline-sync-complete", () => window.location.reload());
-
-    fetch("/api/session/me", { cache: "no-store" })
-      .then((response) => { if (response.ok) void sync(); })
-      .catch(() => undefined);
+    window.addEventListener("sai:offline-sync-complete", onSynced);
 
     return () => {
       active = false;
       window.removeEventListener("online", onOnline);
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("sai:offline-sync-complete", onSynced);
     };
   }, []);
 
