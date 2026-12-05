@@ -14,7 +14,7 @@ use axum::{
 };
 use sai_contracts::{Capability, ModuleId, ModuleManifest};
 use sai_identity::{IdentityError, IssuedSession, PgIdentityRepository, StaffAdminEvent, StaffPrincipal, StaffRole, StaffUserSummary};
-use sai_audit::{AuditError, AuditFindingEvent, AuditFindingWorkflow, AuditRunDetail, AuditRunSummary, AuditSummary, AuditFindingException, AuditFindingExceptionEvent, DuplicateCandidateEvidence, DuplicateInvestigation, DuplicateInvestigationEvent, PgAuditRepository};
+use sai_audit::{AuditError, AuditFindingEvent, AuditFindingWorkflow, AuditRunDetail, AuditRunSummary, AuditSummary, AuditFindingException, AuditFindingExceptionEvent, ReportExportEvent, DuplicateCandidateEvidence, DuplicateInvestigation, DuplicateInvestigationEvent, PgAuditRepository};
 use sai_discovery::{AgentAssetLink, AgentEnrollment, AgentEnrollmentInput, AgentLinkEvent, AgentPrincipal, AgentSummary, BatchResult, ClaimedScanJob, CreateScanBatchInput, DeviceObservation, DiscoveryError, LatestAgentObservation, LinkedAgentObservation, ObservationInput, PgDiscoveryRepository, ScanBatchSummary, ScanRun, ScanRunSummary};
 use sai_inventory::{ActorKind, Asset, AssetCondition, AssetHistoryEntry, AssetLifecycle, AssetPage, AssetQrEvent, AuditActor, CreateAsset, InventoryError, IssuedQrLabel, PgInventoryRepository, AssetMaintenanceRecord, CreateMaintenanceRecord};
 use sai_kernel::{
@@ -710,6 +710,7 @@ impl From<AuditError> for ApiError {
             AuditError::InvalidInvestigationInput => Self::new(StatusCode::BAD_REQUEST, "invalid duplicate investigation input"),
             AuditError::NotDuplicateFinding => Self::new(StatusCode::CONFLICT, "finding is not a duplicate-device candidate"),
             AuditError::InvalidExceptionInput => Self::new(StatusCode::BAD_REQUEST, "invalid or unavailable audit exception"),
+            AuditError::InvalidExportInput => Self::new(StatusCode::BAD_REQUEST, "invalid report export event"),
             AuditError::Database(_) | AuditError::Serialization(_) => {
                 error!(%error, "audit request failed");
                 Self::new(StatusCode::INTERNAL_SERVER_ERROR, "audit request failed")
@@ -1208,6 +1209,46 @@ async fn get_audit_run(
         .ok_or(ApiError::new(StatusCode::NOT_FOUND, "audit run not found"))
 }
 
+#[derive(Debug, Deserialize)]
+struct ReportExportRequest {
+    export_type: String,
+    record_count: i32,
+    #[serde(default)]
+    filters: serde_json::Value,
+}
+
+async fn record_report_export(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(request): Json<ReportExportRequest>,
+) -> Result<(StatusCode, Json<ReportExportEvent>), ApiError> {
+    let staff = require_staff(&state, &headers).await?;
+    let repository = state.audit.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "audit service is unavailable",
+    ))?;
+    let event = repository.record_report_export(
+        staff.id,
+        &request.export_type,
+        request.record_count,
+        request.filters,
+    ).await?;
+    Ok((StatusCode::CREATED, Json(event)))
+}
+
+async fn list_report_exports(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Query(query): Query<AuditRunsQuery>,
+) -> Result<Json<Vec<ReportExportEvent>>, ApiError> {
+    let _manager = require_inventory_manager(&state, &headers).await?;
+    let repository = state.audit.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "audit service is unavailable",
+    ))?;
+    Ok(Json(repository.list_report_exports(query.limit.unwrap_or(50)).await?))
+}
+
 async fn audit_findings(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
@@ -1687,6 +1728,7 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/staff/{staff_id}/role", patch(change_staff_role))
         .route("/api/v1/staff/{staff_id}/deactivate", post(deactivate_staff))
         .route("/api/v1/staff/{staff_id}/history", get(staff_history))
+        .route("/api/v1/reports/exports", get(list_report_exports).post(record_report_export))
         .route("/api/v1/audit/findings", get(audit_findings))
         .route("/api/v1/audit/runs", get(list_audit_runs).post(create_audit_run))
         .route("/api/v1/audit/runs/{run_id}", get(get_audit_run))
