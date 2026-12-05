@@ -16,7 +16,7 @@ use sai_contracts::{Capability, ModuleId, ModuleManifest};
 use sai_identity::{IdentityError, IssuedSession, PgIdentityRepository, StaffAdminEvent, StaffPrincipal, StaffRole, StaffUserSummary};
 use sai_audit::{AuditError, AuditSummary, PgAuditRepository};
 use sai_discovery::{AgentAssetLink, AgentEnrollment, AgentLinkEvent, AgentPrincipal, AgentSummary, BatchResult, DeviceObservation, DiscoveryError, LatestAgentObservation, LinkedAgentObservation, ObservationInput, PgDiscoveryRepository, ScanRun};
-use sai_inventory::{ActorKind, Asset, AssetCondition, AssetHistoryEntry, AssetLifecycle, AssetPage, AuditActor, CreateAsset, InventoryError, PgInventoryRepository};
+use sai_inventory::{ActorKind, Asset, AssetCondition, AssetHistoryEntry, AssetLifecycle, AssetPage, AssetQrEvent, AuditActor, CreateAsset, InventoryError, IssuedQrLabel, PgInventoryRepository};
 use sai_kernel::{
     module::{KernelModule, ModuleError, ModuleHealth, ModuleState},
     ModuleOrchestrator,
@@ -733,6 +733,7 @@ impl From<InventoryError> for ApiError {
         match error {
             InventoryError::Validation(_) => Self::new(StatusCode::BAD_REQUEST, "invalid asset data"),
             InventoryError::NotFound(_) => Self::new(StatusCode::NOT_FOUND, "asset not found"),
+            InventoryError::InvalidQrToken | InventoryError::QrTokenNotFound => Self::new(StatusCode::NOT_FOUND, "QR token not found or revoked"),
             InventoryError::DuplicateAssetCode(_) => Self::new(StatusCode::CONFLICT, "asset code already exists"),
             InventoryError::InvalidLifecycleTransition { .. } => Self::new(StatusCode::CONFLICT, "invalid lifecycle transition"),
             InventoryError::Database(_) | InventoryError::Migration(_) | InventoryError::Serialization(_) => {
@@ -1111,6 +1112,75 @@ async fn complete_agent_scan(
     ))
 }
 
+#[derive(Debug, Deserialize)]
+struct QrReasonRequest {
+    reason: String,
+}
+
+async fn issue_asset_qr(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(asset_id): Path<Uuid>,
+    Json(request): Json<QrReasonRequest>,
+) -> Result<(StatusCode, [(axum::http::HeaderName, &'static str); 1], Json<IssuedQrLabel>), ApiError> {
+    let actor = require_inventory_manager(&state, &headers).await?;
+    let repository = state.inventory.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "inventory service is unavailable",
+    ))?;
+    let label = repository
+        .issue_qr_token(asset_id, actor.id, &request.reason)
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(label),
+    ))
+}
+
+async fn resolve_qr(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(token): Path<String>,
+) -> Result<Json<Asset>, ApiError> {
+    let _staff = require_staff(&state, &headers).await?;
+    let repository = state.inventory.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "inventory service is unavailable",
+    ))?;
+    Ok(Json(repository.resolve_qr_token(&token).await?))
+}
+
+async fn revoke_asset_qr(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(asset_id): Path<Uuid>,
+    Json(request): Json<QrReasonRequest>,
+) -> Result<StatusCode, ApiError> {
+    let actor = require_inventory_manager(&state, &headers).await?;
+    let repository = state.inventory.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "inventory service is unavailable",
+    ))?;
+    repository
+        .revoke_qr_token(asset_id, actor.id, &request.reason)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn asset_qr_history(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(asset_id): Path<Uuid>,
+) -> Result<Json<Vec<AssetQrEvent>>, ApiError> {
+    let _staff = require_staff(&state, &headers).await?;
+    let repository = state.inventory.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "inventory service is unavailable",
+    ))?;
+    Ok(Json(repository.qr_history(asset_id).await?))
+}
+
 async fn list_assets(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
@@ -1215,6 +1285,9 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/inventory/assets/{asset_id}/history", get(asset_history))
         .route("/api/v1/inventory/assets/{asset_id}/condition", patch(update_condition))
         .route("/api/v1/inventory/assets/{asset_id}/lifecycle", patch(update_lifecycle))
+        .route("/api/v1/inventory/assets/{asset_id}/qr", post(issue_asset_qr).delete(revoke_asset_qr))
+        .route("/api/v1/inventory/assets/{asset_id}/qr/history", get(asset_qr_history))
+        .route("/api/v1/qr/{token}", get(resolve_qr))
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/metrics", get(metrics))
