@@ -8,7 +8,7 @@ The initial workspace contains:
 - **sai-inventory** — PostgreSQL-backed asset records, lifecycle/condition types, validation, search, and transactionally recorded append-only history.
 - **sai-identity** — local staff accounts, Argon2id password verification, revocable hashed sessions, failed-login lockouts, role policy, and immutable staff-administration events.
 - **sai-discovery** — per-device scanner enrollment, revocation, idempotent scan runs, bounded observation batches, latest-observation projections, and reason-bearing asset reconciliation.
-- **sai-audit** — live findings for unmatched devices, duplicate hostnames, never-observed/stale/missing linked devices, and staff-reported damaged assets.
+- **sai-audit** — live findings for unmatched devices, duplicate hostnames, never-observed/stale/missing linked devices, and staff-reported damaged assets; immutable audit snapshots, reason-bearing review workflows, and a persistent staff notification inbox.
 - **migrations/** — one ordered PostgreSQL migration stream shared by domain repositories, avoiding independent migration histories on the same database.
 
 ## Kernel boundaries
