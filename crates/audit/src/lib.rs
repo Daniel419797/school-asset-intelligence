@@ -1563,8 +1563,8 @@ impl PgAuditRepository {
         let run_id = Uuid::new_v4();
         let started_at = Utc::now();
         let (status, payload, error_message, total, high, medium, low) =
-            match self.snapshot().await {
-                Ok(audit) => match self.operational_trends(30).await {
+            match self.create_run().await {
+                Ok(audit_run) => match self.operational_trends(30).await {
                     Ok(trends) => {
                         let assets = sqlx::query_as::<_, ScheduledAssetSummary>(
                             r#"SELECT COUNT(*)::int AS total_assets,
@@ -1581,15 +1581,16 @@ impl PgAuditRepository {
                         .await;
                         match assets {
                             Ok(assets) => {
-                                let total = audit.total_findings as i32;
-                                let high = audit.high as i32;
-                                let medium = audit.medium as i32;
-                                let low = audit.low as i32;
+                                let total = audit_run.run.total_findings;
+                                let high = audit_run.run.high_findings;
+                                let medium = audit_run.run.medium_findings;
+                                let low = audit_run.run.low_findings;
                                 let payload = serde_json::json!({
                                     "schema_version": 1,
-                                    "generated_at": audit.generated_at,
+                                    "generated_at": audit_run.run.generated_at,
                                     "asset_summary": assets,
-                                    "audit": audit,
+                                    "audit_run": audit_run.run,
+                                    "audit_findings": audit_run.findings,
                                     "operational_trends": trends,
                                 });
                                 ("succeeded", Some(payload), None, total, high, medium, low)
