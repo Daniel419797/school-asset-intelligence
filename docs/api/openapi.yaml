@@ -179,6 +179,83 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AuditSummary" }
+  /api/v1/reports/schedules:
+    get:
+      summary: List report schedules
+      responses:
+        "200":
+          description: Report schedule definitions
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ScheduledReportSchedule" }
+    post:
+      summary: Create a scheduled report (inventory manager or administrator)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, interval_minutes]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 120 }
+                interval_minutes: { type: integer, minimum: 60, maximum: 10080 }
+      responses:
+        "201": { description: Schedule created; first run is due after the selected interval }
+        "400": { description: Invalid schedule definition }
+        "403": { description: Manager role required }
+  /api/v1/reports/schedules/{schedule_id}/enabled:
+    patch:
+      summary: Pause or resume a report schedule (inventory manager or administrator)
+      parameters:
+        - in: path
+          name: schedule_id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        "200": { description: Updated schedule }
+        "404": { description: Schedule not found }
+  /api/v1/reports/scheduled-runs:
+    get:
+      summary: List archived scheduled report runs
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: Archive metadata, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ScheduledReportRunSummary" }
+  /api/v1/reports/scheduled-runs/{run_id}:
+    get:
+      summary: Retrieve an archived scheduled report snapshot
+      parameters:
+        - in: path
+          name: run_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Immutable JSON report archive
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScheduledReportRun" }
+        "404": { description: Archive not found }
   /api/v1/reports/trends:
     get:
       summary: Read lifecycle and audit trends
@@ -903,6 +980,43 @@ components:
         findings:
           type: array
           items: { $ref: "#/components/schemas/AuditFinding" }
+    ScheduledReportSchedule:
+      type: object
+      required: [id, name, interval_minutes, enabled, created_by_staff_id, created_at, updated_at, next_run_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        interval_minutes: { type: integer, minimum: 60, maximum: 10080 }
+        enabled: { type: boolean }
+        created_by_staff_id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        next_run_at: { type: string, format: date-time }
+        last_run_at: { type: [string, "null"], format: date-time }
+    ScheduledReportRunSummary:
+      type: object
+      required: [id, schedule_id, schedule_name, interval_minutes, scheduled_for, status, total_findings, high_findings, medium_findings, low_findings, started_at, completed_at]
+      properties:
+        id: { type: string, format: uuid }
+        schedule_id: { type: string, format: uuid }
+        schedule_name: { type: string }
+        interval_minutes: { type: integer }
+        scheduled_for: { type: string, format: date-time }
+        status: { type: string, enum: [succeeded, failed] }
+        total_findings: { type: integer }
+        high_findings: { type: integer }
+        medium_findings: { type: integer }
+        low_findings: { type: integer }
+        started_at: { type: string, format: date-time }
+        completed_at: { type: string, format: date-time }
+    ScheduledReportRun:
+      allOf:
+        - $ref: "#/components/schemas/ScheduledReportRunSummary"
+        - type: object
+          required: [payload, error_message]
+          properties:
+            payload: { type: [object, "null"], additionalProperties: true }
+            error_message: { type: [string, "null"] }
     OperationalTrends:
       type: object
       required: [days, lifecycle, audit]
