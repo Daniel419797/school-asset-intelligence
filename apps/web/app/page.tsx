@@ -215,6 +215,7 @@ export default function HomePage() {
             <button className="nav-item active"><span className="nav-symbol">◈</span>Device Constellation</button>
             <button className="nav-item" onClick={() => setView("list")}><span className="nav-symbol">▤</span>Asset register</button>
             {staff.role === "administrator" && <a className="nav-item" href="/staff"><span className="nav-symbol">♙</span>Staff access</a>}
+            <a className="nav-item" href="/audit"><span className="nav-symbol">▤</span>Audit findings</a>
             {staff.role === "administrator" && <a className="nav-item" href="/agents"><span className="nav-symbol">⌘</span>Scanner agents</a>}
           </div>
           <div className="sidebar-bottom">
