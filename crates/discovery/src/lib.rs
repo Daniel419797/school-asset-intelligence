@@ -83,6 +83,21 @@ pub struct ScanRun {
     pub rejected_count: i32,
 }
 
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct ScanRunSummary {
+    pub id: Uuid,
+    pub agent_id: Uuid,
+    pub agent_name: String,
+    pub department: String,
+    pub location: String,
+    pub status: String,
+    pub started_at: DateTime<Utc>,
+    pub completed_at: Option<DateTime<Utc>>,
+    pub accepted_count: i32,
+    pub duplicate_count: i32,
+    pub rejected_count: i32,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ObservationInput {
     pub idempotency_key: Uuid,
@@ -724,6 +739,22 @@ impl PgDiscoveryRepository {
         )
         .fetch_all(&self.pool)
         .await?)
+    }
+
+    pub async fn list_scan_runs(&self, limit: i64) -> Result<Vec<ScanRunSummary>, DiscoveryError> {
+        let limit = limit.clamp(1, 200);
+        Ok(sqlx::query_as::<_, ScanRunSummary>(
+            r#"
+            SELECT run.id, run.agent_id, agent.name AS agent_name,
+                   agent.department, agent.location, run.status, run.started_at,
+                   run.completed_at, run.accepted_count, run.duplicate_count,
+                   run.rejected_count
+            FROM discovery_scan_runs run
+            JOIN discovery_agents agent ON agent.id = run.agent_id
+            ORDER BY run.started_at DESC, run.id DESC
+            LIMIT $1
+            "#
+        ).bind(limit).fetch_all(&self.pool).await?)
     }
 
     pub async fn latest_observations(
