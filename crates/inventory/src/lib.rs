@@ -15,6 +15,8 @@ pub enum InventoryError {
     Validation(String),
     #[error("asset {0} was not found")]
     NotFound(Uuid),
+    #[error("invalid asset lifecycle transition from {from:?} to {to:?}")]
+    InvalidLifecycleTransition { from: AssetLifecycle, to: AssetLifecycle },
     #[error("asset code already exists: {0}")]
     DuplicateAssetCode(String),
     #[error("database operation failed: {0}")]
@@ -42,6 +44,18 @@ pub enum AssetLifecycle {
     Active,
     InRepair,
     Retired,
+}
+
+impl AssetLifecycle {
+    /// Retired is terminal in the ordinary workflow. Reinstatement requires
+    /// a separate, explicitly authorized administrative process.
+    pub fn can_transition_to(self, next: Self) -> bool {
+        match self {
+            Self::Active => matches!(next, Self::InRepair | Self::Retired),
+            Self::InRepair => matches!(next, Self::Active | Self::Retired),
+            Self::Retired => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -355,6 +369,17 @@ impl PgInventoryRepository {
         .await?
         .ok_or(InventoryError::NotFound(id))?;
 
+        if previous.lifecycle == lifecycle {
+            transaction.commit().await?;
+            return Ok(previous);
+        }
+        if !previous.lifecycle.can_transition_to(lifecycle) {
+            return Err(InventoryError::InvalidLifecycleTransition {
+                from: previous.lifecycle,
+                to: lifecycle,
+            });
+        }
+
         let updated = sqlx::query_as::<_, Asset>(
             r#"
             UPDATE inventory_assets
@@ -488,6 +513,16 @@ mod tests {
             input.validate(),
             Err(InventoryError::Validation(_))
         ));
+    }
+
+    #[test]
+    fn lifecycle_transitions_follow_the_domain_state_machine() {
+        assert!(AssetLifecycle::Active.can_transition_to(AssetLifecycle::InRepair));
+        assert!(AssetLifecycle::Active.can_transition_to(AssetLifecycle::Retired));
+        assert!(AssetLifecycle::InRepair.can_transition_to(AssetLifecycle::Active));
+        assert!(AssetLifecycle::InRepair.can_transition_to(AssetLifecycle::Retired));
+        assert!(!AssetLifecycle::Retired.can_transition_to(AssetLifecycle::Active));
+        assert!(!AssetLifecycle::Retired.can_transition_to(AssetLifecycle::InRepair));
     }
 
     #[test]
