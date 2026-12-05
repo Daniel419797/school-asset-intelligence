@@ -97,6 +97,7 @@ pub struct CreateAsset {
     pub department: String,
     pub location: String,
     pub condition: AssetCondition,
+    pub reason: String,
 }
 
 impl CreateAsset {
@@ -108,6 +109,7 @@ impl CreateAsset {
         validate_required("location", &self.location, 120)?;
         validate_optional("manufacturer", self.manufacturer.as_deref(), 120)?;
         validate_optional("model", self.model.as_deref(), 120)?;
+        validate_reason(&self.reason)?;
         Ok(())
     }
 }
@@ -126,6 +128,16 @@ fn validate_required(field: &str, value: &str, max: usize) -> Result<(), Invento
         return Err(InventoryError::Validation(format!(
             "{field} must not contain control characters"
         )));
+    }
+    Ok(())
+}
+
+fn validate_reason(reason: &str) -> Result<(), InventoryError> {
+    let reason = reason.trim();
+    if reason.is_empty() || reason.len() > 500 || reason.chars().any(char::is_control) {
+        return Err(InventoryError::Validation(
+            "reason must be non-empty, contain no control characters, and be at most 500 bytes".into(),
+        ));
     }
     Ok(())
 }
@@ -168,6 +180,7 @@ pub struct AssetHistoryEntry {
     pub actor_kind: String,
     pub actor_id: Option<Uuid>,
     pub action: String,
+    pub reason: String,
     pub previous_state: Option<serde_json::Value>,
     pub new_state: serde_json::Value,
     pub recorded_at: DateTime<Utc>,
@@ -243,6 +256,7 @@ impl PgInventoryRepository {
             inserted.id,
             actor,
             "asset.created",
+            input.reason.trim(),
             None,
             snapshot,
         )
@@ -303,8 +317,10 @@ impl PgInventoryRepository {
         &self,
         id: Uuid,
         condition: AssetCondition,
+        reason: &str,
         actor: AuditActor,
     ) -> Result<Asset, InventoryError> {
+        validate_reason(reason)?;
         let mut transaction = self.pool.begin().await?;
         let previous = sqlx::query_as::<_, Asset>(
             r#"
@@ -344,6 +360,7 @@ impl PgInventoryRepository {
             id,
             actor,
             "asset.condition_changed",
+            reason.trim(),
             Some(serde_json::to_value(previous)?),
             serde_json::to_value(&updated)?,
         )
@@ -357,8 +374,10 @@ impl PgInventoryRepository {
         &self,
         id: Uuid,
         lifecycle: AssetLifecycle,
+        reason: &str,
         actor: AuditActor,
     ) -> Result<Asset, InventoryError> {
+        validate_reason(reason)?;
         let mut transaction = self.pool.begin().await?;
         let previous = sqlx::query_as::<_, Asset>(
             r#"
@@ -404,6 +423,7 @@ impl PgInventoryRepository {
             id,
             actor,
             "asset.lifecycle_changed",
+            reason.trim(),
             Some(serde_json::to_value(previous)?),
             serde_json::to_value(&updated)?,
         )
@@ -418,7 +438,7 @@ impl PgInventoryRepository {
         self.get_asset(id).await?;
         Ok(sqlx::query_as::<_, AssetHistoryEntry>(
             r#"
-            SELECT id, asset_id, actor_kind, actor_id, action,
+            SELECT id, asset_id, actor_kind, actor_id, action, reason,
                    previous_state, new_state, recorded_at
             FROM inventory_asset_history
             WHERE asset_id = $1
@@ -436,15 +456,16 @@ async fn insert_history(
     asset_id: Uuid,
     actor: AuditActor,
     action: &str,
+    reason: &str,
     previous_state: Option<serde_json::Value>,
     new_state: serde_json::Value,
 ) -> Result<(), InventoryError> {
     sqlx::query(
         r#"
         INSERT INTO inventory_asset_history (
-            id, asset_id, actor_kind, actor_id, action, previous_state, new_state
+            id, asset_id, actor_kind, actor_id, action, reason, previous_state, new_state
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
         "#,
     )
     .bind(Uuid::new_v4())
@@ -452,6 +473,7 @@ async fn insert_history(
     .bind(actor.kind.as_str())
     .bind(actor.id)
     .bind(action)
+    .bind(reason)
     .bind(previous_state)
     .bind(new_state)
     .execute(&mut **transaction)
@@ -482,6 +504,7 @@ mod tests {
             department: "Computer Science".into(),
             location: "ICT Laboratory".into(),
             condition: AssetCondition::Good,
+            reason: "Initial asset registration".into(),
         }
     }
 
