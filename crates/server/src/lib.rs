@@ -114,6 +114,7 @@ impl IdentityModule {
                 required_capabilities: vec![
                     Capability::ReadConfiguration,
                     Capability::ManageIdentity,
+        Capability::ManageDiscoveryAgents,
                 ],
                 dependencies: vec![ModuleId("system".into())],
             },
@@ -948,6 +949,11 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/staff/{staff_id}/role", patch(change_staff_role))
         .route("/api/v1/staff/{staff_id}/deactivate", post(deactivate_staff))
         .route("/api/v1/staff/{staff_id}/history", get(staff_history))
+        .route("/api/v1/agents", get(list_agents).post(enroll_agent))
+        .route("/api/v1/agents/{agent_id}/revoke", post(revoke_agent))
+        .route("/api/v1/agent/scans", post(start_agent_scan))
+        .route("/api/v1/agent/scans/{scan_run_id}/observations", post(submit_agent_observations))
+        .route("/api/v1/agent/scans/{scan_run_id}/complete", post(complete_agent_scan))
         .route("/api/v1/constellation", get(constellation))
         .route("/api/v1/inventory/assets", get(list_assets).post(create_asset))
         .route("/api/v1/inventory/assets/{asset_id}", get(get_asset))
@@ -977,6 +983,7 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
     let mut modules: Vec<Box<dyn KernelModule>> = vec![Box::new(SystemModule::new())];
     let mut identity_repository = None;
     let mut inventory_repository = None;
+    let mut discovery_repository = None;
     if let Some(database_url) = config.database_url.clone() {
         let inventory = PgInventoryRepository::connect(&database_url).await?;
         modules.push(Box::new(InventoryModule::new(inventory.clone())));
@@ -998,6 +1005,10 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
         }
         modules.push(Box::new(IdentityModule::new(identity.clone())));
         identity_repository = Some(identity);
+
+        let discovery = PgDiscoveryRepository::connect(&database_url).await?;
+        modules.push(Box::new(DiscoveryModule::new(discovery.clone())));
+        discovery_repository = Some(discovery);
     }
 
     let mut kernel = ModuleOrchestrator::new(modules, &granted)?;
@@ -1008,6 +1019,7 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
         started_at: Instant::now(),
         identity: identity_repository,
         inventory: inventory_repository,
+        discovery: discovery_repository,
     };
     let app = build_router(state.clone());
 
@@ -1058,6 +1070,7 @@ mod tests {
             started_at: Instant::now(),
             identity: None,
             inventory: None,
+            discovery: None,
         })
     }
 
