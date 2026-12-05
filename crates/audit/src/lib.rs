@@ -1193,6 +1193,18 @@ pub struct AuditTrendPoint {
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]
+pub struct ScheduledAssetSummary {
+    pub total_assets: i32,
+    pub good_condition: i32,
+    pub fair_condition: i32,
+    pub poor_condition: i32,
+    pub damaged_condition: i32,
+    pub active_lifecycle: i32,
+    pub in_repair_lifecycle: i32,
+    pub retired_lifecycle: i32,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
 pub struct ScheduledReportSchedule {
     pub id: Uuid,
     pub name: String,
@@ -1513,17 +1525,36 @@ impl PgAuditRepository {
             match self.snapshot().await {
                 Ok(audit) => match self.operational_trends(30).await {
                     Ok(trends) => {
-                        let total = audit.total_findings as i32;
-                        let high = audit.high as i32;
-                        let medium = audit.medium as i32;
-                        let low = audit.low as i32;
-                        let payload = serde_json::json!({
-                            "schema_version": 1,
-                            "generated_at": audit.generated_at,
-                            "audit": audit,
-                            "operational_trends": trends,
-                        });
-                        ("succeeded", Some(payload), None, total, high, medium, low)
+                        let assets = sqlx::query_as::<_, ScheduledAssetSummary>(
+                            r#"SELECT COUNT(*)::int AS total_assets,
+                                      COUNT(*) FILTER (WHERE condition = 'good')::int AS good_condition,
+                                      COUNT(*) FILTER (WHERE condition = 'fair')::int AS fair_condition,
+                                      COUNT(*) FILTER (WHERE condition = 'poor')::int AS poor_condition,
+                                      COUNT(*) FILTER (WHERE condition = 'damaged')::int AS damaged_condition,
+                                      COUNT(*) FILTER (WHERE lifecycle = 'active')::int AS active_lifecycle,
+                                      COUNT(*) FILTER (WHERE lifecycle = 'in_repair')::int AS in_repair_lifecycle,
+                                      COUNT(*) FILTER (WHERE lifecycle = 'retired')::int AS retired_lifecycle
+                               FROM inventory_assets"#,
+                        )
+                        .fetch_one(&self.pool)
+                        .await;
+                        match assets {
+                            Ok(assets) => {
+                                let total = audit.total_findings as i32;
+                                let high = audit.high as i32;
+                                let medium = audit.medium as i32;
+                                let low = audit.low as i32;
+                                let payload = serde_json::json!({
+                                    "schema_version": 1,
+                                    "generated_at": audit.generated_at,
+                                    "asset_summary": assets,
+                                    "audit": audit,
+                                    "operational_trends": trends,
+                                });
+                                ("succeeded", Some(payload), None, total, high, medium, low)
+                            }
+                            Err(error) => ("failed", None, Some(error.to_string()), 0, 0, 0, 0),
+                        }
                     }
                     Err(error) => ("failed", None, Some(error.to_string()), 0, 0, 0, 0),
                 },
