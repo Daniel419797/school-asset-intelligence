@@ -49,7 +49,8 @@
 - [x] Add the first Rust scanner executable with a durable SQLite observation queue and LAN submission.
 - [ ] Add Windows-specific SMBIOS/WMI enrichment for manufacturer and device model.
 - [x] Add a Windows scheduled-task installer with a SYSTEM task principal, machine-scoped DPAPI token protection, and restrictive configuration/queue ACLs.
-- [ ] Add an uninstall/removal script and signed agent distribution.
+- [x] Add an uninstall script that removes the scheduled task, executable, and local DPAPI credential; local outbox purge is explicit.
+- [ ] Add signed agent distribution and managed fleet upgrades.
 - [ ] Add Windows service installation, managed upgrades, and signed agent distribution.
 - [ ] Add bounded retry/backoff scheduling and explicit operator visibility for rejected observations.
 - [ ] Add batch collection progress and scan-run history to the staff dashboard.
