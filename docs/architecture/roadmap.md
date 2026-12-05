@@ -114,7 +114,7 @@
 - [x] Record immutable export audit events before asset CSV, audit CSV, and management PDF generation; restrict export-history access to inventory managers and administrators.
 - [x] Add immutable maintenance and repair records with work type, description, performer/vendor, date, optional cost, authenticated APIs, and asset-detail history.
 - [x] Add a persistent staff inbox for high/medium audit findings, per-user read receipts, related asset/agent links, and role-controlled acknowledgement/resolution through append-only finding history.
-- [ ] Add asset lifecycle and audit trend views.
+- [x] Add daily lifecycle-transition and latest-per-day audit-finding trend views to management reporting.
 - [ ] Add scheduled report generation, archival, and report access auditing.
 - [ ] Add Constellation overview summaries and links to evidence-based reports.
 
