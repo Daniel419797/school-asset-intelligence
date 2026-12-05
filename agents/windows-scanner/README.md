@@ -18,7 +18,7 @@ Set these environment variables for the scanner process:
 
 - `SAI_SERVER_URL` — server base URL, for example `http://192.168.1.10:8080` on a trusted school LAN or an HTTPS URL.
 - `SAI_AGENT_TOKEN` — optional development override. Never put it in source control or command-line arguments.
-- `SAI_AGENT_TOKEN_FILE` — optional path to the DPAPI-protected token file; defaults to `%ProgramData%\\SchoolAssetIntelligence\\agent-token.dpapi`.
+- `SAI_AGENT_TOKEN_FILE` — optional path to the DPAPI-protected token file; defaults to `%ProgramData%\SchoolAssetIntelligence\agent-token.dpapi`.
 - `SAI_ALLOW_INSECURE_LAN=true` — optional development-only override for plain HTTP on a trusted isolated test LAN.
 - `SAI_AGENT_QUEUE_PATH` — optional SQLite outbox path. On Windows the default is under `%ProgramData%\SchoolAssetIntelligence\queue.sqlite`.
 
@@ -46,7 +46,7 @@ The agent reports observations as untrusted discovery evidence. It never creates
 3. Run an elevated PowerShell session on the laptop and execute:
 
    ```powershell
-   .\\scripts\\Install-SaiScanner.ps1 -PackageSource \\\\school-server\\packages\\sai-scanner.exe -ServerUrl https://inventory.school.local
+   .\scripts\Install-SaiScanner.ps1 -PackageSource \\\\school-server\\packages\\sai-scanner.exe -ServerUrl https://inventory.school.local
    ```
 
 4. Paste the one-time token when the hidden prompt appears. The installer creates a six-hour Windows Scheduled Task and starts the first scan.
