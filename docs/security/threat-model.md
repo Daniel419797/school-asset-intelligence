@@ -1,6 +1,6 @@
 # Initial threat model
 
-**Status:** Initial M0 assessment. This document must be updated as implementation and deployment details become concrete.
+**Status:** Initial assessment updated for the first staff identity and inventory API implementation. Deployment controls remain incomplete.
 
 ## 1. Assets to protect
 
@@ -29,7 +29,7 @@ A school LAN is not automatically a trusted security boundary. Devices may be mi
 
 | Threat | Initial mitigation |
 |---|---|
-| Unauthorized staff access | Authentication, role-based permissions, session controls |
+| Unauthorized staff access | Implemented local staff accounts, Argon2id password hashing, expiring/revocable hashed bearer sessions, account deactivation, failed-login lockout, and role checks on inventory commands; TLS, administrative audit events, and recovery controls remain outstanding |
 | Forged scanner submissions | Per-agent credentials, enrollment, revocation, payload validation |
 | Stolen agent credential | Rotation, revocation, least privilege, secure storage |
 | Duplicate or replayed submissions | Idempotency keys, event IDs, timestamps, replay-aware processing |
@@ -93,7 +93,13 @@ Before a school pilot:
 - Test access control and audit logging.
 - Review remote access configuration.
 
-## 8. Open security questions
+## 8. Implemented controls and remaining gaps
+
+The current implementation includes Argon2id password hashes, random bearer tokens with only SHA-256 hashes stored, 12-hour expiry, session revocation, immediate account-deactivation enforcement, per-account lockout after five failed attempts, and role-checked inventory endpoints. Asset mutation history records the authenticated staff ID and a required reason.
+
+The development server still lacks TLS termination, IP/network-level login rate limiting, password reset/recovery, administrator action history, and production secret-management integration. Do not expose it to untrusted networks until those controls and deployment review are complete.
+
+## 9. Open security questions
 
 - Which identity provider or local authentication method will the school use?
 - Who is authorized to enroll or revoke scanner agents?
