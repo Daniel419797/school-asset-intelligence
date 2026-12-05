@@ -654,8 +654,9 @@ paths:
           application/json:
             schema:
               type: object
-              required: [location, reason, expected_updated_at]
+              required: [mutation_id, location, reason, expected_updated_at]
               properties:
+                mutation_id: { type: string, format: uuid, description: Stable idempotency key for safe retries }
                 location: { type: string, maxLength: 120 }
                 reason: { type: string, minLength: 1, maxLength: 500 }
                 expected_updated_at: { type: string, format: date-time }
@@ -830,8 +831,9 @@ paths:
           application/json:
             schema:
               type: object
-              required: [condition, reason, expected_updated_at]
+              required: [mutation_id, condition, reason, expected_updated_at]
               properties:
+                mutation_id: { type: string, format: uuid, description: Stable idempotency key for safe retries }
                 condition: { $ref: "#/components/schemas/AssetCondition" }
                 reason: { type: string, minLength: 1, maxLength: 500 }
                 expected_updated_at: { type: string, format: date-time }
@@ -854,8 +856,9 @@ paths:
           application/json:
             schema:
               type: object
-              required: [lifecycle, reason, expected_updated_at]
+              required: [mutation_id, lifecycle, reason, expected_updated_at]
               properties:
+                mutation_id: { type: string, format: uuid, description: Stable idempotency key for safe retries }
                 lifecycle: { $ref: "#/components/schemas/AssetLifecycle" }
                 reason: { type: string, minLength: 1, maxLength: 500 }
                 expected_updated_at: { type: string, format: date-time }
