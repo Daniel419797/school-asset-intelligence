@@ -13,6 +13,108 @@ use serde::{Deserialize, Serialize};
 use sysinfo::{Disks, System};
 use uuid::Uuid;
 
+
+#[cfg(windows)]
+mod token_protection {
+    use std::{
+        ffi::c_void,
+        ptr::{null, null_mut},
+        slice,
+    };
+
+    use anyhow::{bail, Result};
+    use windows_sys::Win32::Foundation::{GetLastError, HLOCAL, LocalFree};
+    use windows_sys::Win32::Security::Cryptography::{
+        CryptProtectData, CryptUnprotectData, CRYPT_INTEGER_BLOB,
+        CRYPTPROTECT_LOCAL_MACHINE, CRYPTPROTECT_UI_FORBIDDEN,
+    };
+
+    pub fn protect(plain: &[u8]) -> Result<Vec<u8>> {
+        let input = CRYPT_INTEGER_BLOB {
+            cbData: plain.len() as u32,
+            pbData: plain.as_ptr() as *mut u8,
+        };
+        let mut output = CRYPT_INTEGER_BLOB {
+            cbData: 0,
+            pbData: null_mut(),
+        };
+
+        let success = unsafe {
+            CryptProtectData(
+                &input,
+                null(),
+                null(),
+                null::<c_void>(),
+                null(),
+                CRYPTPROTECT_LOCAL_MACHINE | CRYPTPROTECT_UI_FORBIDDEN,
+                &mut output,
+            )
+        };
+        if success == 0 {
+            bail!("Windows DPAPI protection failed with error {}", unsafe {
+                GetLastError()
+            });
+        }
+
+        let protected = unsafe { slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec() };
+        unsafe {
+            LocalFree(output.pbData as HLOCAL);
+        }
+        Ok(protected)
+    }
+
+    pub fn unprotect(protected: &[u8]) -> Result<String> {
+        let input = CRYPT_INTEGER_BLOB {
+            cbData: protected.len() as u32,
+            pbData: protected.as_ptr() as *mut u8,
+        };
+        let mut output = CRYPT_INTEGER_BLOB {
+            cbData: 0,
+            pbData: null_mut(),
+        };
+        let mut description = null_mut();
+
+        let success = unsafe {
+            CryptUnprotectData(
+                &input,
+                &mut description,
+                null(),
+                null::<c_void>(),
+                null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut output,
+            )
+        };
+        if success == 0 {
+            bail!("Windows DPAPI unprotection failed with error {}", unsafe {
+                GetLastError()
+            });
+        }
+
+        let plain = unsafe { slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec() };
+        unsafe {
+            LocalFree(output.pbData as HLOCAL);
+            if !description.is_null() {
+                LocalFree(description as HLOCAL);
+            }
+        }
+        Ok(String::from_utf8(plain)?)
+    }
+}
+
+#[cfg(not(windows))]
+mod token_protection {
+    use anyhow::{bail, Result};
+
+    pub fn protect(_plain: &[u8]) -> Result<Vec<u8>> {
+        bail!("DPAPI token provisioning is available only on Windows")
+    }
+
+    pub fn unprotect(_protected: &[u8]) -> Result<String> {
+        bail!("DPAPI token files can be decrypted only on Windows")
+    }
+}
+
 const SYNC_BATCH_SIZE: usize = 100;
 const SCAN_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 
@@ -84,8 +186,7 @@ fn load_config() -> Result<Config> {
         bail!("plain HTTP is disabled for LAN hosts; use HTTPS or explicitly set SAI_ALLOW_INSECURE_LAN=true on a trusted isolated test network");
     }
 
-    let agent_token = env::var("SAI_AGENT_TOKEN")
-        .context("SAI_AGENT_TOKEN must contain the enrolled agent credential")?;
+    let agent_token = load_agent_token()?;
     if agent_token.len() < 32 || agent_token.len() > 128 {
         bail!("SAI_AGENT_TOKEN has an invalid length");
     }
@@ -109,6 +210,49 @@ fn default_queue_path() -> PathBuf {
     } else {
         PathBuf::from("sai-agent-queue.sqlite")
     }
+}
+
+fn default_token_path() -> PathBuf {
+    if let Some(program_data) = env::var_os("PROGRAMDATA") {
+        PathBuf::from(program_data)
+            .join("SchoolAssetIntelligence")
+            .join("agent-token.dpapi")
+    } else {
+        PathBuf::from("sai-agent-token.dpapi")
+    }
+}
+
+fn token_file_path() -> PathBuf {
+    env::var_os("SAI_AGENT_TOKEN_FILE")
+        .map(PathBuf::from)
+        .unwrap_or_else(default_token_path)
+}
+
+fn load_agent_token() -> Result<String> {
+    if let Ok(token) = env::var("SAI_AGENT_TOKEN") {
+        return Ok(token);
+    }
+    let path = token_file_path();
+    let protected = fs::read(&path)
+        .with_context(|| format!("could not read protected agent token {}", path.display()))?;
+    token_protection::unprotect(&protected)
+}
+
+fn provision_token() -> Result<()> {
+    let token = rpassword::prompt_password("Paste the one-time scanner agent token: ")?;
+    if token.len() < 32 || token.len() > 128 {
+        bail!("agent token has an invalid length");
+    }
+    let protected = token_protection::protect(token.as_bytes())?;
+    let path = token_file_path();
+    if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&path, protected)
+        .with_context(|| format!("could not write protected token {}", path.display()))?;
+    println!("Protected agent token saved to {}", path.display());
+    println!("The raw token was not written to disk.");
+    Ok(())
 }
 
 fn endpoint(base: &Url, path: &str) -> Result<Url> {
@@ -404,9 +548,13 @@ async fn scan_once(config: &Config, connection: &mut Connection) -> Result<()> {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let command = env::args().nth(1).unwrap_or_else(|| "scan".to_owned());
+    if command == "provision" {
+        return provision_token();
+    }
+
     let config = load_config()?;
     let mut connection = open_queue(&config.queue_path)?;
-    let command = env::args().nth(1).unwrap_or_else(|| "scan".to_owned());
 
     match command.as_str() {
         "scan" => scan_once(&config, &mut connection).await?,
