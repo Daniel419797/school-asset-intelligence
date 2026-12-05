@@ -1138,17 +1138,22 @@ async fn issue_asset_qr(
     ))
 }
 
+#[derive(Debug, Deserialize)]
+struct ResolveQrRequest {
+    token: String,
+}
+
 async fn resolve_qr(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
-    Path(token): Path<String>,
+    Json(request): Json<ResolveQrRequest>,
 ) -> Result<Json<Asset>, ApiError> {
     let _staff = require_staff(&state, &headers).await?;
     let repository = state.inventory.as_ref().ok_or(ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
         "inventory service is unavailable",
     ))?;
-    Ok(Json(repository.resolve_qr_token(&token).await?))
+    Ok(Json(repository.resolve_qr_token(&request.token).await?))
 }
 
 async fn revoke_asset_qr(
@@ -1287,7 +1292,7 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/inventory/assets/{asset_id}/lifecycle", patch(update_lifecycle))
         .route("/api/v1/inventory/assets/{asset_id}/qr", post(issue_asset_qr).delete(revoke_asset_qr))
         .route("/api/v1/inventory/assets/{asset_id}/qr/history", get(asset_qr_history))
-        .route("/api/v1/qr/{token}", get(resolve_qr))
+        .route("/api/v1/qr/resolve", post(resolve_qr))
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/metrics", get(metrics))
