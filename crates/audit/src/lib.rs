@@ -865,6 +865,30 @@ mod tests {
         assert!(severity_rank("high") < severity_rank("medium"));
         assert!(severity_rank("medium") < severity_rank("low"));
     }
+
+    #[test]
+    fn scheduled_report_intervals_are_bounded_and_names_are_required() {
+        assert!(CreateScheduledReportSchedule {
+            name: "Daily inventory".into(),
+            interval_minutes: 1440,
+        }.validate().is_ok());
+        assert!(CreateScheduledReportSchedule {
+            name: "Weekly inventory".into(),
+            interval_minutes: 10080,
+        }.validate().is_ok());
+        assert!(CreateScheduledReportSchedule {
+            name: "Too frequent".into(),
+            interval_minutes: 59,
+        }.validate().is_err());
+        assert!(CreateScheduledReportSchedule {
+            name: "Too slow".into(),
+            interval_minutes: 10081,
+        }.validate().is_err());
+        assert!(CreateScheduledReportSchedule {
+            name: "   ".into(),
+            interval_minutes: 1440,
+        }.validate().is_err());
+    }
 }
 
 
