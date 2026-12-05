@@ -1023,6 +1023,15 @@ impl PgDiscoveryRepository {
     ) -> Result<Uuid, DiscoveryError> {
         validate_text("unlink reason", reason, 500)?;
         let mut transaction = self.pool.begin().await?;
+        let agent_exists: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM discovery_agents WHERE id = $1 FOR UPDATE"
+        )
+        .bind(agent_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        if agent_exists.is_none() {
+            return Err(DiscoveryError::AgentNotFound);
+        }
         let asset_id: Uuid = sqlx::query_scalar(
             "DELETE FROM inventory_agent_links WHERE agent_id = $1 RETURNING asset_id",
         )
