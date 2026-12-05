@@ -1518,20 +1518,51 @@ impl PgAuditRepository {
         staff_id: Uuid,
         notification_id: Uuid,
     ) -> Result<bool, AuditError> {
-        let result = sqlx::query(
+        let mut transaction = self.pool.begin().await?;
+        let inserted = sqlx::query_scalar::<_, DateTime<Utc>>(
             r#"INSERT INTO staff_notification_receipts (notification_id, staff_id, read_at)
                SELECT id, $2, NOW()
                FROM staff_notifications WHERE id = $1
-               ON CONFLICT (notification_id, staff_id)
-               DO UPDATE SET read_at = COALESCE(staff_notification_receipts.read_at, NOW())"#,
+               ON CONFLICT (notification_id, staff_id) DO NOTHING
+               RETURNING read_at"#
         )
         .bind(notification_id)
         .bind(staff_id)
-        .execute(&self.pool)
+        .fetch_optional(&mut *transaction)
         .await?;
-        Ok(result.rows_affected() > 0)
+
+        let exists = if let Some(read_at) = inserted {
+            sai_sync::append_event(
+                &mut transaction,
+                sai_sync::NewDomainEvent {
+                    aggregate_type: "staff_notification_read".into(),
+                    aggregate_id: stable_finding_id(&format!("{notification_id}:{staff_id}")),
+                    event_type: "notifications.read".into(),
+                    schema_version: 1,
+                    actor_kind: "staff".into(),
+                    actor_id: Some(staff_id),
+                    causation_id: Some(notification_id),
+                    correlation_id: Some(staff_id),
+                    payload: serde_json::json!({ "notification_id": notification_id, "staff_id": staff_id, "read_at": read_at }),
+                },
+            ).await?;
+            true
+        } else {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM staff_notification_receipts WHERE notification_id = $1 AND staff_id = $2)"
+            )
+            .bind(notification_id)
+            .bind(staff_id)
+            .fetch_one(&mut *transaction)
+            .await?
+        };
+        transaction.commit().await?;
+        Ok(exists)
     }
 }
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct ReportExportEvent}
 
 #[derive(Debug, Clone, Serialize, FromRow)]
 pub struct ReportExportEvent {
@@ -1658,16 +1689,37 @@ impl PgAuditRepository {
         actor_staff_id: Uuid,
         run_id: Uuid,
     ) -> Result<Option<ScheduledReportAccessEvent>, AuditError> {
-        Ok(sqlx::query_as::<_, ScheduledReportAccessEvent>(
+        let mut transaction = self.pool.begin().await?;
+        let access = sqlx::query_as::<_, ScheduledReportAccessEvent>(
             r#"INSERT INTO scheduled_report_access_events (id, report_run_id, actor_staff_id, action)
                SELECT $1, id, $2, 'retrieve' FROM scheduled_report_runs WHERE id = $3
-               RETURNING id, report_run_id, actor_staff_id, action, recorded_at"#,
+               RETURNING id, report_run_id, actor_staff_id, action, recorded_at"#
         )
         .bind(Uuid::new_v4())
         .bind(actor_staff_id)
         .bind(run_id)
-        .fetch_optional(&self.pool)
-        .await?)
+        .fetch_optional(&mut *transaction)
+        .await?;
+
+        if let Some(access) = &access {
+            sai_sync::append_event(
+                &mut transaction,
+                sai_sync::NewDomainEvent {
+                    aggregate_type: "scheduled_report_run".into(),
+                    aggregate_id: run_id,
+                    event_type: "reports.archive_accessed".into(),
+                    schema_version: 1,
+                    actor_kind: "staff".into(),
+                    actor_id: Some(actor_staff_id),
+                    causation_id: Some(access.id),
+                    correlation_id: Some(run_id),
+                    payload: serde_json::to_value(access)?,
+                },
+            ).await?;
+        }
+
+        transaction.commit().await?;
+        Ok(access)
     }
 
     pub async fn list_report_archive_access(
@@ -1832,7 +1884,8 @@ impl PgAuditRepository {
         {
             return Err(AuditError::InvalidExportInput);
         }
-        Ok(sqlx::query_as::<_, ReportExportEvent>(
+        let mut transaction = self.pool.begin().await?;
+        let event = sqlx::query_as::<_, ReportExportEvent>(
             r#"INSERT INTO report_export_events
                 (id, actor_staff_id, export_type, record_count, filters)
                VALUES ($1, $2, $3, $4, $5)
@@ -1843,8 +1896,26 @@ impl PgAuditRepository {
         .bind(export_type)
         .bind(record_count)
         .bind(filters)
-        .fetch_one(&self.pool)
-        .await?)
+        .fetch_one(&mut *transaction)
+        .await?;
+
+        sai_sync::append_event(
+            &mut transaction,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "report_export".into(),
+                aggregate_id: event.id,
+                event_type: "reports.export_recorded".into(),
+                schema_version: 1,
+                actor_kind: "staff".into(),
+                actor_id: Some(actor_staff_id),
+                causation_id: None,
+                correlation_id: Some(event.id),
+                payload: serde_json::to_value(&event)?,
+            },
+        ).await?;
+
+        transaction.commit().await?;
+        Ok(event)
     }
 
     pub async fn list_report_exports(
