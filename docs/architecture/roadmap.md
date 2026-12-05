@@ -99,11 +99,10 @@
 ## M6 — Synchronization and remote access
 
 - [x] Record the single-authority LAN topology, client queue boundaries, delivery semantics, trust boundaries, and future remote-replication constraints in [the synchronization architecture](synchronization.md).
-- Implement server-enforced idempotency receipts for PWA mutation IDs, atomically committed with asset changes.
+- [x] Implement server-enforced idempotency receipts for PWA mutation IDs, atomically committed with condition, lifecycle, and location changes.
 - Implement transactional domain-event outbox, consumer inbox deduplication, and durable replication checkpoints before enabling remote replication.
 - [x] Define optimistic-concurrency conflict policy; preserve conflicts for human review and prohibit automatic last-write-wins or device-driven canonical asset changes.
 - Add authenticated remote access or optional remote sync endpoint only after a school-approved network and identity deployment decision.
-- Add authenticated remote access or optional remote sync endpoint.
 - Test internet outages, reconnects, duplicate delivery, and partial failures.
 - Ensure Constellation projections recover consistently after synchronization and reconnect.
 
