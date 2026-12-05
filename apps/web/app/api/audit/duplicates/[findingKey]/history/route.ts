@@ -1,4 +1,4 @@
-import { forwardBackend } from "../../../../../_lib/proxy";
+import { forwardBackend } from "../../../../_lib/proxy";
 
 type Context = { params: Promise<{ findingKey: string }> };
 
