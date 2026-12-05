@@ -321,6 +321,10 @@ export default function AuditPage() {
       if (!response.ok) throw new Error(result.error ?? "Unable to save duplicate investigation.");
       setDuplicateReviews((current) => ({ ...current, [finding.id]: result as DuplicateInvestigation }));
       setDuplicateReasons((current) => ({ ...current, [finding.id]: "" }));
+      if (expandedDuplicate === finding.id) {
+        const historyResponse = await fetch("/api/audit/duplicates/" + encodeURIComponent(finding.id) + "/history", { cache: "no-store" });
+        if (historyResponse.ok) setDuplicateHistory((current) => ({ ...current, [finding.id]: await historyResponse.json() as DuplicateInvestigationEvent[] }));
+      }
       setNotice("Duplicate-device investigation saved. No devices were merged.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to save duplicate investigation.");
