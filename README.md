@@ -58,7 +58,7 @@ These are initial choices, subject to validation with working prototypes and dep
 - `docs/engineering/` — module contracts and engineering rules.
 - `docs/security/` — threat model and security requirements.
 - `apps/web/` — Next.js staff dashboard with authenticated Device Constellation and inventory workflows.
-- `crates/` — Rust workspace, shared contracts, kernel, inventory, identity, discovery, audit, and executable server host.
+- `crates/` — Rust workspace, shared contracts, kernel, inventory, identity, discovery, audit, transactional synchronization outbox/inbox, and executable server host.
 - `crates/agent/` — Rust Windows endpoint scanner, durable SQLite outbox, DPAPI-backed deployment configuration, and scanner documentation.
 - `deploy/windows/` — scheduled-task installer and uninstaller for managed Windows endpoints.
 - `deploy/` — planned deployment and operations assets.
