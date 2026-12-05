@@ -8,7 +8,7 @@ This crate owns canonical institutional asset records and their change history.
 - Asset codes are institution-facing identifiers and are unique.
 - Physical QR identifiers are a separate concern and are not embedded in the asset code.
 - Condition is an explicit staff-reported field; hardware telemetry never infers physical damage.
-- Lifecycle is separate from condition. A damaged device can remain active or move into repair.
+- Lifecycle is separate from condition. A damaged device can remain active or move into repair. Ordinary transitions are active → in repair/retired and in repair → active/retired; retired is terminal without a separate authorized reinstatement process.
 - Every create and condition-change operation writes an append-only history row in the same PostgreSQL transaction as the asset mutation.
 
 The first schema intentionally excludes serial numbers, MAC addresses, hardware UUIDs, user accounts, and free-form notes. The scanner collection allowlist and retention policy must be approved before those fields are introduced.
