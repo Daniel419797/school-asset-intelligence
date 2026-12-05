@@ -243,3 +243,20 @@ export type ScanRunSummary = {
   duplicate_count: number;
   rejected_count: number;
 };
+
+export type DeviceObservation = {
+  id: string;
+  agent_id: string;
+  scan_run_id: string;
+  idempotency_key: string;
+  observed_at: string;
+  hostname: string;
+  manufacturer: string | null;
+  model: string | null;
+  os_name: string | null;
+  os_version: string | null;
+  cpu_name: string | null;
+  memory_bytes: number;
+  storage_bytes: number;
+  received_at: string;
+};
