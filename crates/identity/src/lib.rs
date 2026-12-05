@@ -28,6 +28,10 @@ pub enum IdentityError {
     InvalidReason,
     #[error("an administrator cannot deactivate their own account")]
     SelfDeactivation,
+    #[error("an administrator cannot change their own role")]
+    SelfRoleChange,
+    #[error("the last active administrator cannot be demoted or deactivated")]
+    LastAdministrator,
     #[error("password does not meet the minimum requirements")]
     WeakPassword,
     #[error("staff account already exists")]
@@ -299,6 +303,21 @@ impl PgIdentityRepository {
         .await?
         .ok_or(IdentityError::NotFound)?;
 
+        if target_staff_id == actor_staff_id && previous.role != role.as_str() {
+            return Err(IdentityError::SelfRoleChange);
+        }
+        if previous.active && previous.role == StaffRole::Administrator.as_str()
+            && role != StaffRole::Administrator
+        {
+            let active_administrators: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM staff_users WHERE active = TRUE AND role = 'administrator'",
+            )
+            .fetch_one(&mut *transaction)
+            .await?;
+            if active_administrators <= 1 {
+                return Err(IdentityError::LastAdministrator);
+            }
+        }
         if previous.role == role.as_str() {
             transaction.commit().await?;
             return Ok(previous);
@@ -356,6 +375,16 @@ impl PgIdentityRepository {
         .await?
         .ok_or(IdentityError::NotFound)?;
 
+        if previous.active && previous.role == StaffRole::Administrator.as_str() {
+            let active_administrators: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM staff_users WHERE active = TRUE AND role = 'administrator'",
+            )
+            .fetch_one(&mut *transaction)
+            .await?;
+            if active_administrators <= 1 {
+                return Err(IdentityError::LastAdministrator);
+            }
+        }
         if !previous.active {
             transaction.commit().await?;
             return Ok(previous);
