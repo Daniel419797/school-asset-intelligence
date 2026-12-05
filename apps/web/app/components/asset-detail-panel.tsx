@@ -21,6 +21,7 @@ type IssuedQr = { token: string };
 export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: Props) {
   const [condition, setCondition] = useState<AssetCondition>("good");
   const [lifecycle, setLifecycle] = useState<AssetLifecycle>("active");
+  const [location, setLocation] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -36,6 +37,7 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
     if (!asset) return;
     setCondition(asset.condition);
     setLifecycle(asset.lifecycle);
+    setLocation(asset.location);
     setReason("");
     setError("");
     setNotice("");
@@ -60,7 +62,7 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
 
   const canUpdate = ["administrator", "inventory_manager", "technician"].includes(staff.role);
 
-  async function update(path: "condition" | "lifecycle", value: string) {
+  async function update(path: "condition" | "lifecycle" | "location", value: string) {
     if (!reason.trim()) {
       setError("A reason is required for every change.");
       return;
@@ -72,7 +74,7 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
       const response = await fetch(`/api/inventory/assets/${asset.id}/${path}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(path === "condition" ? { condition: value, reason } : { lifecycle: value, reason }),
+        body: JSON.stringify(path === "condition" ? { condition: value, reason } : path === "lifecycle" ? { lifecycle: value, reason } : { location: value, reason }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Update failed.");
@@ -189,6 +191,13 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
           </label>
           <button className="secondary-button" disabled={busy || lifecycle === asset.lifecycle} onClick={() => update("lifecycle", lifecycle)}>
             Save lifecycle
+          </button>
+          <label>
+            Physical location
+            <input value={location} onChange={(event) => setLocation(event.target.value)} maxLength={120} placeholder="Building, laboratory, or room" />
+          </label>
+          <button className="secondary-button" disabled={busy || location.trim() === asset.location} onClick={() => update("location", location)}>
+            Save location
           </button>
           <label>
             Reason for change
