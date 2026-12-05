@@ -29,6 +29,14 @@ struct Observation {
 struct ScanRun { id: Uuid }
 
 #[derive(Debug, Deserialize)]
+struct ClaimedScanJob {
+    job_id: Uuid,
+    batch_id: Uuid,
+    external_run_id: Uuid,
+    batch_name: String,
+}
+
+#[derive(Debug, Deserialize)]
 struct BatchResult {
     accepted: usize,
     duplicates: usize,
@@ -211,13 +219,25 @@ async fn run_scan() -> Result<()> {
         .build()?;
 
     let connection = open_queue()?;
+    let claimed_response = client.post(format!("{base_url}/api/v1/agent/jobs/next"))
+        .bearer_auth(&token)
+        .send().await?;
+    if !claimed_response.status().is_success() {
+        return Err(format!("scan job polling failed: HTTP {}", claimed_response.status()).into());
+    }
+    let claimed_job: Option<ClaimedScanJob> = claimed_response.json().await?;
+    if let Some(job) = &claimed_job {
+        println!("Claimed batch job {} ({})", job.job_id, job.batch_name);
+    }
+
     let observation = collect_observation()?;
     enqueue(&connection, &observation)?;
 
+    let external_run_id = claimed_job.as_ref().map(|job| job.external_run_id).unwrap_or_else(Uuid::new_v4);
     let start = client.post(format!("{base_url}/api/v1/agent/scans"))
         .bearer_auth(&token)
         .json(&serde_json::json!({
-            "external_run_id": Uuid::new_v4(),
+            "external_run_id": external_run_id,
             "started_at": Utc::now()
         }))
         .send().await?;
@@ -245,6 +265,15 @@ async fn run_scan() -> Result<()> {
         .bearer_auth(&token).send().await?;
     if !completed.status().is_success() {
         return Err(format!("scan completion failed: HTTP {}", completed.status()).into());
+    }
+    if let Some(job) = claimed_job {
+        let response = client.post(format!("{base_url}/api/v1/agent/jobs/{}/complete", job.job_id))
+            .bearer_auth(&token)
+            .json(&serde_json::json!({ "scan_run_id": scan.id, "succeeded": true }))
+            .send().await?;
+        if !response.status().is_success() {
+            return Err(format!("scan job acknowledgement failed: HTTP {}", response.status()).into());
+        }
     }
     println!("Scan {} completed for {}", scan.id, observation.hostname);
     Ok(())
