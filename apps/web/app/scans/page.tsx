@@ -74,9 +74,9 @@ export default function ScanHistoryPage() {
 
       <section className="scan-summary-grid" aria-label="Scan summary">
         <article><span>Active runs</span><strong>{running}</strong></article>
-        <article><span>Accepted observations</span><strong>{accepted.toLocaleString()}</strong></article>
-        <article><span>Duplicate submissions</span><strong>{duplicates.toLocaleString()}</strong></article>
-        <article><span>Rejected observations</span><strong>{rejected.toLocaleString()}</strong></article>
+        <article><span>Accepted · last 100 runs</span><strong>{accepted.toLocaleString()}</strong></article>
+        <article><span>Duplicates · last 100 runs</span><strong>{duplicates.toLocaleString()}</strong></article>
+        <article><span>Rejected · last 100 runs</span><strong>{rejected.toLocaleString()}</strong></article>
       </section>
 
       <section className="scan-runs-section">
