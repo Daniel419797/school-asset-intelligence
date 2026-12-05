@@ -20,7 +20,9 @@ Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction Silent
 # Remove the local machine-protected credential. Revoke the corresponding
 # server-side agent in the administrator console as a separate operation.
 $tokenFile = Join-Path $dataDirectory "agent-token.dpapi"
+$configFile = Join-Path $dataDirectory "scanner-config.json"
 Remove-Item -LiteralPath $tokenFile -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $configFile -Force -ErrorAction SilentlyContinue
 
 if ($PurgeLocalData) {
     Remove-Item -LiteralPath (Join-Path $dataDirectory "queue.sqlite") -Force -ErrorAction SilentlyContinue
