@@ -29,6 +29,11 @@ Do not expose this initial host to an untrusted network. Scanner enrollment, TLS
 - `POST /api/v1/auth/login` — verify staff credentials and issue a 12-hour bearer session.
 - `GET /api/v1/auth/me` — resolve the current authenticated staff principal.
 - `POST /api/v1/auth/logout` — revoke the presented bearer session.
+- `GET /api/v1/staff` — list staff accounts (administrator only).
+- `POST /api/v1/staff` — create a staff account (administrator only; audited reason required).
+- `PATCH /api/v1/staff/{staff_id}/role` — change a staff role (administrator only; audited reason required).
+- `POST /api/v1/staff/{staff_id}/deactivate` — deactivate a staff account (administrator only; self-deactivation is rejected).
+- `GET /api/v1/staff/{staff_id}/history` — read immutable staff-administration history (administrator only).
 - `GET /api/v1/constellation` — authenticated data projection grouped by department and location; each node links to its canonical asset ID.
 - `GET /api/v1/inventory/assets` — authenticated, searchable and paginated asset list.
 - `POST /api/v1/inventory/assets` — create an asset (administrator or inventory manager).
