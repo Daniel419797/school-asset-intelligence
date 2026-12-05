@@ -15,7 +15,7 @@ use axum::{
 use sai_contracts::{Capability, ModuleId, ModuleManifest};
 use sai_identity::{IdentityError, IssuedSession, PgIdentityRepository, StaffAdminEvent, StaffPrincipal, StaffRole, StaffUserSummary};
 use sai_audit::{AuditError, AuditSummary, PgAuditRepository};
-use sai_discovery::{AgentAssetLink, AgentEnrollment, AgentLinkEvent, AgentPrincipal, AgentSummary, BatchResult, DeviceObservation, DiscoveryError, LatestAgentObservation, LinkedAgentObservation, ObservationInput, PgDiscoveryRepository, ScanRun};
+use sai_discovery::{AgentAssetLink, AgentEnrollment, AgentEnrollmentInput, AgentLinkEvent, AgentPrincipal, AgentSummary, BatchResult, DeviceObservation, DiscoveryError, LatestAgentObservation, LinkedAgentObservation, ObservationInput, PgDiscoveryRepository, ScanRun};
 use sai_inventory::{ActorKind, Asset, AssetCondition, AssetHistoryEntry, AssetLifecycle, AssetPage, AssetQrEvent, AuditActor, CreateAsset, InventoryError, IssuedQrLabel, PgInventoryRepository};
 use sai_kernel::{
     module::{KernelModule, ModuleError, ModuleHealth, ModuleState},
@@ -991,6 +991,24 @@ async fn enroll_agent(
     ))
 }
 
+#[derive(Debug, Deserialize)]
+struct BatchEnrollAgentRequest {
+    agents: Vec<AgentEnrollmentInput>,
+}
+
+async fn enroll_agents(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(request): Json<BatchEnrollAgentRequest>,
+) -> Result<Json<Vec<AgentEnrollment>>, ApiError> {
+    let actor = require_administrator(&state, &headers).await?;
+    Ok(Json(
+        discovery_repository(&state)?
+            .enroll_agents(&request.agents, actor.id)
+            .await?,
+    ))
+}
+
 async fn revoke_agent(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
@@ -1308,6 +1326,7 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/staff/{staff_id}/deactivate", post(deactivate_staff))
         .route("/api/v1/staff/{staff_id}/history", get(staff_history))
         .route("/api/v1/audit/findings", get(audit_findings))
+        .route("/api/v1/agents/batch", post(enroll_agents))
         .route("/api/v1/agents", get(list_agents).post(enroll_agent))
         .route("/api/v1/agents/{agent_id}/revoke", post(revoke_agent))
         .route("/api/v1/agents/{agent_id}/link", post(link_agent).delete(unlink_agent))
