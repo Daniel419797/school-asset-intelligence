@@ -1562,9 +1562,6 @@ impl PgAuditRepository {
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]
-pub struct ReportExportEvent}
-
-#[derive(Debug, Clone, Serialize, FromRow)]
 pub struct ReportExportEvent {
     pub id: Uuid,
     pub actor_staff_id: Uuid,
