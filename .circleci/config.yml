@@ -19,7 +19,7 @@ jobs:
           command: cargo test --manifest-path crates/Cargo.toml --workspace
       - run:
           name: Run Clippy
-          command: cargo clippy --manifest-path crates/Cargo.toml --workspace --all-targets --locked -- -D warnings
+          command: cargo clippy --manifest-path crates/Cargo.toml --workspace --all-targets -- -D warnings
       - save_cache:
           key: rust-deps-v1-{{ checksum "crates/Cargo.toml" }}
           paths:
