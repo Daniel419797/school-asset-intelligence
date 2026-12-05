@@ -16,7 +16,7 @@ use sai_contracts::{Capability, ModuleId, ModuleManifest};
 use sai_identity::{IdentityError, IssuedSession, PgIdentityRepository, StaffAdminEvent, StaffPrincipal, StaffRole, StaffUserSummary};
 use sai_audit::{AuditError, AuditFindingEvent, AuditFindingWorkflow, AuditRunDetail, AuditRunSummary, AuditSummary, AuditFindingException, AuditFindingExceptionEvent, DuplicateCandidateEvidence, DuplicateInvestigation, DuplicateInvestigationEvent, PgAuditRepository};
 use sai_discovery::{AgentAssetLink, AgentEnrollment, AgentEnrollmentInput, AgentLinkEvent, AgentPrincipal, AgentSummary, BatchResult, ClaimedScanJob, CreateScanBatchInput, DeviceObservation, DiscoveryError, LatestAgentObservation, LinkedAgentObservation, ObservationInput, PgDiscoveryRepository, ScanBatchSummary, ScanRun, ScanRunSummary};
-use sai_inventory::{ActorKind, Asset, AssetCondition, AssetHistoryEntry, AssetLifecycle, AssetPage, AssetQrEvent, AuditActor, CreateAsset, InventoryError, IssuedQrLabel, PgInventoryRepository};
+use sai_inventory::{ActorKind, Asset, AssetCondition, AssetHistoryEntry, AssetLifecycle, AssetPage, AssetQrEvent, AuditActor, CreateAsset, InventoryError, IssuedQrLabel, PgInventoryRepository, AssetMaintenanceRecord, CreateMaintenanceRecord};
 use sai_kernel::{
     module::{KernelModule, ModuleError, ModuleHealth, ModuleState},
     ModuleOrchestrator,
@@ -1591,6 +1591,31 @@ async fn asset_history(
     Ok(Json(inventory_repository(&state)?.history(asset_id).await?))
 }
 
+async fn asset_maintenance_history(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(asset_id): Path<Uuid>,
+) -> Result<Json<Vec<AssetMaintenanceRecord>>, ApiError> {
+    let _principal = require_staff(&state, &headers).await?;
+    Ok(Json(inventory_repository(&state)?.maintenance_history(asset_id).await?))
+}
+
+async fn record_asset_maintenance(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(asset_id): Path<Uuid>,
+    Json(request): Json<CreateMaintenanceRecord>,
+) -> Result<(StatusCode, Json<AssetMaintenanceRecord>), ApiError> {
+    let principal = require_staff(&state, &headers).await?;
+    if !principal.role.can_update_condition() {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "asset maintenance permission required"));
+    }
+    let record = inventory_repository(&state)?
+        .record_maintenance(asset_id, request, principal.id)
+        .await?;
+    Ok((StatusCode::CREATED, Json(record)))
+}
+
 #[derive(Debug, Deserialize)]
 struct UpdateLocationRequest {
     location: String,
@@ -1699,6 +1724,7 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/inventory/assets", get(list_assets).post(create_asset))
         .route("/api/v1/inventory/assets/{asset_id}", get(get_asset))
         .route("/api/v1/inventory/assets/{asset_id}/history", get(asset_history))
+        .route("/api/v1/inventory/assets/{asset_id}/maintenance", get(asset_maintenance_history).post(record_asset_maintenance))
         .route("/api/v1/inventory/assets/{asset_id}/condition", patch(update_condition))
         .route("/api/v1/inventory/assets/{asset_id}/location", patch(update_location))
         .route("/api/v1/inventory/assets/{asset_id}/lifecycle", patch(update_lifecycle))
