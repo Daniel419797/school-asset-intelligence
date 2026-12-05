@@ -58,7 +58,7 @@ pub struct AgentSummary {
     pub revocation_reason: Option<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct AgentEnrollment {
     pub token: String,
     pub agent: AgentSummary,
