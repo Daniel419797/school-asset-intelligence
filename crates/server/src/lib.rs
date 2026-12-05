@@ -742,7 +742,7 @@ impl From<InventoryError> for ApiError {
         match error {
             InventoryError::Validation(_) => Self::new(StatusCode::BAD_REQUEST, "invalid asset data"),
             InventoryError::NotFound(_) => Self::new(StatusCode::NOT_FOUND, "asset not found"),
-            InventoryError::Conflict => Self::new(StatusCode::CONFLICT, "asset changed since this update was prepared; refresh and review the latest record"),
+            InventoryError::Conflict | InventoryError::IdempotencyConflict => Self::new(StatusCode::CONFLICT, "asset changed or the mutation identifier was reused with different data; refresh and review the latest record"),
             InventoryError::InvalidQrToken | InventoryError::QrTokenNotFound => Self::new(StatusCode::NOT_FOUND, "QR token not found or revoked"),
             InventoryError::DuplicateAssetCode(_) => Self::new(StatusCode::CONFLICT, "asset code already exists"),
             InventoryError::InvalidLifecycleTransition { .. } => Self::new(StatusCode::CONFLICT, "invalid lifecycle transition"),
@@ -894,6 +894,7 @@ struct AssetListQuery {
 
 #[derive(Debug, Deserialize)]
 struct UpdateConditionRequest {
+    mutation_id: Uuid,
     condition: AssetCondition,
     reason: String,
     expected_updated_at: chrono::DateTime<chrono::Utc>,
@@ -901,6 +902,7 @@ struct UpdateConditionRequest {
 
 #[derive(Debug, Deserialize)]
 struct UpdateLifecycleRequest {
+    mutation_id: Uuid,
     lifecycle: AssetLifecycle,
     reason: String,
     expected_updated_at: chrono::DateTime<chrono::Utc>,
@@ -1774,6 +1776,7 @@ async fn record_asset_maintenance(
 
 #[derive(Debug, Deserialize)]
 struct UpdateLocationRequest {
+    mutation_id: Uuid,
     location: String,
     reason: String,
     expected_updated_at: chrono::DateTime<chrono::Utc>,
@@ -1801,6 +1804,7 @@ async fn update_location(
                 &request.reason,
                 AuditActor::staff(actor.id),
                 request.expected_updated_at,
+                request.mutation_id,
             )
             .await?,
     ))
@@ -1817,7 +1821,7 @@ async fn update_condition(
         return Err(ApiError::new(StatusCode::FORBIDDEN, "condition update permission required"));
     }
     let asset = inventory_repository(&state)?
-        .change_condition(asset_id, request.condition, &request.reason, staff_actor(&principal), request.expected_updated_at)
+        .change_condition(asset_id, request.condition, &request.reason, staff_actor(&principal), request.expected_updated_at, request.mutation_id)
         .await?;
     Ok(Json(asset))
 }
