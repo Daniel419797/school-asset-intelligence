@@ -28,11 +28,11 @@
 
 ## M2 — Identity, access, and inventory
 
-- Implement staff identity and role-based permissions.
-- Implement asset records and lifecycle transitions.
-- Implement identifiers and asset history.
-- Implement audit logging and database migrations.
-- Build the first staff dashboard views and the Constellation's static, data-backed read model.
+- [ ] Implement staff identity and role-based permissions.
+- [x] Establish PostgreSQL asset records, unique institutional asset codes, condition/lifecycle types, validation, lookup, and paginated search.
+- [x] Record asset creation and condition changes in the same transaction as the asset mutation; enforce append-only history at the database layer.
+- [ ] Implement all lifecycle transitions and complete audit actor attribution through authenticated staff identities.
+- [ ] Build the first staff dashboard views and the Constellation's static, data-backed read model.
 
 **Exit gate:** Authorized staff can create, update, search, and review assets; unauthorized actions are rejected and audited. The Constellation groups persisted assets and opens canonical asset details.
 
