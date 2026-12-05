@@ -61,12 +61,13 @@
 
 ## M4 — QR and mobile field operations
 
-- Generate opaque QR identifiers and printable labels.
-- Build a mobile-friendly PWA workflow.
-- Resolve QR scans to authorized asset views.
-- Support controlled edits, condition reports, and location updates.
-- Record who changed what and when.
-- Reflect authorized condition and location changes in the Constellation.
+- [x] Generate 256-bit opaque QR tokens, store only token hashes, and support reason-bearing issue/reissue/revocation with immutable events.
+- [x] Render printable physical asset labels in the staff dashboard.
+- [x] Resolve QR scans through a URL fragment and authenticated POST body so the bearer token is not sent in the URL or access logs.
+- [ ] Build a mobile-friendly installable PWA with an in-app camera scanner.
+- [ ] Support controlled mobile edits, condition reports, and location updates.
+- [x] Record QR issuance and revocation actors, reasons, and timestamps.
+- [ ] Reflect mobile location changes and condition updates in the Constellation.
 
 **Exit gate:** An authorized staff member can scan a label on a phone, view the correct asset, and submit an auditable update that is reflected in the visual map.
 
