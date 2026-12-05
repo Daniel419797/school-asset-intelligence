@@ -1,0 +1,456 @@
+//! Inventory domain and PostgreSQL persistence.
+//!
+//! This crate owns canonical asset records and their append-only change history.
+//! It deliberately excludes automatic hardware identity matching; discovery
+//! evidence will be reconciled with assets by the audit-intelligence module.
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::{postgres::PgPoolOptions, FromRow, PgPool};
+use uuid::Uuid;
+
+#[derive(Debug, thiserror::Error)]
+pub enum InventoryError {
+    #[error("asset validation failed: {0}")]
+    Validation(String),
+    #[error("asset {0} was not found")]
+    NotFound(Uuid),
+    #[error("asset code already exists: {0}")]
+    DuplicateAssetCode(String),
+    #[error("database operation failed: {0}")]
+    Database(#[from] sqlx::Error),
+    #[error("database migration failed: {0}")]
+    Migration(#[from] sqlx::migrate::MigrateError),
+    #[error("asset history serialization failed: {0}")]
+    Serialization(#[from] serde_json::Error),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
+#[sqlx(type_name = "asset_condition", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum AssetCondition {
+    Good,
+    Fair,
+    Poor,
+    Damaged,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
+#[sqlx(type_name = "asset_lifecycle", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
+pub enum AssetLifecycle {
+    Active,
+    InRepair,
+    Retired,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActorKind {
+    System,
+    Staff,
+    Agent,
+}
+
+impl ActorKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Staff => "staff",
+            Self::Agent => "agent",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct AuditActor {
+    pub kind: ActorKind,
+    pub id: Option<Uuid>,
+}
+
+impl AuditActor {
+    pub fn system() -> Self {
+        Self { kind: ActorKind::System, id: None }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateAsset {
+    pub asset_code: String,
+    pub name: String,
+    pub category: String,
+    pub manufacturer: Option<String>,
+    pub model: Option<String>,
+    pub department: String,
+    pub location: String,
+    pub condition: AssetCondition,
+}
+
+impl CreateAsset {
+    pub fn validate(&self) -> Result<(), InventoryError> {
+        validate_required("asset_code", &self.asset_code, 64)?;
+        validate_required("name", &self.name, 160)?;
+        validate_required("category", &self.category, 80)?;
+        validate_required("department", &self.department, 120)?;
+        validate_required("location", &self.location, 120)?;
+        validate_optional("manufacturer", self.manufacturer.as_deref(), 120)?;
+        validate_optional("model", self.model.as_deref(), 120)?;
+        Ok(())
+    }
+}
+
+fn validate_required(field: &str, value: &str, max: usize) -> Result<(), InventoryError> {
+    let normalized = value.trim();
+    if normalized.is_empty() {
+        return Err(InventoryError::Validation(format!("{field} must not be empty")));
+    }
+    if normalized.len() > max {
+        return Err(InventoryError::Validation(format!(
+            "{field} must be at most {max} bytes"
+        )));
+    }
+    if normalized.chars().any(char::is_control) {
+        return Err(InventoryError::Validation(format!(
+            "{field} must not contain control characters"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_optional(
+    field: &str,
+    value: Option<&str>,
+    max: usize,
+) -> Result<(), InventoryError> {
+    if let Some(value) = value {
+        if value.trim().is_empty() || value.len() > max || value.chars().any(char::is_control) {
+            return Err(InventoryError::Validation(format!(
+                "{field} must be non-empty, contain no control characters, and be at most {max} bytes"
+            )));
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct Asset {
+    pub id: Uuid,
+    pub asset_code: String,
+    pub name: String,
+    pub category: String,
+    pub manufacturer: Option<String>,
+    pub model: Option<String>,
+    pub department: String,
+    pub location: String,
+    pub condition: AssetCondition,
+    pub lifecycle: AssetLifecycle,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct AssetHistoryEntry {
+    pub id: Uuid,
+    pub asset_id: Uuid,
+    pub actor_kind: String,
+    pub actor_id: Option<Uuid>,
+    pub action: String,
+    pub previous_state: Option<serde_json::Value>,
+    pub new_state: serde_json::Value,
+    pub recorded_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct AssetPage {
+    pub limit: i64,
+    pub offset: i64,
+}
+
+impl Default for AssetPage {
+    fn default() -> Self {
+        Self { limit: 50, offset: 0 }
+    }
+}
+
+#[derive(Clone)]
+pub struct PgInventoryRepository {
+    pool: PgPool,
+}
+
+impl PgInventoryRepository {
+    pub async fn connect(database_url: &str) -> Result<Self, InventoryError> {
+        let pool = PgPoolOptions::new()
+            .max_connections(10)
+            .connect(database_url)
+            .await?;
+        sqlx::migrate!("./migrations").run(&pool).await?;
+        Ok(Self { pool })
+    }
+
+    pub fn from_pool(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    pub async fn create_asset(
+        &self,
+        input: CreateAsset,
+        actor: AuditActor,
+    ) -> Result<Asset, InventoryError> {
+        input.validate()?;
+        let mut transaction = self.pool.begin().await?;
+        let id = Uuid::new_v4();
+
+        let inserted = sqlx::query_as::<_, Asset>(
+            r#"
+            INSERT INTO inventory_assets (
+                id, asset_code, name, category, manufacturer, model,
+                department, location, condition
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+            RETURNING id, asset_code, name, category, manufacturer, model,
+                      department, location, condition, lifecycle, created_at, updated_at
+            "#,
+        )
+        .bind(id)
+        .bind(input.asset_code.trim())
+        .bind(input.name.trim())
+        .bind(input.category.trim())
+        .bind(input.manufacturer.as_deref().map(str::trim))
+        .bind(input.model.as_deref().map(str::trim))
+        .bind(input.department.trim())
+        .bind(input.location.trim())
+        .bind(input.condition)
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(map_database_error)?;
+
+        let snapshot = serde_json::to_value(&inserted)?;
+        insert_history(
+            &mut transaction,
+            inserted.id,
+            actor,
+            "asset.created",
+            None,
+            snapshot,
+        )
+        .await?;
+
+        transaction.commit().await?;
+        Ok(inserted)
+    }
+
+    pub async fn get_asset(&self, id: Uuid) -> Result<Asset, InventoryError> {
+        sqlx::query_as::<_, Asset>(
+            r#"
+            SELECT id, asset_code, name, category, manufacturer, model,
+                   department, location, condition, lifecycle, created_at, updated_at
+            FROM inventory_assets
+            WHERE id = $1
+            "#,
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(InventoryError::NotFound(id))
+    }
+
+    pub async fn list_assets(
+        &self,
+        search: Option<&str>,
+        page: AssetPage,
+    ) -> Result<Vec<Asset>, InventoryError> {
+        let limit = page.limit.clamp(1, 200);
+        let offset = page.offset.max(0);
+        let search = search.map(str::trim).filter(|value| !value.is_empty());
+
+        Ok(sqlx::query_as::<_, Asset>(
+            r#"
+            SELECT id, asset_code, name, category, manufacturer, model,
+                   department, location, condition, lifecycle, created_at, updated_at
+            FROM inventory_assets
+            WHERE (
+                $1::text IS NULL
+                OR asset_code ILIKE '%' || $1 || '%'
+                OR name ILIKE '%' || $1 || '%'
+                OR department ILIKE '%' || $1 || '%'
+                OR location ILIKE '%' || $1 || '%'
+            )
+            ORDER BY asset_code ASC
+            LIMIT $2 OFFSET $3
+            "#,
+        )
+        .bind(search)
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    pub async fn change_condition(
+        &self,
+        id: Uuid,
+        condition: AssetCondition,
+        actor: AuditActor,
+    ) -> Result<Asset, InventoryError> {
+        let mut transaction = self.pool.begin().await?;
+        let previous = sqlx::query_as::<_, Asset>(
+            r#"
+            SELECT id, asset_code, name, category, manufacturer, model,
+                   department, location, condition, lifecycle, created_at, updated_at
+            FROM inventory_assets
+            WHERE id = $1
+            FOR UPDATE
+            "#,
+        )
+        .bind(id)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or(InventoryError::NotFound(id))?;
+
+        let updated = sqlx::query_as::<_, Asset>(
+            r#"
+            UPDATE inventory_assets
+            SET condition = $2, updated_at = NOW()
+            WHERE id = $1
+            RETURNING id, asset_code, name, category, manufacturer, model,
+                      department, location, condition, lifecycle, created_at, updated_at
+            "#,
+        )
+        .bind(id)
+        .bind(condition)
+        .fetch_one(&mut *transaction)
+        .await?;
+
+        insert_history(
+            &mut transaction,
+            id,
+            actor,
+            "asset.condition_changed",
+            Some(serde_json::to_value(previous)?),
+            serde_json::to_value(&updated)?,
+        )
+        .await?;
+
+        transaction.commit().await?;
+        Ok(updated)
+    }
+
+    pub async fn history(&self, id: Uuid) -> Result<Vec<AssetHistoryEntry>, InventoryError> {
+        // Confirm the asset exists so an empty history is not confused with an unknown ID.
+        self.get_asset(id).await?;
+        Ok(sqlx::query_as::<_, AssetHistoryEntry>(
+            r#"
+            SELECT id, asset_id, actor_kind, actor_id, action,
+                   previous_state, new_state, recorded_at
+            FROM inventory_asset_history
+            WHERE asset_id = $1
+            ORDER BY recorded_at DESC, id DESC
+            "#,
+        )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+}
+
+async fn insert_history(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    asset_id: Uuid,
+    actor: AuditActor,
+    action: &str,
+    previous_state: Option<serde_json::Value>,
+    new_state: serde_json::Value,
+) -> Result<(), InventoryError> {
+    sqlx::query(
+        r#"
+        INSERT INTO inventory_asset_history (
+            id, asset_id, actor_kind, actor_id, action, previous_state, new_state
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        "#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(asset_id)
+    .bind(actor.kind.as_str())
+    .bind(actor.id)
+    .bind(action)
+    .bind(previous_state)
+    .bind(new_state)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
+fn map_database_error(error: sqlx::Error) -> InventoryError {
+    if let sqlx::Error::Database(database_error) = &error {
+        if database_error.code().as_deref() == Some("23505") {
+            return InventoryError::DuplicateAssetCode(
+                database_error
+                    .constraint()
+                    .unwrap_or("unique asset field")
+                    .to_owned(),
+            );
+        }
+    }
+    InventoryError::Database(error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn valid_input() -> CreateAsset {
+        CreateAsset {
+            asset_code: "FUPRE-LAB-001".into(),
+            name: "Laboratory Laptop 001".into(),
+            category: "Laptop".into(),
+            manufacturer: Some("Example Manufacturer".into()),
+            model: Some("Example Model".into()),
+            department: "Computer Science".into(),
+            location: "ICT Laboratory".into(),
+            condition: AssetCondition::Good,
+        }
+    }
+
+    #[test]
+    fn accepts_a_valid_asset_record() {
+        assert!(valid_input().validate().is_ok());
+    }
+
+    #[test]
+    fn rejects_blank_required_fields() {
+        let mut input = valid_input();
+        input.asset_code = "   ".into();
+        assert!(matches!(
+            input.validate(),
+            Err(InventoryError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_overlong_fields() {
+        let mut input = valid_input();
+        input.name = "x".repeat(161);
+        assert!(matches!(
+            input.validate(),
+            Err(InventoryError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_control_characters() {
+        let mut input = valid_input();
+        input.location = "Lab\nRoom".into();
+        assert!(matches!(
+            input.validate(),
+            Err(InventoryError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn serializes_condition_as_stable_snake_case() {
+        assert_eq!(
+            serde_json::to_string(&AssetCondition::Inexistent),
+            Err(serde_json::Error::io(std::io::Error::other("test")))
+        );
+    }
+}
