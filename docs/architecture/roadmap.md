@@ -21,7 +21,7 @@
 - [x] Implement a versioned event envelope and bounded in-process event notification bus.
 - [x] Add structured tracing, liveness/readiness endpoints, and module-status endpoint.
 - [x] Establish CircleCI formatting, workspace test, and Clippy jobs.
-- [ ] Add basic metrics and operational counters.
+- [x] Add basic Prometheus metrics for process uptime and module readiness.
 - [ ] Verify the executable service and all workspace checks in CircleCI.
 
 **Exit gate:** A minimal service starts reproducibly, registers built-in modules, exposes health, and passes automated tests. The exit gate remains open until CircleCI evidence is reviewed.
