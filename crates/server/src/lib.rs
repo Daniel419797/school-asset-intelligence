@@ -7,17 +7,20 @@ use std::{net::SocketAddr, sync::Arc, time::Instant};
 use axum::{
     extract::State,
     http::StatusCode,
-    routing::{get, post},
+    response::IntoResponse,
+    routing::{get, patch, post},
+    extract::{Path, Query},
     Json, Router,
 };
 use sai_contracts::{Capability, ModuleId, ModuleManifest};
 use sai_identity::{IssuedSession, PgIdentityRepository, StaffPrincipal};
-use sai_inventory::PgInventoryRepository;
+use sai_inventory::{ActorKind, Asset, AssetCondition, AssetHistoryEntry, AssetLifecycle, AssetPage, AuditActor, CreateAsset, InventoryError, PgInventoryRepository};
 use sai_kernel::{
     module::{KernelModule, ModuleError, ModuleHealth, ModuleState},
     ModuleOrchestrator,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::env;
 use tokio::{net::TcpListener, sync::Mutex};
 use tracing::{info, warn};
@@ -46,11 +49,11 @@ impl SystemModule {
 struct InventoryModule {
     manifest: ModuleManifest,
     database_url: String,
-    repository: Option<PgInventoryRepository>,
+    repository: PgInventoryRepository,
 }
 
 impl InventoryModule {
-    fn new(database_url: String) -> Self {
+    fn new(repository: PgInventoryRepository) -> Self {
         Self {
             manifest: ModuleManifest {
                 id: ModuleId("inventory".into()),
@@ -60,8 +63,7 @@ impl InventoryModule {
                 required_capabilities: vec![Capability::ReadConfiguration, Capability::WriteInventory],
                 dependencies: vec![ModuleId("system".into())],
             },
-            database_url,
-            repository: None,
+            repository,
         }
     }
 }
@@ -73,35 +75,21 @@ impl KernelModule for InventoryModule {
     }
 
     async fn initialize(&mut self) -> Result<(), ModuleError> {
-        let repository = PgInventoryRepository::connect(&self.database_url)
-            .await
-            .map_err(|error| ModuleError::Initialization(error.to_string()))?;
-        self.repository = Some(repository);
         info!("inventory persistence initialized and migrations applied");
         Ok(())
     }
 
     async fn start(&mut self) -> Result<(), ModuleError> {
-        if self.repository.is_none() {
-            return Err(ModuleError::Startup("inventory database is not initialized".into()));
-        }
+        let _ = &self.repository;
         info!("inventory persistence started");
         Ok(())
     }
 
     async fn health(&self) -> ModuleHealth {
-        if self.repository.is_some() {
-            ModuleHealth::new(ModuleState::Ready)
-        } else {
-            ModuleHealth::with_message(
-                ModuleState::Failed,
-                "inventory database connection is unavailable",
-            )
-        }
+        ModuleHealth::new(ModuleState::Ready)
     }
 
     async fn shutdown(&mut self) -> Result<(), ModuleError> {
-        self.repository = None;
         info!("inventory persistence stopped");
         Ok(())
     }
@@ -191,6 +179,7 @@ struct AppState {
     kernel: Arc<Mutex<ModuleOrchestrator>>,
     started_at: Instant,
     identity: Option<PgIdentityRepository>,
+    inventory: Option<PgInventoryRepository>,
 }
 
 #[derive(Debug, Serialize)]
@@ -363,11 +352,178 @@ async fn current_staff(
     Ok(Json(principal))
 }
 
+
+#[derive(Debug)]
+struct ApiError {
+    status: StatusCode,
+    message: &'static str,
+}
+
+impl ApiError {
+    fn new(status: StatusCode, message: &'static str) -> Self {
+        Self { status, message }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> axum::response::Response {
+        (self.status, Json(json!({ "error": self.message }))).into_response()
+    }
+}
+
+impl From<InventoryError> for ApiError {
+    fn from(error: InventoryError) -> Self {
+        match error {
+            InventoryError::Validation(_) => Self::new(StatusCode::BAD_REQUEST, "invalid asset data"),
+            InventoryError::NotFound(_) => Self::new(StatusCode::NOT_FOUND, "asset not found"),
+            InventoryError::DuplicateAssetCode(_) => Self::new(StatusCode::CONFLICT, "asset code already exists"),
+            InventoryError::InvalidLifecycleTransition { .. } => Self::new(StatusCode::CONFLICT, "invalid lifecycle transition"),
+            InventoryError::Database(_) | InventoryError::Migration(_) | InventoryError::Serialization(_) => {
+                Self::new(StatusCode::INTERNAL_SERVER_ERROR, "inventory operation failed")
+            }
+        }
+    }
+}
+
+async fn require_staff(
+    state: &AppState,
+    headers: &axum::http::HeaderMap,
+) -> Result<StaffPrincipal, ApiError> {
+    let repository = state.identity.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "identity service is unavailable",
+    ))?;
+    let token = bearer_token(headers).ok_or(ApiError::new(
+        StatusCode::UNAUTHORIZED,
+        "authentication required",
+    ))?;
+    repository
+        .authenticate_session(token)
+        .await
+        .map_err(|_| ApiError::new(StatusCode::UNAUTHORIZED, "invalid or expired session"))
+}
+
+fn inventory_repository(state: &AppState) -> Result<&PgInventoryRepository, ApiError> {
+    state.inventory.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "inventory service is unavailable",
+    ))
+}
+
+fn staff_actor(principal: &StaffPrincipal) -> AuditActor {
+    AuditActor {
+        kind: ActorKind::Staff,
+        id: Some(principal.id),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct AssetListQuery {
+    search: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdateConditionRequest {
+    condition: AssetCondition,
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdateLifecycleRequest {
+    lifecycle: AssetLifecycle,
+}
+
+async fn list_assets(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Query(query): Query<AssetListQuery>,
+) -> Result<Json<Vec<Asset>>, ApiError> {
+    let _principal = require_staff(&state, &headers).await?;
+    let repository = inventory_repository(&state)?;
+    let page = AssetPage {
+        limit: query.limit.unwrap_or(50),
+        offset: query.offset.unwrap_or(0),
+    };
+    let assets = repository.list_assets(query.search.as_deref(), page).await?;
+    Ok(Json(assets))
+}
+
+async fn create_asset(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(input): Json<CreateAsset>,
+) -> Result<(StatusCode, Json<Asset>), ApiError> {
+    let principal = require_staff(&state, &headers).await?;
+    if !principal.role.can_manage_inventory() {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "inventory management permission required"));
+    }
+    let asset = inventory_repository(&state)?
+        .create_asset(input, staff_actor(&principal))
+        .await?;
+    Ok((StatusCode::CREATED, Json(asset)))
+}
+
+async fn get_asset(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(asset_id): Path<Uuid>,
+) -> Result<Json<Asset>, ApiError> {
+    let _principal = require_staff(&state, &headers).await?;
+    Ok(Json(inventory_repository(&state)?.get_asset(asset_id).await?))
+}
+
+async fn asset_history(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(asset_id): Path<Uuid>,
+) -> Result<Json<Vec<AssetHistoryEntry>>, ApiError> {
+    let _principal = require_staff(&state, &headers).await?;
+    Ok(Json(inventory_repository(&state)?.history(asset_id).await?))
+}
+
+async fn update_condition(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(asset_id): Path<Uuid>,
+    Json(request): Json<UpdateConditionRequest>,
+) -> Result<Json<Asset>, ApiError> {
+    let principal = require_staff(&state, &headers).await?;
+    if !principal.role.can_update_condition() {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "condition update permission required"));
+    }
+    let asset = inventory_repository(&state)?
+        .change_condition(asset_id, request.condition, staff_actor(&principal))
+        .await?;
+    Ok(Json(asset))
+}
+
+async fn update_lifecycle(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(asset_id): Path<Uuid>,
+    Json(request): Json<UpdateLifecycleRequest>,
+) -> Result<Json<Asset>, ApiError> {
+    let principal = require_staff(&state, &headers).await?;
+    if !principal.role.can_update_condition() {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "lifecycle update permission required"));
+    }
+    let asset = inventory_repository(&state)?
+        .change_lifecycle(asset_id, request.lifecycle, staff_actor(&principal))
+        .await?;
+    Ok(Json(asset))
+}
+
 fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/auth/me", get(current_staff))
+        .route("/api/v1/inventory/assets", get(list_assets).post(create_asset))
+        .route("/api/v1/inventory/assets/{asset_id}", get(get_asset))
+        .route("/api/v1/inventory/assets/{asset_id}/history", get(asset_history))
+        .route("/api/v1/inventory/assets/{asset_id}/condition", patch(update_condition))
+        .route("/api/v1/inventory/assets/{asset_id}/lifecycle", patch(update_lifecycle))
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/metrics", get(metrics))
@@ -390,8 +546,11 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
 
     let mut modules: Vec<Box<dyn KernelModule>> = vec![Box::new(SystemModule::new())];
     let mut identity_repository = None;
+    let mut inventory_repository = None;
     if let Some(database_url) = config.database_url.clone() {
-        modules.push(Box::new(InventoryModule::new(database_url.clone())));
+        let inventory = PgInventoryRepository::connect(&database_url).await?;
+        modules.push(Box::new(InventoryModule::new(inventory.clone())));
+        inventory_repository = Some(inventory);
 
         let identity = PgIdentityRepository::connect(&database_url).await?;
         if let (Ok(email), Ok(password)) = (
@@ -418,6 +577,7 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
         kernel: Arc::new(Mutex::new(kernel)),
         started_at: Instant::now(),
         identity: identity_repository,
+        inventory: inventory_repository,
     };
     let app = build_router(state.clone());
 
@@ -467,6 +627,7 @@ mod tests {
             kernel: Arc::new(Mutex::new(kernel)),
             started_at: Instant::now(),
             identity: None,
+            inventory: None,
         })
     }
 
