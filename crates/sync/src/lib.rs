@@ -186,17 +186,7 @@ impl PgSyncRepository {
 pub async fn append_event(
     tx: &mut Transaction<'_, Postgres>,
     event: NewDomainEvent,
-) -> Result<DomainEvent, SyncError> {
-    if event.aggregate_type.trim().is_empty()
-        || event.aggregate_type.len() > 80
-        || event.event_type.trim().is_empty()
-        || event.event_type.len() > 120
-        || event.schema_version < 1
-        || !matches!(event.actor_kind.as_str(), "system" | "staff" | "agent")
-    {
-        return Err(SyncError::Validation("invalid event envelope".into()));
-    }
-
+) -> Result<DomainEvent, sqlx::Error> {
     let version: i64 = sqlx::query_scalar(
         r#"INSERT INTO domain_event_streams (aggregate_type, aggregate_id, current_version)
            VALUES ($1, $2, 1)
