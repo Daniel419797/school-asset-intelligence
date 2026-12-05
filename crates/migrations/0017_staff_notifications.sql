@@ -21,3 +21,16 @@ CREATE TABLE staff_notification_receipts (
 
 CREATE INDEX staff_notification_receipts_staff_read_idx
     ON staff_notification_receipts (staff_id, read_at);
+
+CREATE FUNCTION reject_staff_notification_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    RAISE EXCEPTION 'staff notification evidence is immutable';
+END;
+$$;
+
+CREATE TRIGGER staff_notifications_immutable
+BEFORE UPDATE OR DELETE ON staff_notifications
+FOR EACH ROW EXECUTE FUNCTION reject_staff_notification_mutation();
