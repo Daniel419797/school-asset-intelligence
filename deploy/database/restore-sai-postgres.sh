@@ -57,14 +57,22 @@ if ! pg_restore --single-transaction --exit-on-error --no-owner --no-acl --dbnam
   exit 1
 fi
 
-inventory_table="$(psql "$target_connection" -X -A -t -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.inventory_assets') IS NOT NULL")"
+if ! inventory_table="$(psql "$target_connection" -X -A -t -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.inventory_assets') IS NOT NULL")"; then
+  echo "Restore verification query failed; removing the target database." >&2
+  dropdb --maintenance-db="$maintenance_connection" --if-exists "$SAI_RESTORE_DATABASE" || true
+  exit 1
+fi
 if [[ "$inventory_table" != "t" ]]; then
   echo "Restore completed but the inventory_assets table is missing; removing the invalid target." >&2
   dropdb --maintenance-db="$maintenance_connection" --if-exists "$SAI_RESTORE_DATABASE" || true
   exit 1
 fi
 
-asset_count="$(psql "$target_connection" -X -A -t -v ON_ERROR_STOP=1 -c 'SELECT COUNT(*) FROM inventory_assets')"
+if ! asset_count="$(psql "$target_connection" -X -A -t -v ON_ERROR_STOP=1 -c 'SELECT COUNT(*) FROM inventory_assets')"; then
+  echo "Inventory verification failed; removing the target database." >&2
+  dropdb --maintenance-db="$maintenance_connection" --if-exists "$SAI_RESTORE_DATABASE" || true
+  exit 1
+fi
 echo "Restore verified. Target database: $SAI_RESTORE_DATABASE"
 echo "Canonical inventory assets restored: $asset_count"
 echo "The source database was not modified."
