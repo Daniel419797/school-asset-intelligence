@@ -30,7 +30,7 @@ See [actionable notifications](../../docs/actionable-notifications.md) for inbox
 
 ## Operational trends
 
-The repository exposes daily lifecycle transition counts and the latest saved audit snapshot per day for reporting. See [operational trends](../../docs/operational-trends.md).
+The repository exposes daily lifecycle transition counts and the latest saved audit snapshot per day for reporting. Scheduled reports persist inventory condition/lifecycle totals, a newly saved immutable audit run, and 30-day operational trends as versioned JSON archives. Schedule execution is coordinated by PostgreSQL row locks; archive retrieval and downloads are audited. See [operational trends](../../docs/operational-trends.md) and [scheduled reporting](../../docs/scheduled-reporting.md).
 
 ## Data boundaries
 
