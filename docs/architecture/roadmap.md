@@ -56,7 +56,8 @@
 - [x] Add scan-run history with live polling of running statuses and accepted/duplicate/rejected observation counts.
 - [ ] Add batch collection progress with expected device counts, partial-failure rollups, and agent-level batch state.
 - [x] Expose the latest persisted agent observations as provisional Device Constellation nodes.
-- [ ] Stream or poll scan progress into the Constellation while a batch is running.
+- [x] Poll active scan-run state and accepted observation counts into a live Device Constellation banner.
+- [ ] Refresh newly observed device nodes in the Constellation during an active run without a full page reload.
 
 **Exit gate:** A disconnected agent safely queues observations and submits them with exactly-once effect despite at-least-once delivery. A running batch scan visibly updates the Constellation and exposes partial failures.
 
