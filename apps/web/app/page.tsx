@@ -5,7 +5,7 @@ import { AssetDetailPanel } from "./components/asset-detail-panel";
 import { ConstellationMap } from "./components/constellation-map";
 import { DiscoveryDetailPanel } from "./components/discovery-detail-panel";
 import { LoginScreen } from "./components/login-screen";
-import type { Asset, AssetCondition, ConstellationGroup, ConstellationSnapshot, Staff, AssetHistory } from "@/lib/types";
+import type { Asset, AssetCondition, ConstellationGroup, ConstellationNode, ConstellationSnapshot, Staff, AssetHistory } from "@/lib/types";
 
 type ViewMode = "constellation" | "list";
 
@@ -287,7 +287,7 @@ export default function HomePage() {
                     <thead><tr><th>Asset</th><th>Department / location</th><th>Condition</th><th>Lifecycle</th></tr></thead>
                     <tbody>
                       {visibleNodes.map((node) => (
-                        <tr key={node.id} className={selectedAsset?.id === node.id ? "row-selected" : ""} onClick={() => openNode(node)}>
+                        <tr key={node.id} className={selectedAsset?.id === node.id || selectedCandidate?.id === node.id ? "row-selected" : ""} onClick={() => openNode(node)}>
                           <td><strong>{node.asset_code ?? node.name}</strong><small>{node.node_kind === "discovered_candidate" ? "New discovery" : node.name}</small></td>
                           <td>{node.department}<small>{node.location}</small></td>
                           <td>{node.condition ? <span className={"status-pill status-" + node.condition}>{node.condition}</span> : <span className="candidate-pill">Unassessed</span>}</td>
@@ -305,7 +305,7 @@ export default function HomePage() {
             {selectedCandidate ? (
               <DiscoveryDetailPanel
                 candidate={selectedCandidate}
-                department={filteredGroups.find((group) => group.nodes.some((node) => node.id === selectedCandidate.id))?.department ?? "Unassigned"}
+                department={allGroups.find((group) => group.nodes.some((node) => node.id === selectedCandidate.id))?.department ?? "Unassigned"}
                 location={filteredGroups.find((group) => group.nodes.some((node) => node.id === selectedCandidate.id))?.location ?? "Unassigned"}
                 onClose={() => setSelectedCandidate(null)}
               />
