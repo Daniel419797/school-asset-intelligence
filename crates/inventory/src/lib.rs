@@ -404,6 +404,64 @@ impl PgInventoryRepository {
         Ok(updated)
     }
 
+    pub async fn change_location(
+        &self,
+        id: Uuid,
+        location: &str,
+        actor: AuditActor,
+        reason: &str,
+    ) -> Result<Asset, InventoryError> {
+        validate_required("location", location, 120)?;
+        validate_required("reason", reason, 500)?;
+        let mut transaction = self.pool.begin().await?;
+        let previous = sqlx::query_as::<_, Asset>(
+            r#"
+            SELECT id, asset_code, name, category, manufacturer, model,
+                   department, location, condition, lifecycle, created_at, updated_at
+            FROM inventory_assets
+            WHERE id = $1
+            FOR UPDATE
+            "#,
+        )
+        .bind(id)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or(InventoryError::NotFound(id))?;
+
+        if previous.location == location.trim() {
+            transaction.commit().await?;
+            return Ok(previous);
+        }
+
+        let updated = sqlx::query_as::<_, Asset>(
+            r#"
+            UPDATE inventory_assets
+            SET location = $2, updated_at = NOW()
+            WHERE id = $1
+            RETURNING id, asset_code, name, category, manufacturer, model,
+                      department, location, condition, lifecycle, created_at, updated_at
+            "#,
+        )
+        .bind(id)
+        .bind(location.trim())
+        .fetch_one(&mut *transaction)
+        .await?;
+
+        insert_history(
+            &mut transaction,
+            id,
+            actor,
+            "asset.location_changed",
+            Some(serde_json::to_value(previous)?),
+            serde_json::to_value(&updated)?,
+            reason.trim(),
+        )
+        .await?;
+
+        transaction.commit().await?;
+        Ok(updated)
+    }
+
     pub async fn change_lifecycle(
         &self,
         id: Uuid,
