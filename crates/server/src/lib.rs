@@ -14,7 +14,7 @@ use axum::{
 };
 use sai_contracts::{Capability, ModuleId, ModuleManifest};
 use sai_identity::{IdentityError, IssuedSession, PgIdentityRepository, StaffAdminEvent, StaffPrincipal, StaffRole, StaffUserSummary};
-use sai_audit::{AuditError, AuditFindingEvent, AuditFindingWorkflow, AuditRunDetail, AuditRunSummary, AuditSummary, DuplicateInvestigation, DuplicateInvestigationEvent, PgAuditRepository};
+use sai_audit::{AuditError, AuditFindingEvent, AuditFindingWorkflow, AuditRunDetail, AuditRunSummary, AuditSummary, DuplicateCandidateEvidence, DuplicateInvestigation, DuplicateInvestigationEvent, PgAuditRepository};
 use sai_discovery::{AgentAssetLink, AgentEnrollment, AgentEnrollmentInput, AgentLinkEvent, AgentPrincipal, AgentSummary, BatchResult, DeviceObservation, DiscoveryError, LatestAgentObservation, LinkedAgentObservation, ObservationInput, PgDiscoveryRepository, ScanRun};
 use sai_inventory::{ActorKind, Asset, AssetCondition, AssetHistoryEntry, AssetLifecycle, AssetPage, AssetQrEvent, AuditActor, CreateAsset, InventoryError, IssuedQrLabel, PgInventoryRepository};
 use sai_kernel::{
@@ -1014,6 +1014,18 @@ async fn get_duplicate_investigation(
     Ok(Json(repository.duplicate_investigation(&finding_key).await?))
 }
 
+async fn get_duplicate_candidate_evidence(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(finding_key): Path<String>,
+) -> Result<Json<Vec<DuplicateCandidateEvidence>>, ApiError> {
+    let _staff = require_staff(&state, &headers).await?;
+    let repository = state.audit.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE, "audit service is unavailable",
+    ))?;
+    Ok(Json(repository.duplicate_candidate_evidence(&finding_key).await?))
+}
+
 async fn get_duplicate_investigation_history(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
@@ -1509,6 +1521,7 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/audit/findings/workflow", post(update_audit_finding_workflow))
         .route("/api/v1/audit/duplicates/review", post(review_duplicate_finding))
         .route("/api/v1/audit/duplicates/{finding_key}", get(get_duplicate_investigation))
+        .route("/api/v1/audit/duplicates/{finding_key}/evidence", get(get_duplicate_candidate_evidence))
         .route("/api/v1/audit/duplicates/{finding_key}/history", get(get_duplicate_investigation_history))
         .route("/api/v1/audit/findings/{finding_key}/workflow", get(get_audit_finding_workflow))
         .route("/api/v1/audit/findings/{finding_key}/history", get(get_audit_finding_history))
