@@ -90,3 +90,18 @@ export type StaffAdminEvent = {
   new_state: unknown;
   recorded_at: string;
 };
+
+export type DiscoveryAgent = {
+  id: string;
+  name: string;
+  department: string;
+  location: string;
+  enrolled_by: string;
+  enrollment_reason: string;
+  agent_version: string | null;
+  created_at: string;
+  last_seen_at: string | null;
+  revoked_at: string | null;
+  revoked_by: string | null;
+  revocation_reason: string | null;
+};
