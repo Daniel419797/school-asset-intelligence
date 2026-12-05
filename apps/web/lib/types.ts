@@ -230,6 +230,30 @@ export type AuditFindingExceptionEvent = {
   recorded_at: string;
 };
 
+
+export type ScanBatchSummary = {
+  id: string;
+  name: string;
+  reason: string;
+  status: "queued" | "running" | "completed" | "partial";
+  expected_agents: number;
+  completed_agents: number;
+  failed_agents: number;
+  created_by: string;
+  created_at: string;
+  completed_at: string | null;
+};
+
+export type ScanBatchJob = {
+  id: string;
+  batch_id: string;
+  agent_id: string;
+  status: "queued" | "leased" | "completed" | "failed";
+  attempts: number;
+  lease_expires_at: string | null;
+  scan_run_id: string | null;
+};
+
 export type ScanRunSummary = {
   id: string;
   agent_id: string;
