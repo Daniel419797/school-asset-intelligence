@@ -1,6 +1,6 @@
 # Architecture overview
 
-**Status:** Proposed architecture — M0  
+**Status:** Current architecture with future remote-replication boundary  
 **Scope:** Initial school deployment, designed for later multi-site growth.
 
 ## 1. System goals
@@ -47,7 +47,7 @@ flowchart TB
         RDB[("Remote PostgreSQL or Backup")]
     end
 
-    API <-->|"Authenticated sync when available"| CLOUD
+    API -.->|"Future authenticated sync (not enabled)"| CLOUD
     CLOUD --> RDB
 ```
 
@@ -57,11 +57,11 @@ The diagram is conceptual. The first deployment may use a single school-hosted s
 
 **LAN mode:** Staff dashboard, scanner submissions, QR lookups, audit review, and local reports work through the school network.
 
-**Offline-from-internet mode:** If the internet fails but the school router and LAN remain operational, LAN workflows continue. The system records pending remote synchronization work.
+**Offline-from-internet mode:** If the internet fails but the school router and LAN remain operational, LAN workflows continue. No cloud dependency is required for local inventory, scanning, QR, audit, or reporting workflows.
 
-**Agent disconnected mode:** A scanner that cannot reach the server retains a bounded, durable local queue and retries with backoff. It must expose queue health and must not claim that data was submitted until the server acknowledges it.
+**Client disconnected mode:** A scanner that cannot reach the authoritative server retains a bounded, durable SQLite queue; the staff PWA retains edits in IndexedDB. Both retry when the server becomes reachable, and neither claims a change was centrally committed before acknowledgement.
 
-**Remote mode:** When configured, authorized staff can access selected functions remotely through a secured endpoint. Remote access must not expose the school database directly to the public internet.
+**Remote mode (future):** Not enabled. A secured gateway or remote replica requires an explicit school network, identity, TLS, data-residency, and operational approval. The current event outbox/inbox is local infrastructure, not a remote transport.
 
 ## 3. Microkernel-inspired modular monolith
 
@@ -91,7 +91,7 @@ Each module owns its domain rules, application services, persistence model, and 
 | Access Control | Roles, permissions, and staff access policies | Core capability; shared enforcement |
 | Maintenance | Faults, repairs, service history | Next |
 | Reporting | PDF and CSV management reports | Next |
-| Synchronization | Durable outbound/inbound sync and conflict handling | Core capability |
+| Synchronization | Local durable queues, transactional domain-event outbox/inbox, checkpoints, and conflict handling | Core capability |
 | Notifications | Actionable alerts and reminders | Later |
 | Analytics | Trends, asset utilization, lifecycle insights | Later |
 
