@@ -707,8 +707,14 @@ impl From<IdentityError> for ApiError {
 
 impl From<AuditError> for ApiError {
     fn from(error: AuditError) -> Self {
-        error!(%error, "audit request failed");
-        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "audit request failed")
+        match error {
+            AuditError::InvalidWorkflowInput => Self::new(StatusCode::BAD_REQUEST, "invalid audit finding review input"),
+            AuditError::InvalidWorkflowTransition => Self::new(StatusCode::CONFLICT, "audit finding review transition is not allowed"),
+            AuditError::Database(_) | AuditError::Serialization(_) => {
+                error!(%error, "audit request failed");
+                Self::new(StatusCode::INTERNAL_SERVER_ERROR, "audit request failed")
+            }
+        }
     }
 }
 
