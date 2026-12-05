@@ -211,10 +211,15 @@ impl PgDiscoveryRepository {
         .await?
         .ok_or(DiscoveryError::Unauthorized)?;
 
-        sqlx::query("UPDATE discovery_agents SET last_seen_at = NOW() WHERE id = $1")
-            .bind(agent.id)
-            .execute(&self.pool)
-            .await?;
+        let updated = sqlx::query(
+            "UPDATE discovery_agents SET last_seen_at = NOW() WHERE id = $1 AND revoked_at IS NULL",
+        )
+        .bind(agent.id)
+        .execute(&self.pool)
+        .await?;
+        if updated.rows_affected() == 0 {
+            return Err(DiscoveryError::Unauthorized);
+        }
 
         Ok(agent)
     }
@@ -311,6 +316,16 @@ impl PgDiscoveryRepository {
         }
 
         let mut transaction = self.pool.begin().await?;
+        let active_agent: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM discovery_agents WHERE id = $1 AND revoked_at IS NULL FOR SHARE",
+        )
+        .bind(agent_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        if active_agent.is_none() {
+            return Err(DiscoveryError::Unauthorized);
+        }
+
         let scan = sqlx::query_as::<_, ScanRun>(
             r#"
             SELECT id, agent_id, external_run_id, status, started_at,
