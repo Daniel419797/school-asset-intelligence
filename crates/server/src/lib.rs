@@ -541,6 +541,22 @@ impl From<IdentityError> for ApiError {
     }
 }
 
+
+impl From<DiscoveryError> for ApiError {
+    fn from(error: DiscoveryError) -> Self {
+        match error {
+            DiscoveryError::Validation(_) => Self::new(StatusCode::BAD_REQUEST, "invalid discovery input"),
+            DiscoveryError::Unauthorized => Self::new(StatusCode::UNAUTHORIZED, "invalid or revoked agent credential"),
+            DiscoveryError::AgentNotFound | DiscoveryError::ScanNotFound => Self::new(StatusCode::NOT_FOUND, "agent or scan run not found"),
+            DiscoveryError::ScanClosed => Self::new(StatusCode::CONFLICT, "scan run is already closed"),
+            DiscoveryError::DuplicateAgentName => Self::new(StatusCode::CONFLICT, "agent name already exists"),
+            DiscoveryError::Database(_) | DiscoveryError::Migration(_) | DiscoveryError::Serialization(_) => {
+                Self::new(StatusCode::INTERNAL_SERVER_ERROR, "discovery operation failed")
+            }
+        }
+    }
+}
+
 impl From<InventoryError> for ApiError {
     fn from(error: InventoryError) -> Self {
         match error {
@@ -704,6 +720,143 @@ struct UpdateConditionRequest {
 struct UpdateLifecycleRequest {
     lifecycle: AssetLifecycle,
     reason: String,
+}
+
+
+fn discovery_repository(state: &AppState) -> Result<&PgDiscoveryRepository, ApiError> {
+    state.discovery.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "discovery service is unavailable",
+    ))
+}
+
+async fn require_agent(
+    state: &AppState,
+    headers: &axum::http::HeaderMap,
+) -> Result<AgentPrincipal, ApiError> {
+    let token = bearer_token(headers).ok_or(ApiError::new(
+        StatusCode::UNAUTHORIZED,
+        "agent bearer token required",
+    ))?;
+    discovery_repository(state)?
+        .authenticate_agent(token)
+        .await
+        .map_err(Into::into)
+}
+
+#[derive(Debug, Deserialize)]
+struct EnrollAgentRequest {
+    name: String,
+    reason: String,
+}
+
+#[derive(Debug, Serialize)]
+struct AgentEnrollmentResponse {
+    token: String,
+    agent: AgentSummary,
+}
+
+impl From<AgentEnrollment> for AgentEnrollmentResponse {
+    fn from(enrollment: AgentEnrollment) -> Self {
+        Self {
+            token: enrollment.token,
+            agent: enrollment.agent,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct RevokeAgentRequest {
+    reason: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct StartScanRequest {
+    external_run_id: Uuid,
+    started_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SubmitObservationsRequest {
+    observations: Vec<ObservationInput>,
+}
+
+async fn list_agents(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<Vec<AgentSummary>>, ApiError> {
+    let _administrator = require_administrator(&state, &headers).await?;
+    Ok(Json(discovery_repository(&state)?.list_agents().await?))
+}
+
+async fn enroll_agent(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(request): Json<EnrollAgentRequest>,
+) -> Result<(StatusCode, [(axum::http::HeaderName, &'static str); 1], Json<AgentEnrollmentResponse>), ApiError> {
+    let administrator = require_administrator(&state, &headers).await?;
+    let enrollment = discovery_repository(&state)?
+        .enroll_agent(&request.name, administrator.id, &request.reason)
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(enrollment.into()),
+    ))
+}
+
+async fn revoke_agent(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(agent_id): Path<Uuid>,
+    Json(request): Json<RevokeAgentRequest>,
+) -> Result<Json<AgentSummary>, ApiError> {
+    let administrator = require_administrator(&state, &headers).await?;
+    Ok(Json(
+        discovery_repository(&state)?
+            .revoke_agent(agent_id, administrator.id, &request.reason)
+            .await?,
+    ))
+}
+
+async fn start_agent_scan(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(request): Json<StartScanRequest>,
+) -> Result<Json<ScanRun>, ApiError> {
+    let agent = require_agent(&state, &headers).await?;
+    Ok(Json(
+        discovery_repository(&state)?
+            .start_scan(agent.id, request.external_run_id, request.started_at)
+            .await?,
+    ))
+}
+
+async fn submit_agent_observations(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(scan_run_id): Path<Uuid>,
+    Json(request): Json<SubmitObservationsRequest>,
+) -> Result<Json<BatchResult>, ApiError> {
+    let agent = require_agent(&state, &headers).await?;
+    Ok(Json(
+        discovery_repository(&state)?
+            .submit_observations(agent.id, scan_run_id, request.observations)
+            .await?,
+    ))
+}
+
+async fn complete_agent_scan(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(scan_run_id): Path<Uuid>,
+) -> Result<Json<ScanRun>, ApiError> {
+    let agent = require_agent(&state, &headers).await?;
+    Ok(Json(
+        discovery_repository(&state)?
+            .complete_scan(agent.id, scan_run_id)
+            .await?,
+    ))
 }
 
 async fn list_assets(
