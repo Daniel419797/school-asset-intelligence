@@ -781,7 +781,12 @@ impl PgInventoryRepository {
                 actor_id: Some(actor_staff_id),
                 causation_id: Some(qr_token.id),
                 correlation_id: Some(asset_id),
-                payload: serde_json::json!({ "asset_id": asset_id, "qr_token_id": qr_token.id, "action": "issued" }),
+                payload: serde_json::json!({
+                    "asset_id": asset_id,
+                    "qr_token_id": qr_token.id,
+                    "previous_token_id": previous_token,
+                    "action": "issued",
+                }),
             },
         ).await?;
 
