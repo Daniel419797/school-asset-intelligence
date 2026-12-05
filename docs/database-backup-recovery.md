@@ -82,10 +82,11 @@ user=sai_restore_admin
 sslmode=prefer
 ```
 
-Then restore to a new database name:
+Create a separate `/etc/sai/pgpass-restore` entry for the restore service and restrict it to the operator account with mode `0600`. Then restore to a new database name:
 
 ```sh
 export PGSERVICEFILE=/etc/sai/pg_service.conf
+export PGPASSFILE=/etc/sai/pgpass-restore
 export SAI_RESTORE_SERVICE=sai-restore-admin
 export SAI_RESTORE_DATABASE=school_asset_intelligence_restore_20261205
 bash deploy/database/restore-sai-postgres.sh /var/backups/school-asset-intelligence/sai-postgres-TIMESTAMP.dump
