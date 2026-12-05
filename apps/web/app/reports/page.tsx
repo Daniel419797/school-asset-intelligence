@@ -31,6 +31,7 @@ type ScheduledReportRun = {
   interval_minutes: number;
   scheduled_for: string;
   status: "succeeded" | "failed";
+  error_message: string | null;
   total_findings: number;
   high_findings: number;
   medium_findings: number;
@@ -477,7 +478,7 @@ export default function ReportsPage() {
             <div className="report-table-wrap"><table className="report-table">
               <thead><tr><th>Completed</th><th>Schedule</th><th>Status</th><th>Total findings</th><th>High</th><th>Medium</th><th>Low</th><th>Archive</th></tr></thead>
               <tbody>{scheduledRuns.map((run) => <tr key={run.id}>
-                <td>{new Date(run.completed_at).toLocaleString()}</td><td>{run.schedule_name}</td><td>{run.status}</td>
+                <td>{new Date(run.completed_at).toLocaleString()}</td><td>{run.schedule_name}</td><td>{run.status === "failed" ? (run.error_message ?? "Failed") : "Succeeded"}</td>
                 <td>{run.total_findings}</td><td>{run.high_findings}</td><td>{run.medium_findings}</td><td>{run.low_findings}</td>
                 <td>{run.status === "succeeded" ? <button className="secondary-button" disabled={scheduleBusy} onClick={() => void downloadScheduledArchive(run)}>Download JSON</button> : "Unavailable"}</td>
               </tr>)}</tbody>
