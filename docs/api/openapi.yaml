@@ -203,7 +203,7 @@ paths:
                 name: { type: string, minLength: 1, maxLength: 120 }
                 interval_minutes: { type: integer, minimum: 60, maximum: 10080 }
       responses:
-        "201": { description: Schedule created; first run is due after the selected interval }
+        "201": { description: Schedule created; first run is queued for the next scheduler tick }
         "400": { description: Invalid schedule definition }
         "403": { description: Manager role required }
   /api/v1/reports/schedules/{schedule_id}/enabled:
