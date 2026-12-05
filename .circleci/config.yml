@@ -7,6 +7,9 @@ jobs:
     working_directory: ~/project
     steps:
       - checkout
+      - run:
+          name: Install Rust quality tools
+          command: rustup component add rustfmt clippy
       - restore_cache:
           keys:
             - rust-deps-v1-{{ checksum "crates/Cargo.toml" }}
