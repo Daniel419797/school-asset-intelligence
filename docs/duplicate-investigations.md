@@ -17,8 +17,14 @@ Migration `0012_duplicate_investigations.sql` creates the current-decision and e
 
 The finding key is intentionally not a foreign key to `audit_run_findings`: the same stable finding can appear in multiple immutable audit runs. The application layer must validate that a key exists in a persisted run before accepting a decision.
 
-## Required API and dashboard behaviour
+## API and dashboard implementation
 
-The next implementation increment must expose authenticated read/update/history endpoints and a dashboard comparison view. Only technicians, inventory managers, and administrators may submit an investigation; viewers may read. Every write must use the authenticated staff identity, validate the finding type is `possible_duplicate_hostname` or `similar_hardware_profile`, require a reason, and append an event transactionally.
+The following authenticated endpoints are implemented:
 
-The comparison view must show the complete candidate set and its available observations side by side, including hostname, department, location, last-seen time, manufacturer/model, CPU, memory, and storage. Missing values must be shown as unavailable rather than inferred. It must not offer an automatic merge action.
+- `POST /api/v1/audit/duplicates/review` — submit or revise a decision.
+- `GET /api/v1/audit/duplicates/{finding_key}` — retrieve the current decision.
+- `GET /api/v1/audit/duplicates/{finding_key}/history` — retrieve append-only decision history.
+
+The Next.js dashboard proxies these endpoints and exposes outcome controls on duplicate-hostname and similar-hardware findings. Only staff roles with asset-update permission (administrator, inventory manager, technician) may submit an investigation; viewers may read. Writes use the authenticated staff identity, validate that the finding is a duplicate candidate in a persisted audit run, require a reason, and append an event in the same transaction.
+
+The dashboard still needs a side-by-side candidate evidence comparison and a visible event-history panel. That comparison must show the complete candidate set and available observations, including hostname, department, location, last-seen time, manufacturer/model, CPU, memory, and storage. Missing values must be shown as unavailable rather than inferred. It must not offer an automatic merge action.
