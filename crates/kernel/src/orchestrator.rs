@@ -214,7 +214,10 @@ mod tests {
         }
         async fn health(&self) -> ModuleHealth { ModuleHealth::new(ModuleState::Ready) }
         async fn shutdown(&mut self) -> Result<(), ModuleError> {
-            self.events.lock().unwrap().push(format!("stop:{}", self.manifest.id.0));
+            self.events
+                .lock()
+                .unwrap()
+                .push(format!("stop:{}", self.manifest.id.0));
             Ok(())
         }
     }
@@ -232,7 +235,10 @@ mod tests {
                 version: "0.1.0".into(),
                 core_api_version: crate::CORE_API_VERSION.into(),
                 required_capabilities: vec![Capability::PublishEvents],
-                dependencies: dependencies.iter().map(|value| ModuleId((*value).into())).collect(),
+                dependencies: dependencies
+                    .iter()
+                    .map(|value| ModuleId((*value).into()))
+                    .collect(),
             },
             events,
             fail_start,
@@ -251,7 +257,12 @@ mod tests {
                 .unwrap();
 
         orchestrator.start().await.unwrap();
-        assert!(orchestrator.status().iter().all(|item| item.state == ModuleState::Ready));
+        assert!(
+            orchestrator
+                .status()
+                .iter()
+                .all(|item| item.state == ModuleState::Ready)
+        );
         orchestrator.shutdown().await.unwrap();
 
         assert_eq!(
