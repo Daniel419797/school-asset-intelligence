@@ -83,6 +83,46 @@ pub struct ScanRun {
     pub rejected_count: i32,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateScanBatchInput {
+    pub name: String,
+    pub reason: String,
+    pub agent_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct ScanBatchSummary {
+    pub id: Uuid,
+    pub name: String,
+    pub reason: String,
+    pub status: String,
+    pub expected_agents: i32,
+    pub completed_agents: i32,
+    pub failed_agents: i32,
+    pub created_by: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub completed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct AgentScanJob {
+    pub id: Uuid,
+    pub batch_id: Uuid,
+    pub agent_id: Uuid,
+    pub status: String,
+    pub attempts: i32,
+    pub lease_expires_at: Option<DateTime<Utc>>,
+    pub scan_run_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ClaimedScanJob {
+    pub job_id: Uuid,
+    pub batch_id: Uuid,
+    pub external_run_id: Uuid,
+    pub batch_name: String,
+}
+
 #[derive(Debug, Clone, Serialize, FromRow)]
 pub struct ScanRunSummary {
     pub id: Uuid,
@@ -609,6 +649,130 @@ impl PgDiscoveryRepository {
         .fetch_optional(&self.pool)
         .await?
         .ok_or(DiscoveryError::ScanNotFound)
+    }
+
+    pub async fn create_scan_batch(
+        &self,
+        name: &str,
+        reason: &str,
+        agent_ids: &[Uuid],
+        actor_staff_id: Uuid,
+    ) -> Result<ScanBatchSummary, DiscoveryError> {
+        validate_text("batch name", name, 120)?;
+        validate_text("batch reason", reason, 500)?;
+        if agent_ids.is_empty() || agent_ids.len() > 500 {
+            return Err(DiscoveryError::Validation("scan batch must target between 1 and 500 agents".into()));
+        }
+        let mut unique = std::collections::HashSet::new();
+        if agent_ids.iter().any(|id| !unique.insert(*id)) {
+            return Err(DiscoveryError::Validation("scan batch contains duplicate agent IDs".into()));
+        }
+        let mut tx = self.pool.begin().await?;
+        let active_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM discovery_agents WHERE id = ANY($1) AND revoked_at IS NULL FOR SHARE"
+        ).bind(agent_ids).fetch_one(&mut *tx).await?;
+        if active_count != agent_ids.len() as i64 {
+            return Err(DiscoveryError::Validation("one or more selected agents are missing or revoked".into()));
+        }
+        let batch_id = Uuid::new_v4();
+        let batch = sqlx::query_as::<_, ScanBatchSummary>(
+            r#"INSERT INTO discovery_scan_batches
+               (id, name, reason, status, expected_agents, created_by)
+               VALUES ($1, $2, $3, 'queued', $4, $5)
+               RETURNING id, name, reason, status, expected_agents, completed_agents,
+                         failed_agents, created_by, created_at, completed_at"#
+        ).bind(batch_id).bind(name.trim()).bind(reason.trim())
+          .bind(agent_ids.len() as i32).bind(actor_staff_id)
+          .fetch_one(&mut *tx).await?;
+        for agent_id in agent_ids {
+            sqlx::query(
+                "INSERT INTO discovery_scan_jobs (id, batch_id, agent_id) VALUES ($1, $2, $3)"
+            ).bind(Uuid::new_v4()).bind(batch_id).bind(agent_id)
+             .execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(batch)
+    }
+
+    pub async fn list_scan_batches(&self, limit: i64) -> Result<Vec<ScanBatchSummary>, DiscoveryError> {
+        Ok(sqlx::query_as::<_, ScanBatchSummary>(
+            r#"SELECT id, name, reason, status, expected_agents, completed_agents, failed_agents,
+                      created_by, created_at, completed_at
+               FROM discovery_scan_batches ORDER BY created_at DESC LIMIT $1"#
+        ).bind(limit.clamp(1, 100)).fetch_all(&self.pool).await?)
+    }
+
+    pub async fn scan_batch_jobs(&self, batch_id: Uuid) -> Result<Vec<AgentScanJob>, DiscoveryError> {
+        Ok(sqlx::query_as::<_, AgentScanJob>(
+            r#"SELECT id, batch_id, agent_id, status, attempts, lease_expires_at, scan_run_id
+               FROM discovery_scan_jobs WHERE batch_id = $1 ORDER BY created_at, id"#
+        ).bind(batch_id).fetch_all(&self.pool).await?)
+    }
+
+    pub async fn claim_scan_job(&self, agent_id: Uuid) -> Result<Option<ClaimedScanJob>, DiscoveryError> {
+        let mut tx = self.pool.begin().await?;
+        let claimed = sqlx::query_as::<_, ClaimedScanJob>(
+            r#"WITH candidate AS (
+                   SELECT j.id
+                   FROM discovery_scan_jobs j
+                   JOIN discovery_scan_batches b ON b.id = j.batch_id
+                   WHERE j.agent_id = $1 AND b.status IN ('queued', 'running')
+                     AND (j.status = 'queued' OR (j.status = 'leased' AND j.lease_expires_at < NOW()))
+                     AND j.attempts < 5
+                   ORDER BY b.created_at, j.created_at
+                   FOR UPDATE OF j SKIP LOCKED
+                   LIMIT 1
+               )
+               UPDATE discovery_scan_jobs j
+               SET status = 'leased', attempts = attempts + 1,
+                   lease_expires_at = NOW() + INTERVAL '3 minutes'
+               FROM candidate c, discovery_scan_batches b
+               WHERE j.id = c.id AND b.id = j.batch_id
+               RETURNING j.id AS job_id, j.batch_id, j.id AS external_run_id, b.name AS batch_name"#
+        ).bind(agent_id).fetch_optional(&mut *tx).await?;
+        if let Some(job) = &claimed {
+            sqlx::query("UPDATE discovery_scan_batches SET status = 'running' WHERE id = $1 AND status = 'queued'")
+                .bind(job.batch_id).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(claimed)
+    }
+
+    pub async fn complete_scan_job(
+        &self,
+        agent_id: Uuid,
+        job_id: Uuid,
+        scan_run_id: Uuid,
+        succeeded: bool,
+    ) -> Result<AgentScanJob, DiscoveryError> {
+        let mut tx = self.pool.begin().await?;
+        let job = sqlx::query_as::<_, AgentScanJob>(
+            r#"UPDATE discovery_scan_jobs
+               SET status = CASE WHEN $4 THEN 'completed' ELSE 'failed' END,
+                   scan_run_id = $3, completed_at = NOW(), lease_expires_at = NULL
+               WHERE id = $1 AND agent_id = $2 AND status = 'leased'
+               RETURNING id, batch_id, agent_id, status, attempts, lease_expires_at, scan_run_id"#
+        ).bind(job_id).bind(agent_id).bind(scan_run_id).bind(succeeded)
+         .fetch_optional(&mut *tx).await?.ok_or(DiscoveryError::ScanNotFound)?;
+        sqlx::query(
+            r#"UPDATE discovery_scan_batches b
+               SET completed_agents = counts.completed,
+                   failed_agents = counts.failed,
+                   status = CASE
+                     WHEN counts.completed + counts.failed = b.expected_agents AND counts.failed = 0 THEN 'completed'
+                     WHEN counts.completed + counts.failed = b.expected_agents THEN 'partial'
+                     ELSE 'running' END,
+                   completed_at = CASE WHEN counts.completed + counts.failed = b.expected_agents THEN NOW() ELSE NULL END
+               FROM (
+                 SELECT batch_id,
+                   COUNT(*) FILTER (WHERE status = 'completed')::int AS completed,
+                   COUNT(*) FILTER (WHERE status = 'failed')::int AS failed
+                 FROM discovery_scan_jobs WHERE batch_id = $1 GROUP BY batch_id
+               ) counts
+               WHERE b.id = counts.batch_id"#
+        ).bind(job.batch_id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(job)
     }
 
     pub async fn link_agent_to_asset(
