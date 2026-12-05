@@ -1612,7 +1612,7 @@ impl PgAuditRepository {
         record_count: i32,
         filters: serde_json::Value,
     ) -> Result<ReportExportEvent, AuditError> {
-        if !matches!(export_type, "asset_csv" | "audit_csv" | "management_pdf")
+        if !matches!(export_type, "asset_csv" | "audit_csv" | "management_pdf" | "scheduled_archive_json")
             || !(0..=100_000).contains(&record_count)
             || !filters.is_object()
             || filters.to_string().len() > 4_000
