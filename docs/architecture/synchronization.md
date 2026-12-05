@@ -91,13 +91,13 @@ Implemented:
 - Authenticated server APIs, role checks, reason-bearing mutation history, and server-side canonical read models.
 
 Implemented:
-- Transactional event outbox for asset creation/condition/location/lifecycle/maintenance and accepted device observations.
+- Transactional event outbox for asset creation/condition/location/lifecycle/maintenance, QR credential metadata, scanner enrollment/revocation/linking, scan lifecycle, accepted observations, and staff bootstrap/creation/role/deactivation.
 - Immutable per-aggregate event versions and schema-versioned event envelopes.
 - Durable consumer inbox receipts, payload hashes, per-aggregate checkpoints, and a multi-instance-safe local archive worker.
 - Authenticated synchronization backlog/status endpoint.
 
 Not yet implemented:
-- Event coverage for staff administration, audit decisions/investigations, and report scheduling.
+- Event coverage for audit decisions/investigations and report scheduling.
 - Remote synchronization endpoint or multi-site replication.
 - Automated outage/reconnect, duplicate-delivery, and partial-failure integration tests.
 
