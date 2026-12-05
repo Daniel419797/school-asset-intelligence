@@ -1466,7 +1466,7 @@ impl PgAuditRepository {
         Ok(sqlx::query_as::<_, ScheduledReportSchedule>(
             r#"INSERT INTO scheduled_report_schedules
                  (id, name, interval_minutes, created_by_staff_id, next_run_at)
-               VALUES ($1, $2, $3, $4, NOW() + ($3::int * INTERVAL '1 minute'))
+               VALUES ($1, $2, $3, $4, NOW())
                RETURNING id, name, interval_minutes, enabled, created_by_staff_id,
                          created_at, updated_at, next_run_at, last_run_at"#,
         )
@@ -1497,7 +1497,7 @@ impl PgAuditRepository {
         Ok(sqlx::query_as::<_, ScheduledReportSchedule>(
             r#"UPDATE scheduled_report_schedules
                SET enabled = $2, updated_at = NOW(),
-                   next_run_at = CASE WHEN $2 THEN NOW() + (interval_minutes * INTERVAL '1 minute') ELSE next_run_at END
+                   next_run_at = CASE WHEN $2 THEN NOW() ELSE next_run_at END
                WHERE id = $1
                RETURNING id, name, interval_minutes, enabled, created_by_staff_id,
                          created_at, updated_at, next_run_at, last_run_at"#,
