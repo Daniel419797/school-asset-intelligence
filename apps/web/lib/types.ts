@@ -206,3 +206,26 @@ export type DuplicateCandidateEvidence = {
   linked_asset_code: string | null;
   linked_asset_name: string | null;
 };
+
+export type AuditFindingException = {
+  finding_key: string;
+  status: "active" | "revoked";
+  reason: string;
+  created_by_staff_id: string;
+  updated_by_staff_id: string;
+  created_at: string;
+  updated_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  is_active: boolean;
+};
+
+export type AuditFindingExceptionEvent = {
+  id: string;
+  finding_key: string;
+  actor_staff_id: string;
+  action: "created" | "renewed" | "revoked";
+  reason: string;
+  expires_at: string | null;
+  recorded_at: string;
+};
