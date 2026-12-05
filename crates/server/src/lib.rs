@@ -310,6 +310,7 @@ mod tests {
         kernel.start().await.unwrap();
         build_router(AppState {
             kernel: Arc::new(Mutex::new(kernel)),
+            started_at: Instant::now(),
         })
     }
 
