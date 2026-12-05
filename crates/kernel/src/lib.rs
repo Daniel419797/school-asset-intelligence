@@ -1,7 +1,11 @@
 //! Minimal microkernel-inspired host runtime.
 //!
-//! This first slice validates built-in module manifests and dependency
-//! declarations. It intentionally does not load arbitrary native plugins.
+//! The kernel validates module manifests and exposes bounded in-process
+//! communication and lifecycle contracts. It does not load arbitrary native
+//! plugins or claim durable event delivery.
+
+pub mod event_bus;
+pub mod module;
 
 use std::collections::{HashMap, HashSet};
 
@@ -140,19 +144,14 @@ mod tests {
             version: "0.1.0".into(),
             core_api_version: CORE_API_VERSION.into(),
             required_capabilities: vec![Capability::PublishEvents],
-            dependencies: dependencies
-                .iter()
-                .map(|value| ModuleId((*value).into()))
-                .collect(),
+            dependencies: dependencies.iter().map(|value| ModuleId((*value).into())).collect(),
         }
     }
 
     #[test]
     fn registers_valid_modules() {
         let mut registry = ModuleRegistry::default();
-        registry
-            .register_all([manifest("inventory", &[]), manifest("audit", &["inventory"])])
-            .unwrap();
+        registry.register_all([manifest("inventory", &[]), manifest("audit", &["inventory"])]).unwrap();
         assert_eq!(registry.len(), 2);
     }
 
