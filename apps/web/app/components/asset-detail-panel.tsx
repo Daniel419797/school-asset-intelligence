@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { enqueueOfflineMutation } from "@/lib/offline-mutations";
-import type { Asset, AssetCondition, AssetHistory, AssetLifecycle, Staff } from "@/lib/types";
+import type { Asset, AssetCondition, AssetHistory, AssetLifecycle, AssetMaintenanceRecord, Staff } from "@/lib/types";
 
 type Props = {
   asset: Asset | null;
@@ -33,6 +33,16 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
   const [qrBusy, setQrBusy] = useState(false);
   const [qrError, setQrError] = useState("");
   const [qrNotice, setQrNotice] = useState("");
+  const [maintenance, setMaintenance] = useState<AssetMaintenanceRecord[]>([]);
+  const [maintenanceType, setMaintenanceType] = useState<AssetMaintenanceRecord["maintenance_type"]>("repair");
+  const [maintenanceDescription, setMaintenanceDescription] = useState("");
+  const [maintenancePerformer, setMaintenancePerformer] = useState("");
+  const [maintenanceVendor, setMaintenanceVendor] = useState("");
+  const [maintenanceCost, setMaintenanceCost] = useState("");
+  const [maintenanceOccurredAt, setMaintenanceOccurredAt] = useState(() => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16));
+  const [maintenanceBusy, setMaintenanceBusy] = useState(false);
+  const [maintenanceError, setMaintenanceError] = useState("");
+  const [maintenanceNotice, setMaintenanceNotice] = useState("");
 
   useEffect(() => {
     if (!asset) return;
@@ -46,6 +56,10 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
     setQrReason("");
     setQrError("");
     setQrNotice("");
+    fetch("/api/inventory/assets/" + asset.id + "/maintenance", { cache: "no-store" })
+      .then(async (response) => response.ok ? (await response.json()) as AssetMaintenanceRecord[] : [])
+      .then(setMaintenance)
+      .catch(() => setMaintenance([]));
     fetch("/api/inventory/assets/" + asset.id + "/qr/history", { cache: "no-store" })
       .then(async (response) => response.ok ? (await response.json()) as QrEvent[] : [])
       .then(setQrHistory)
@@ -128,6 +142,62 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
       }
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function recordMaintenance(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!maintenanceDescription.trim()) {
+      setMaintenanceError("Describe the work performed.");
+      return;
+    }
+    let costMinorUnits: number | null = null;
+    if (maintenanceCost.trim()) {
+      const match = maintenanceCost.trim().match(/^(\d+)(?:\.(\d{1,2}))?$/);
+      if (!match) {
+        setMaintenanceError("Enter a valid NGN amount with up to two decimal places.");
+        return;
+      }
+      const whole = Number(match[1]);
+      const fraction = Number((match[2] ?? "").padEnd(2, "0"));
+      costMinorUnits = whole * 100 + fraction;
+      if (!Number.isSafeInteger(costMinorUnits)) {
+        setMaintenanceError("The maintenance cost is too large.");
+        return;
+      }
+    }
+
+    setMaintenanceBusy(true);
+    setMaintenanceError("");
+    setMaintenanceNotice("");
+    try {
+      const response = await fetch("/api/inventory/assets/" + asset.id + "/maintenance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          maintenance_type: maintenanceType,
+          description: maintenanceDescription.trim(),
+          performed_by: maintenancePerformer.trim() || null,
+          vendor: maintenanceVendor.trim() || null,
+          cost_minor_units: costMinorUnits,
+          currency: "NGN",
+          occurred_at: new Date(maintenanceOccurredAt).toISOString(),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Unable to record maintenance.");
+      setMaintenance((current) => [result as AssetMaintenanceRecord, ...current].sort(
+        (left, right) => right.occurred_at.localeCompare(left.occurred_at),
+      ));
+      setMaintenanceDescription("");
+      setMaintenancePerformer("");
+      setMaintenanceVendor("");
+      setMaintenanceCost("");
+      setMaintenanceNotice("Maintenance record saved to the permanent asset history.");
+    } catch (caught) {
+      setMaintenanceError(caught instanceof Error ? caught.message : "Unable to record maintenance.");
+    } finally {
+      setMaintenanceBusy(false);
     }
   }
 
@@ -282,6 +352,51 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
           )}
         </section>
       )}
+
+      <section className="maintenance-section">
+        <div className="section-heading">
+          <div><span className="eyebrow">SERVICE & REPAIR</span><h3>Maintenance history</h3></div>
+          <span className="count-label">{maintenance.length} records</span>
+        </div>
+        {canUpdate && (
+          <form className="staff-create-form maintenance-form" onSubmit={(event) => void recordMaintenance(event)}>
+            <label>Work type
+              <select value={maintenanceType} onChange={(event) => setMaintenanceType(event.target.value as AssetMaintenanceRecord["maintenance_type"])}>
+                <option value="inspection">Inspection</option>
+                <option value="preventive">Preventive maintenance</option>
+                <option value="repair">Repair</option>
+                <option value="replacement">Part replacement</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+            <label>Description<textarea value={maintenanceDescription} onChange={(event) => setMaintenanceDescription(event.target.value)} maxLength={2000} rows={3} required placeholder="Fault found, inspection result, work performed, or parts replaced." /></label>
+            <label>Performed by<input value={maintenancePerformer} onChange={(event) => setMaintenancePerformer(event.target.value)} maxLength={160} placeholder="Technician or staff member" /></label>
+            <label>Vendor / service centre<input value={maintenanceVendor} onChange={(event) => setMaintenanceVendor(event.target.value)} maxLength={160} placeholder="Optional" /></label>
+            <label>Cost (NGN)<input inputMode="decimal" value={maintenanceCost} onChange={(event) => setMaintenanceCost(event.target.value)} placeholder="Optional, e.g. 12500.00" /></label>
+            <label>Date performed<input type="datetime-local" value={maintenanceOccurredAt} onChange={(event) => setMaintenanceOccurredAt(event.target.value)} required /></label>
+            {maintenanceError && <p className="form-error" role="alert">{maintenanceError}</p>}
+            {maintenanceNotice && <p className="form-success" role="status">{maintenanceNotice}</p>}
+            <button className="primary-button" type="submit" disabled={maintenanceBusy}>{maintenanceBusy ? "Saving record…" : "Add maintenance record"}</button>
+          </form>
+        )}
+        {maintenance.length === 0 ? <p className="muted-copy">No maintenance or repair records have been recorded.</p> : (
+          <ol className="history-list maintenance-list">
+            {maintenance.map((entry) => (
+              <li key={entry.id}>
+                <span className="history-dot" />
+                <div>
+                  <strong>{entry.maintenance_type.replace("_", " ")}</strong>
+                  <p>{entry.description}</p>
+                  <time>{new Date(entry.occurred_at).toLocaleString()}</time>
+                  {(entry.performed_by || entry.vendor) && <small>{[entry.performed_by, entry.vendor].filter(Boolean).join(" · ")}</small>}
+                  {entry.cost_minor_units !== null && <small>{new Intl.NumberFormat("en-NG", { style: "currency", currency: entry.currency }).format(entry.cost_minor_units / 100)}</small>}
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+        <p className="audit-footnote">Maintenance records are append-only. Correct an inaccurate entry by adding a new record that explains the correction.</p>
+      </section>
 
       <section className="history-section">
         <div className="section-heading">
