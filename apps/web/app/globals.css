@@ -407,3 +407,8 @@ td small { color: var(--muted); margin-top: 4px; font-size: 9px; }
 .batch-token-list strong { font-size: 10px; }
 .batch-token-list span { color: var(--muted); font-size: 9px; }
 @media (max-width: 620px) { .batch-token-list { grid-template-columns: 1fr; } }
+
+.audit-finding-actions { display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 640px) {
+  .audit-finding-actions { grid-column: 2; flex-direction: row; flex-wrap: wrap; }
+}
