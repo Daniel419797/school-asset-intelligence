@@ -24,6 +24,10 @@ pub enum IdentityError {
     InvalidEmail,
     #[error("invalid display name")]
     InvalidDisplayName,
+    #[error("audit reason must be non-empty and at most 500 bytes")]
+    InvalidReason,
+    #[error("an administrator cannot deactivate their own account")]
+    SelfDeactivation,
     #[error("password does not meet the minimum requirements")]
     WeakPassword,
     #[error("staff account already exists")]
@@ -36,6 +40,8 @@ pub enum IdentityError {
     Database(#[from] sqlx::Error),
     #[error("password hashing failed")]
     PasswordHash,
+    #[error("audit serialization failed: {0}")]
+    Serialization(#[from] serde_json::Error),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,6 +131,30 @@ struct SessionPrincipalRow {
     role: String,
 }
 
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct StaffUserSummary {
+    pub id: Uuid,
+    pub email: String,
+    pub display_name: String,
+    pub role: String,
+    pub active: bool,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct StaffAdminEvent {
+    pub id: Uuid,
+    pub actor_staff_id: Uuid,
+    pub target_staff_id: Uuid,
+    pub action: String,
+    pub reason: String,
+    pub previous_state: Option<serde_json::Value>,
+    pub new_state: serde_json::Value,
+    pub recorded_at: DateTime<Utc>,
+}
+
+
 #[derive(Clone)]
 pub struct PgIdentityRepository {
     pool: PgPool,
@@ -187,23 +217,40 @@ impl PgIdentityRepository {
         Ok(true)
     }
 
+    pub async fn list_staff_users(&self) -> Result<Vec<StaffUserSummary>, IdentityError> {
+        Ok(sqlx::query_as::<_, StaffUserSummary>(
+            r#"
+            SELECT id, email, display_name, role, active, created_at, updated_at
+            FROM staff_users
+            ORDER BY LOWER(email) ASC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     pub async fn create_staff_user(
         &self,
         email: &str,
         display_name: &str,
         password: &str,
         role: StaffRole,
-    ) -> Result<Uuid, IdentityError> {
+        actor_staff_id: Uuid,
+        reason: &str,
+    ) -> Result<StaffUserSummary, IdentityError> {
         let email = normalize_email(email)?;
         validate_display_name(display_name)?;
         validate_password(password)?;
+        validate_reason(reason)?;
         let password_hash = hash_password(password.to_owned()).await?;
         let id = Uuid::new_v4();
+        let mut transaction = self.pool.begin().await?;
 
-        sqlx::query(
+        let created = sqlx::query_as::<_, StaffUserSummary>(
             r#"
             INSERT INTO staff_users (id, email, display_name, password_hash, role)
             VALUES ($1, $2, $3, $4, $5)
+            RETURNING id, email, display_name, role, active, created_at, updated_at
             "#,
         )
         .bind(id)
@@ -211,11 +258,162 @@ impl PgIdentityRepository {
         .bind(display_name.trim())
         .bind(password_hash)
         .bind(role.as_str())
-        .execute(&self.pool)
+        .fetch_one(&mut *transaction)
         .await
         .map_err(map_duplicate_email)?;
 
-        Ok(id)
+        insert_staff_admin_event(
+            &mut transaction,
+            actor_staff_id,
+            id,
+            "staff.created",
+            reason.trim(),
+            None,
+            serde_json::to_value(&created)?,
+        )
+        .await?;
+
+        transaction.commit().await?;
+        Ok(created)
+    }
+
+    pub async fn update_staff_role(
+        &self,
+        target_staff_id: Uuid,
+        role: StaffRole,
+        actor_staff_id: Uuid,
+        reason: &str,
+    ) -> Result<StaffUserSummary, IdentityError> {
+        validate_reason(reason)?;
+        let mut transaction = self.pool.begin().await?;
+        let previous = sqlx::query_as::<_, StaffUserSummary>(
+            r#"
+            SELECT id, email, display_name, role, active, created_at, updated_at
+            FROM staff_users
+            WHERE id = $1
+            FOR UPDATE
+            "#,
+        )
+        .bind(target_staff_id)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or(IdentityError::NotFound)?;
+
+        if previous.role == role.as_str() {
+            transaction.commit().await?;
+            return Ok(previous);
+        }
+
+        let updated = sqlx::query_as::<_, StaffUserSummary>(
+            r#"
+            UPDATE staff_users
+            SET role = $2, updated_at = NOW()
+            WHERE id = $1
+            RETURNING id, email, display_name, role, active, created_at, updated_at
+            "#,
+        )
+        .bind(target_staff_id)
+        .bind(role.as_str())
+        .fetch_one(&mut *transaction)
+        .await?;
+
+        insert_staff_admin_event(
+            &mut transaction,
+            actor_staff_id,
+            target_staff_id,
+            "staff.role_changed",
+            reason.trim(),
+            Some(serde_json::to_value(previous)?),
+            serde_json::to_value(&updated)?,
+        )
+        .await?;
+
+        transaction.commit().await?;
+        Ok(updated)
+    }
+
+    pub async fn deactivate_staff_user(
+        &self,
+        target_staff_id: Uuid,
+        actor_staff_id: Uuid,
+        reason: &str,
+    ) -> Result<StaffUserSummary, IdentityError> {
+        if target_staff_id == actor_staff_id {
+            return Err(IdentityError::SelfDeactivation);
+        }
+        validate_reason(reason)?;
+        let mut transaction = self.pool.begin().await?;
+        let previous = sqlx::query_as::<_, StaffUserSummary>(
+            r#"
+            SELECT id, email, display_name, role, active, created_at, updated_at
+            FROM staff_users
+            WHERE id = $1
+            FOR UPDATE
+            "#,
+        )
+        .bind(target_staff_id)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or(IdentityError::NotFound)?;
+
+        if !previous.active {
+            transaction.commit().await?;
+            return Ok(previous);
+        }
+
+        let updated = sqlx::query_as::<_, StaffUserSummary>(
+            r#"
+            UPDATE staff_users
+            SET active = FALSE, updated_at = NOW()
+            WHERE id = $1
+            RETURNING id, email, display_name, role, active, created_at, updated_at
+            "#,
+        )
+        .bind(target_staff_id)
+        .fetch_one(&mut *transaction)
+        .await?;
+
+        insert_staff_admin_event(
+            &mut transaction,
+            actor_staff_id,
+            target_staff_id,
+            "staff.deactivated",
+            reason.trim(),
+            Some(serde_json::to_value(previous)?),
+            serde_json::to_value(&updated)?,
+        )
+        .await?;
+
+        transaction.commit().await?;
+        Ok(updated)
+    }
+
+    pub async fn staff_history(
+        &self,
+        target_staff_id: Uuid,
+    ) -> Result<Vec<StaffAdminEvent>, IdentityError> {
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM staff_users WHERE id = $1)",
+        )
+        .bind(target_staff_id)
+        .fetch_one(&self.pool)
+        .await?;
+        if !exists {
+            return Err(IdentityError::NotFound);
+        }
+
+        Ok(sqlx::query_as::<_, StaffAdminEvent>(
+            r#"
+            SELECT id, actor_staff_id, target_staff_id, action, reason,
+                   previous_state, new_state, recorded_at
+            FROM staff_admin_events
+            WHERE target_staff_id = $1
+            ORDER BY recorded_at DESC, id DESC
+            "#,
+        )
+        .bind(target_staff_id)
+        .fetch_all(&self.pool)
+        .await?)
     }
 
     pub async fn login(
@@ -376,6 +574,44 @@ impl PgIdentityRepository {
         }
         Ok(())
     }
+}
+
+async fn insert_staff_admin_event(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    actor_staff_id: Uuid,
+    target_staff_id: Uuid,
+    action: &str,
+    reason: &str,
+    previous_state: Option<serde_json::Value>,
+    new_state: serde_json::Value,
+) -> Result<(), IdentityError> {
+    sqlx::query(
+        r#"
+        INSERT INTO staff_admin_events (
+            id, actor_staff_id, target_staff_id, action, reason,
+            previous_state, new_state
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        "#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(actor_staff_id)
+    .bind(target_staff_id)
+    .bind(action)
+    .bind(reason)
+    .bind(previous_state)
+    .bind(new_state)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
+fn validate_reason(reason: &str) -> Result<(), IdentityError> {
+    let reason = reason.trim();
+    if reason.is_empty() || reason.len() > 500 || reason.chars().any(char::is_control) {
+        return Err(IdentityError::InvalidReason);
+    }
+    Ok(())
 }
 
 pub fn normalize_email(email: &str) -> Result<String, IdentityError> {
