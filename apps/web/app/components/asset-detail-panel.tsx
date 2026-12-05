@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
+import { enqueueOfflineMutation } from "@/lib/offline-mutations";
 import type { Asset, AssetCondition, AssetHistory, AssetLifecycle, Staff } from "@/lib/types";
 
 type Props = {
@@ -70,19 +71,61 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
     setBusy(true);
     setError("");
     setNotice("");
+
+    const mutation = {
+      asset_id: asset.id,
+      kind: path,
+      value,
+      reason: reason.trim(),
+      expected_updated_at: asset.updated_at,
+    };
+
+    async function queueLocally() {
+      await enqueueOfflineMutation(mutation);
+      if (path === "condition") setCondition(value as AssetCondition);
+      if (path === "lifecycle") setLifecycle(value as AssetLifecycle);
+      if (path === "location") setLocation(value);
+      setReason("");
+      setNotice("Saved on this device. It will sync when the school network returns. Version checks will surface conflicting edits.");
+    }
+
     try {
+      if (!navigator.onLine) {
+        await queueLocally();
+        return;
+      }
+
       const response = await fetch(`/api/inventory/assets/${asset.id}/${path}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(path === "condition" ? { condition: value, reason, expected_updated_at: asset.updated_at } : path === "lifecycle" ? { lifecycle: value, reason, expected_updated_at: asset.updated_at } : { location: value, reason, expected_updated_at: asset.updated_at }),
+        body: JSON.stringify(
+          path === "condition"
+            ? { condition: value, reason: mutation.reason, expected_updated_at: asset.updated_at }
+            : path === "lifecycle"
+              ? { lifecycle: value, reason: mutation.reason, expected_updated_at: asset.updated_at }
+              : { location: value, reason: mutation.reason, expected_updated_at: asset.updated_at },
+        ),
       });
+
+      if (response.status >= 500) {
+        await queueLocally();
+        return;
+      }
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Update failed.");
       setReason("");
       setNotice("Change saved to the asset history.");
       onUpdated();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Update failed.");
+      if (caught instanceof TypeError) {
+        try {
+          await queueLocally();
+        } catch (queueError) {
+          setError(queueError instanceof Error ? queueError.message : "Unable to save the change locally.");
+        }
+      } else {
+        setError(caught instanceof Error ? caught.message : "Update failed.");
+      }
     } finally {
       setBusy(false);
     }
