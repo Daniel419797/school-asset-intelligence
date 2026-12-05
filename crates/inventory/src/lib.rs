@@ -355,6 +355,7 @@ impl PgInventoryRepository {
         condition: AssetCondition,
         reason: &str,
         actor: AuditActor,
+        expected_updated_at: DateTime<Utc>,
     ) -> Result<Asset, InventoryError> {
         validate_reason(reason)?;
         let mut transaction = self.pool.begin().await?;
@@ -413,8 +414,8 @@ impl PgInventoryRepository {
         &self,
         id: Uuid,
         location: &str,
-        actor: AuditActor,
         reason: &str,
+        actor: AuditActor,
         expected_updated_at: DateTime<Utc>,
     ) -> Result<Asset, InventoryError> {
         validate_required("location", location, 120)?;
@@ -477,6 +478,7 @@ impl PgInventoryRepository {
         lifecycle: AssetLifecycle,
         reason: &str,
         actor: AuditActor,
+        expected_updated_at: DateTime<Utc>,
     ) -> Result<Asset, InventoryError> {
         validate_reason(reason)?;
         let mut transaction = self.pool.begin().await?;
