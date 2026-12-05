@@ -4,7 +4,7 @@ A local-first asset inventory and audit platform for schools and other multi-dev
 
 School Asset Intelligence is being designed to make it possible to discover, identify, track, audit, and report on school-owned devices across a local network. Its first deployment target is a school environment with 100+ Windows laptops, shared staff access, and intermittent access to the person responsible for operating the system.
 
-> **Project status:** Active implementation, not production-ready. The Rust workspace now contains the kernel, inventory, identity, discovery, and audit modules; an authenticated Axum API; transactional asset history; one-to-one reason-bearing agent reconciliation; revocable opaque QR credentials; and live audit findings for new, repeated-hostname, never-observed, stale, missing, and damaged records. The Next.js staff dashboard includes the interactive Device Constellation, asset history and editing, PWA shell, printable QR labels, phone-camera QR resolution, audit review, and print-ready PDF / CSV reports. The Windows scanner uses a durable SQLite outbox, idempotent batch submission, machine-scoped DPAPI credentials, and scheduled scans. Administrators can enroll up to 100 devices in one transaction and deploy scanners over the school LAN through authenticated PowerShell Remoting without USB media. Remaining work includes offline mobile edits, in-app camera scanning, persisted audit runs and resolution workflows, richer hardware identity evidence, signed binaries and managed upgrades, backup/restore, security review, and a controlled school pilot.
+> **Project status:** Active implementation; not production-ready. The Rust workspace includes the microkernel-inspired module host, inventory, identity, discovery, and audit domains; authenticated Axum APIs; transactional asset history; agent-to-asset reconciliation; opaque revocable QR credentials; immutable audit snapshots and review workflows; duplicate investigations; time-bounded exceptions; and hardware-profile change detection. The Next.js staff dashboard includes the interactive Device Constellation, asset history and editing, PWA shell, printable QR labels, phone-camera QR resolution, audit review, scanner history, coordinated multi-agent batches, and print-ready PDF / CSV reports. The Rust Windows scanner uses a durable SQLite outbox, idempotent submission, machine-scoped DPAPI credentials, scheduled scans, and pull-based batch jobs. Remaining work includes offline mobile edits, signed binaries and managed upgrades, bounded retry/backoff and rejection visibility, maintenance records, richer reporting and notifications, backup/restore, security review, and a controlled school pilot. CircleCI validation is intentionally deferred until the build-first implementation phase is complete.
 
 ## Why this project exists
 
@@ -59,7 +59,8 @@ These are initial choices, subject to validation with working prototypes and dep
 - `docs/security/` — threat model and security requirements.
 - `apps/web/` — Next.js staff dashboard with authenticated Device Constellation and inventory workflows.
 - `crates/` — Rust workspace, shared contracts, kernel, inventory, identity, discovery, audit, and executable server host.
-- `agents/windows-scanner/` — Rust endpoint scanner, durable SQLite outbox, DPAPI token provisioning, single-device installer, LAN bulk deployment, and uninstaller.
+- `crates/agent/` — Rust Windows endpoint scanner, durable SQLite outbox, DPAPI-backed deployment configuration, and scanner documentation.
+- `deploy/windows/` — scheduled-task installer and uninstaller for managed Windows endpoints.
 - `deploy/` — planned deployment and operations assets.
 
 Some planned directories and modules remain intentionally absent until their first working components are ready.
@@ -83,11 +84,9 @@ To activate CI, connect this GitHub repository to CircleCI and enable the projec
 9. Deployment must be portable from a developer machine to a permanent school host.
 10. Features are complete only when tested against realistic LAN and failure scenarios.
 
-## Current milestone
+## Current implementation focus
 
-**M2 — Identity, access, inventory, and Constellation foundation (in progress)**
-
-The workspace now contains shared contracts, module registration and capability validation, lifecycle orchestration, an executable Axum host, PostgreSQL inventory persistence, staff identity with hashed bearer sessions, role-protected inventory endpoints, reason-bearing append-only audit history, and a grouped Constellation read model that includes latest scanner observations. Scanner enrollment, revocation, scan-run ingestion, and idempotent observation persistence are implemented. The Next.js dashboard uses an HttpOnly session cookie and a server-side API proxy. The server can optionally connect to PostgreSQL at startup and applies a shared ordered migration stream; it binds to loopback by default. See [Architecture overview](docs/architecture/overview.md), the [implementation roadmap](docs/architecture/roadmap.md), and [server instructions](crates/server/README.md).
+The core inventory, scanner, QR, audit-review, and coordinated batch workflows are implemented in code, but the roadmap exit gates remain open until they are exercised with realistic integration and operational evidence. Current build priorities are offline mobile edits, agent retry/backoff and operator-visible rejection handling, maintenance workflows, reporting and notifications, and deployment/recovery hardening. The repository's authoritative task-level status is [the implementation roadmap](docs/architecture/roadmap.md). See also the [architecture overview](docs/architecture/overview.md) and [server instructions](crates/server/README.md).
 
 ## Data and privacy
 
