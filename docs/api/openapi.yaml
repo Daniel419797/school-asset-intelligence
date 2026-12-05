@@ -99,7 +99,6 @@ paths:
                 password: { type: string, minLength: 12, maxLength: 1024 }
                 role: { $ref: "#/components/schemas/StaffRole" }
                 reason: { type: string, minLength: 1, maxLength: 500 }
-                expected_updated_at: { type: string, format: date-time }
       responses:
         "201": { description: Account created and administration event recorded }
         "400": { description: Invalid staff data }
@@ -446,6 +445,7 @@ paths:
               properties:
                 location: { type: string, maxLength: 120 }
                 reason: { type: string, minLength: 1, maxLength: 500 }
+                expected_updated_at: { type: string, format: date-time }
       responses:
         "200":
           description: Updated asset
@@ -621,6 +621,7 @@ paths:
               properties:
                 condition: { $ref: "#/components/schemas/AssetCondition" }
                 reason: { type: string, minLength: 1, maxLength: 500 }
+                expected_updated_at: { type: string, format: date-time }
       responses:
         "200": { description: Condition updated and audited }
         "403": { description: Permission denied }
@@ -644,6 +645,7 @@ paths:
               properties:
                 lifecycle: { $ref: "#/components/schemas/AssetLifecycle" }
                 reason: { type: string, minLength: 1, maxLength: 500 }
+                expected_updated_at: { type: string, format: date-time }
       responses:
         "200": { description: Lifecycle updated and audited }
         "403": { description: Permission denied }
