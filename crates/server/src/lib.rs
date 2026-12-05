@@ -14,6 +14,7 @@ use axum::{
 };
 use sai_contracts::{Capability, ModuleId, ModuleManifest};
 use sai_identity::{IdentityError, IssuedSession, PgIdentityRepository, StaffAdminEvent, StaffPrincipal, StaffRole, StaffUserSummary};
+use sai_discovery::{AgentEnrollment, AgentPrincipal, AgentSummary, BatchResult, DiscoveryError, ObservationInput, PgDiscoveryRepository, ScanRun};
 use sai_inventory::{ActorKind, Asset, AssetCondition, AssetHistoryEntry, AssetLifecycle, AssetPage, AuditActor, CreateAsset, InventoryError, PgInventoryRepository};
 use sai_kernel::{
     module::{KernelModule, ModuleError, ModuleHealth, ModuleState},
@@ -148,6 +149,62 @@ impl KernelModule for IdentityModule {
     }
 }
 
+
+struct DiscoveryModule {
+    manifest: ModuleManifest,
+    repository: PgDiscoveryRepository,
+}
+
+impl DiscoveryModule {
+    fn new(repository: PgDiscoveryRepository) -> Self {
+        Self {
+            manifest: ModuleManifest {
+                id: ModuleId("discovery".into()),
+                name: "Scanner Discovery".into(),
+                version: env!("CARGO_PKG_VERSION").into(),
+                core_api_version: sai_kernel::CORE_API_VERSION.into(),
+                required_capabilities: vec![
+                    Capability::ReadConfiguration,
+                    Capability::ManageDiscoveryAgents,
+                ],
+                dependencies: vec![
+                    ModuleId("system".into()),
+                    ModuleId("inventory".into()),
+                    ModuleId("identity".into()),
+                ],
+            },
+            repository,
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl KernelModule for DiscoveryModule {
+    fn manifest(&self) -> &ModuleManifest {
+        &self.manifest
+    }
+
+    async fn initialize(&mut self) -> Result<(), ModuleError> {
+        let _ = &self.repository;
+        info!("discovery repository initialized");
+        Ok(())
+    }
+
+    async fn start(&mut self) -> Result<(), ModuleError> {
+        info!("scanner discovery module started");
+        Ok(())
+    }
+
+    async fn health(&self) -> ModuleHealth {
+        ModuleHealth::new(ModuleState::Ready)
+    }
+
+    async fn shutdown(&mut self) -> Result<(), ModuleError> {
+        info!("scanner discovery module stopped");
+        Ok(())
+    }
+}
+
 #[async_trait::async_trait]
 impl KernelModule for SystemModule {
     fn manifest(&self) -> &ModuleManifest {
@@ -180,6 +237,7 @@ struct AppState {
     started_at: Instant,
     identity: Option<PgIdentityRepository>,
     inventory: Option<PgInventoryRepository>,
+    discovery: Option<PgDiscoveryRepository>,
 }
 
 #[derive(Debug, Serialize)]
