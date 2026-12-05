@@ -4,6 +4,8 @@ The initial workspace contains:
 
 - **sai-contracts** — small shared types for module manifests, capabilities, and event envelopes.
 - **sai-kernel** — module manifest registry, deterministic dependency-first startup ordering, capability-policy validation, a bounded in-process event bus, lifecycle contract, and sequential module orchestrator.
+- **sai-server** — executable Axum host with validated configuration, structured tracing, liveness/readiness, and module-status endpoints.
+- **sai-inventory** — PostgreSQL-backed asset records, lifecycle/condition types, validation, search, and transactionally recorded append-only history.
 
 ## Kernel boundaries
 
