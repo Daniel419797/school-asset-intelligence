@@ -8,7 +8,7 @@ use std::{
 use anyhow::{anyhow, bail, Context, Result};
 use chrono::{DateTime, Utc};
 use reqwest::{Client, Url};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use sysinfo::{Disks, System};
 use uuid::Uuid;
@@ -77,8 +77,11 @@ fn load_config() -> Result<Config> {
         .host_str()
         .ok_or_else(|| anyhow!("SAI_SERVER_URL has no host"))?;
     let is_loopback = matches!(host, "localhost" | "127.0.0.1" | "::1");
-    if server_url.scheme() != "https" && !is_loopback {
-        bail!("plain HTTP is allowed only for localhost; use HTTPS for LAN or remote hosts");
+    let insecure_lan_allowed = env::var("SAI_ALLOW_INSECURE_LAN")
+        .map(|value| value.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    if server_url.scheme() != "https" && !is_loopback && !insecure_lan_allowed {
+        bail!("plain HTTP is disabled for LAN hosts; use HTTPS or explicitly set SAI_ALLOW_INSECURE_LAN=true on a trusted isolated test network");
     }
 
     let agent_token = env::var("SAI_AGENT_TOKEN")
@@ -116,7 +119,7 @@ fn endpoint(base: &Url, path: &str) -> Result<Url> {
 }
 
 fn open_queue(path: &PathBuf) -> Result<Connection> {
-    if let Some(parent) = path.parent() {
+    if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
         fs::create_dir_all(parent)
             .with_context(|| format!("could not create queue directory {}", parent.display()))?;
     }
