@@ -430,6 +430,8 @@ struct ConstellationNode {
     memory_bytes: Option<i64>,
     storage_bytes: Option<i64>,
     source_agent_id: Option<Uuid>,
+    discovery_state: Option<&'static str>,
+    last_seen_at: Option<String>,
     last_updated_at: String,
 }
 
@@ -446,18 +448,57 @@ struct ConstellationSnapshot {
     total_assets: usize,
     registered_assets: usize,
     discovered_candidates: usize,
+    missing_devices: usize,
+    stale_devices: usize,
     groups: Vec<ConstellationGroup>,
 }
 
 fn build_constellation(
     assets: Vec<Asset>,
     candidates: Vec<LatestAgentObservation>,
+    linked: Vec<LinkedAgentObservation>,
 ) -> ConstellationSnapshot {
     let registered_assets = assets.len();
     let discovered_candidates = candidates.len();
+    let linked_by_asset: BTreeMap<Uuid, LinkedAgentObservation> = linked
+        .into_iter()
+        .map(|observation| (observation.asset_id, observation))
+        .collect();
+    let mut missing_devices = 0;
+    let mut stale_devices = 0;
+    let now = chrono::Utc::now();
     let mut grouped: BTreeMap<(String, String), Vec<ConstellationNode>> = BTreeMap::new();
 
     for asset in assets {
+        let linked_observation = linked_by_asset.get(&asset.id);
+        let discovery_state = linked_observation.map(|observation| {
+            if observation.revoked_at.is_some() {
+                "revoked"
+            } else if let Some(observed_at) = observation.observed_at {
+                if observed_at < now - chrono::Duration::days(7) {
+                    missing_devices += 1;
+                    "missing"
+                } else if observed_at < now - chrono::Duration::hours(24) {
+                    stale_devices += 1;
+                    "stale"
+                } else {
+                    "online"
+                }
+            } else {
+                "never_seen"
+            }
+        });
+
+        let last_seen_at = linked_observation
+            .and_then(|observation| observation.observed_at)
+            .map(|value| value.to_rfc3339());
+        let manufacturer = linked_observation
+            .and_then(|observation| observation.manufacturer.clone())
+            .or(asset.manufacturer);
+        let model = linked_observation
+            .and_then(|observation| observation.model.clone())
+            .or(asset.model);
+
         grouped
             .entry((asset.department.clone(), asset.location.clone()))
             .or_default()
@@ -469,14 +510,16 @@ fn build_constellation(
                 category: asset.category,
                 condition: Some(asset.condition),
                 lifecycle: Some(asset.lifecycle),
-                manufacturer: asset.manufacturer,
-                model: asset.model,
-                os_name: None,
-                os_version: None,
-                cpu_name: None,
-                memory_bytes: None,
-                storage_bytes: None,
-                source_agent_id: None,
+                manufacturer,
+                model,
+                os_name: linked_observation.and_then(|value| value.os_name.clone()),
+                os_version: linked_observation.and_then(|value| value.os_version.clone()),
+                cpu_name: linked_observation.and_then(|value| value.cpu_name.clone()),
+                memory_bytes: linked_observation.and_then(|value| value.memory_bytes),
+                storage_bytes: linked_observation.and_then(|value| value.storage_bytes),
+                source_agent_id: linked_observation.map(|value| value.agent_id),
+                discovery_state,
+                last_seen_at,
                 last_updated_at: asset.updated_at.to_rfc3339(),
             });
     }
@@ -501,6 +544,8 @@ fn build_constellation(
                 memory_bytes: Some(candidate.memory_bytes),
                 storage_bytes: Some(candidate.storage_bytes),
                 source_agent_id: Some(candidate.agent_id),
+                discovery_state: Some("new"),
+                last_seen_at: Some(candidate.observed_at.to_rfc3339()),
                 last_updated_at: candidate.observed_at.to_rfc3339(),
             });
     }
@@ -524,6 +569,8 @@ fn build_constellation(
         total_assets: registered_assets,
         registered_assets,
         discovered_candidates,
+        missing_devices,
+        stale_devices,
         groups,
     }
 }
@@ -554,7 +601,12 @@ async fn constellation(
         None => Vec::new(),
     };
 
-    Ok(Json(build_constellation(assets, candidates)))
+    let linked = match state.discovery.as_ref() {
+        Some(discovery) => discovery.linked_observations().await?,
+        None => Vec::new(),
+    };
+
+    Ok(Json(build_constellation(assets, candidates, linked)))
 }
 
 #[derive(Debug)]
@@ -1224,7 +1276,7 @@ mod tests {
             make_asset(Uuid::new_v4(), "LAB-001", "Computer Science", "Lab A"),
             make_asset(Uuid::new_v4(), "LAB-002", "Computer Science", "Lab A"),
             make_asset(Uuid::new_v4(), "LAB-003", "Electrical Engineering", "Lab B"),
-        ], Vec::new());
+        ], Vec::new(), Vec::new());
 
         assert_eq!(snapshot.total_assets, 3);
         assert_eq!(snapshot.groups.len(), 2);
@@ -1251,7 +1303,7 @@ mod tests {
             last_seen_at: Some(chrono::Utc::now()),
         };
 
-        let snapshot = build_constellation(Vec::new(), vec![candidate]);
+        let snapshot = build_constellation(Vec::new(), vec![candidate], Vec::new());
         assert_eq!(snapshot.registered_assets, 0);
         assert_eq!(snapshot.discovered_candidates, 1);
         assert_eq!(snapshot.groups.len(), 1);
