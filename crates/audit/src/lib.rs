@@ -23,6 +23,8 @@ pub enum AuditError {
     InvalidInvestigationInput,
     #[error("finding is not a duplicate-device candidate")]
     NotDuplicateFinding,
+    #[error("invalid audit exception input")]
+    InvalidExceptionInput,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -879,6 +881,138 @@ impl PgAuditRepository {
             r#"SELECT id, finding_key, actor_staff_id, classification, status,
                       reason, follow_up_at, recorded_at
                FROM duplicate_investigation_events
+               WHERE finding_key = $1 ORDER BY recorded_at DESC, id DESC"#
+        ).bind(finding_key).fetch_all(&self.pool).await?)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct AuditFindingException {
+    pub finding_key: String,
+    pub status: String,
+    pub reason: String,
+    pub created_by_staff_id: Uuid,
+    pub updated_by_staff_id: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+    pub revoked_at: Option<DateTime<Utc>>,
+    pub is_active: bool,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct AuditFindingExceptionEvent {
+    pub id: Uuid,
+    pub finding_key: String,
+    pub actor_staff_id: Uuid,
+    pub action: String,
+    pub reason: String,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub recorded_at: DateTime<Utc>,
+}
+
+impl PgAuditRepository {
+    /// Create or renew a time-bounded exception without suppressing the finding.
+    pub async fn set_finding_exception(
+        &self,
+        finding_key: &str,
+        actor_staff_id: Uuid,
+        reason: &str,
+        expires_at: DateTime<Utc>,
+    ) -> Result<AuditFindingException, AuditError> {
+        let key = finding_key.trim();
+        let reason = reason.trim();
+        if key.is_empty() || key.len() > 500 || reason.is_empty() || reason.len() > 500
+            || expires_at <= Utc::now()
+        {
+            return Err(AuditError::InvalidExceptionInput);
+        }
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 44190217))")
+            .bind(key).execute(&mut *tx).await?;
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM audit_run_findings WHERE finding_key = $1)"
+        ).bind(key).fetch_one(&mut *tx).await?;
+        if !exists { return Err(AuditError::FindingNotFound); }
+        let previous: Option<String> = sqlx::query_scalar(
+            "SELECT status FROM audit_finding_exceptions WHERE finding_key = $1 FOR UPDATE"
+        ).bind(key).fetch_optional(&mut *tx).await?;
+        let action = if previous.is_some() { "renewed" } else { "created" };
+        let exception = sqlx::query_as::<_, AuditFindingException>(
+            r#"
+            INSERT INTO audit_finding_exceptions
+                (finding_key, status, reason, created_by_staff_id, updated_by_staff_id, expires_at, revoked_at)
+            VALUES ($1, 'active', $2, $3, $3, $4, NULL)
+            ON CONFLICT (finding_key) DO UPDATE SET
+                status = 'active', reason = EXCLUDED.reason,
+                updated_by_staff_id = EXCLUDED.updated_by_staff_id,
+                updated_at = NOW(), expires_at = EXCLUDED.expires_at, revoked_at = NULL
+            RETURNING finding_key, status, reason, created_by_staff_id, updated_by_staff_id,
+                      created_at, updated_at, expires_at, revoked_at,
+                      (status = 'active' AND expires_at > NOW()) AS is_active
+            "#
+        ).bind(key).bind(reason).bind(actor_staff_id).bind(expires_at)
+         .fetch_one(&mut *tx).await?;
+        sqlx::query(
+            "INSERT INTO audit_finding_exception_events (id, finding_key, actor_staff_id, action, reason, expires_at) VALUES ($1, $2, $3, $4, $5, $6)"
+        ).bind(Uuid::new_v4()).bind(key).bind(actor_staff_id).bind(action)
+         .bind(reason).bind(expires_at).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(exception)
+    }
+
+    pub async fn revoke_finding_exception(
+        &self,
+        finding_key: &str,
+        actor_staff_id: Uuid,
+        reason: &str,
+    ) -> Result<AuditFindingException, AuditError> {
+        let key = finding_key.trim();
+        let reason = reason.trim();
+        if key.is_empty() || key.len() > 500 || reason.is_empty() || reason.len() > 500 {
+            return Err(AuditError::InvalidExceptionInput);
+        }
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 44190217))")
+            .bind(key).execute(&mut *tx).await?;
+        let exception = sqlx::query_as::<_, AuditFindingException>(
+            r#"
+            UPDATE audit_finding_exceptions
+            SET status = 'revoked', reason = $3, updated_by_staff_id = $2,
+                updated_at = NOW(), revoked_at = NOW()
+            WHERE finding_key = $1 AND status = 'active' AND expires_at > NOW()
+            RETURNING finding_key, status, reason, created_by_staff_id, updated_by_staff_id,
+                      created_at, updated_at, expires_at, revoked_at, FALSE AS is_active
+            "#
+        ).bind(key).bind(actor_staff_id).bind(reason).fetch_optional(&mut *tx).await?
+         .ok_or(AuditError::InvalidExceptionInput)?;
+        sqlx::query(
+            "INSERT INTO audit_finding_exception_events (id, finding_key, actor_staff_id, action, reason, expires_at) VALUES ($1, $2, $3, 'revoked', $4, $5)"
+        ).bind(Uuid::new_v4()).bind(key).bind(actor_staff_id).bind(reason)
+         .bind(exception.expires_at).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(exception)
+    }
+
+    pub async fn finding_exception(
+        &self,
+        finding_key: &str,
+    ) -> Result<Option<AuditFindingException>, AuditError> {
+        Ok(sqlx::query_as::<_, AuditFindingException>(
+            r#"SELECT finding_key, status, reason, created_by_staff_id, updated_by_staff_id,
+                      created_at, updated_at, expires_at, revoked_at,
+                      (status = 'active' AND expires_at > NOW()) AS is_active
+               FROM audit_finding_exceptions WHERE finding_key = $1"#
+        ).bind(finding_key).fetch_optional(&self.pool).await?)
+    }
+
+    pub async fn finding_exception_history(
+        &self,
+        finding_key: &str,
+    ) -> Result<Vec<AuditFindingExceptionEvent>, AuditError> {
+        Ok(sqlx::query_as::<_, AuditFindingExceptionEvent>(
+            r#"SELECT id, finding_key, actor_staff_id, action, reason, expires_at, recorded_at
+               FROM audit_finding_exception_events
                WHERE finding_key = $1 ORDER BY recorded_at DESC, id DESC"#
         ).bind(finding_key).fetch_all(&self.pool).await?)
     }
