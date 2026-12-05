@@ -47,7 +47,7 @@
 - [x] Implement agent enrollment and revocation APIs with hashed per-agent credentials.
 - [x] Implement authenticated scan-run creation, batch observation ingestion, idempotency, and completion APIs.
 - [x] Add the first Rust scanner executable with a durable SQLite observation queue and LAN submission.
-- [ ] Add Windows-specific SMBIOS/WMI enrichment for manufacturer and device model.
+- [x] Add Windows-specific CIM/SMBIOS enrichment for manufacturer and device model, leaving unavailable or generic values unset.
 - [x] Add a Windows scheduled-task installer with a SYSTEM task principal, machine-scoped DPAPI token protection, and restrictive configuration/queue ACLs.
 - [x] Add an uninstall script that removes the scheduled task, executable, and local DPAPI credential; local outbox purge is explicit.
 - [ ] Add signed agent distribution and managed fleet upgrades.
