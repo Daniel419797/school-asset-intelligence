@@ -25,6 +25,8 @@ pub enum AuditError {
     NotDuplicateFinding,
     #[error("invalid audit exception input")]
     InvalidExceptionInput,
+    #[error("invalid report export input")]
+    InvalidExportInput,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1152,5 +1154,63 @@ impl PgAuditRepository {
                FROM audit_finding_exception_events
                WHERE finding_key = $1 ORDER BY recorded_at DESC, id DESC"#
         ).bind(finding_key).fetch_all(&self.pool).await?)
+    }
+}
+
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct ReportExportEvent {
+    pub id: Uuid,
+    pub actor_staff_id: Uuid,
+    pub export_type: String,
+    pub record_count: i32,
+    pub filters: serde_json::Value,
+    pub recorded_at: DateTime<Utc>,
+}
+
+impl PgAuditRepository {
+    /// Record a report export before the client receives the exported data.
+    pub async fn record_report_export(
+        &self,
+        actor_staff_id: Uuid,
+        export_type: &str,
+        record_count: i32,
+        filters: serde_json::Value,
+    ) -> Result<ReportExportEvent, AuditError> {
+        if !matches!(export_type, "asset_csv" | "audit_csv" | "management_pdf")
+            || !(0..=100_000).contains(&record_count)
+            || !filters.is_object()
+            || filters.to_string().len() > 4_000
+        {
+            return Err(AuditError::InvalidExportInput);
+        }
+        Ok(sqlx::query_as::<_, ReportExportEvent>(
+            r#"INSERT INTO report_export_events
+                (id, actor_staff_id, export_type, record_count, filters)
+               VALUES ($1, $2, $3, $4, $5)
+               RETURNING id, actor_staff_id, export_type, record_count, filters, recorded_at"#
+        )
+        .bind(Uuid::new_v4())
+        .bind(actor_staff_id)
+        .bind(export_type)
+        .bind(record_count)
+        .bind(filters)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    pub async fn list_report_exports(
+        &self,
+        limit: i64,
+    ) -> Result<Vec<ReportExportEvent>, AuditError> {
+        let limit = limit.clamp(1, 200);
+        Ok(sqlx::query_as::<_, ReportExportEvent>(
+            r#"SELECT id, actor_staff_id, export_type, record_count, filters, recorded_at
+               FROM report_export_events
+               ORDER BY recorded_at DESC, id DESC LIMIT $1"#
+        )
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?)
     }
 }
