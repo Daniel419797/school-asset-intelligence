@@ -118,6 +118,7 @@ impl IdentityModule {
                     Capability::ManageDiscoveryAgents,
         Capability::RunAudits,
         Capability::RunAudits,
+        Capability::RunAudits,
                 ],
                 dependencies: vec![ModuleId("system".into())],
             },
@@ -733,6 +734,7 @@ impl From<InventoryError> for ApiError {
         match error {
             InventoryError::Validation(_) => Self::new(StatusCode::BAD_REQUEST, "invalid asset data"),
             InventoryError::NotFound(_) => Self::new(StatusCode::NOT_FOUND, "asset not found"),
+            InventoryError::Conflict => Self::new(StatusCode::CONFLICT, "asset changed since this update was prepared; refresh and review the latest record"),
             InventoryError::InvalidQrToken | InventoryError::QrTokenNotFound => Self::new(StatusCode::NOT_FOUND, "QR token not found or revoked"),
             InventoryError::DuplicateAssetCode(_) => Self::new(StatusCode::CONFLICT, "asset code already exists"),
             InventoryError::InvalidLifecycleTransition { .. } => Self::new(StatusCode::CONFLICT, "invalid lifecycle transition"),
@@ -886,12 +888,14 @@ struct AssetListQuery {
 struct UpdateConditionRequest {
     condition: AssetCondition,
     reason: String,
+    expected_updated_at: chrono::DateTime<chrono::Utc>,
 }
 
 #[derive(Debug, Deserialize)]
 struct UpdateLifecycleRequest {
     lifecycle: AssetLifecycle,
     reason: String,
+    expected_updated_at: chrono::DateTime<chrono::Utc>,
 }
 
 
@@ -1259,6 +1263,7 @@ async fn asset_history(
 struct UpdateLocationRequest {
     location: String,
     reason: String,
+    expected_updated_at: chrono::DateTime<chrono::Utc>,
 }
 
 async fn update_location(
@@ -1280,8 +1285,9 @@ async fn update_location(
             .change_location(
                 asset_id,
                 &request.location,
-                AuditActor::staff(actor.id),
                 &request.reason,
+                AuditActor::staff(actor.id),
+                request.expected_updated_at,
             )
             .await?,
     ))
