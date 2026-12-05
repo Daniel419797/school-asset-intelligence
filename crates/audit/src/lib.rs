@@ -1184,6 +1184,7 @@ pub struct StaffNotification {
     pub finding: AuditFinding,
     pub created_at: DateTime<Utc>,
     pub read_at: Option<DateTime<Utc>>,
+    pub workflow_status: Option<String>,
 }
 
 #[derive(Debug, FromRow)]
@@ -1195,6 +1196,7 @@ struct StaffNotificationRow {
     finding: serde_json::Value,
     created_at: DateTime<Utc>,
     read_at: Option<DateTime<Utc>>,
+    workflow_status: Option<String>,
 }
 
 impl TryFrom<StaffNotificationRow> for StaffNotification {
@@ -1209,6 +1211,7 @@ impl TryFrom<StaffNotificationRow> for StaffNotification {
             finding: serde_json::from_value(row.finding)?,
             created_at: row.created_at,
             read_at: row.read_at,
+            workflow_status: row.workflow_status,
         })
     }
 }
@@ -1222,10 +1225,12 @@ impl PgAuditRepository {
     ) -> Result<Vec<StaffNotification>, AuditError> {
         let rows = sqlx::query_as::<_, StaffNotificationRow>(
             r#"SELECT n.id, n.finding_key, n.run_id, n.severity, n.finding,
-                      n.created_at, r.read_at
+                      n.created_at, r.read_at, w.status AS workflow_status
                FROM staff_notifications n
                LEFT JOIN staff_notification_receipts r
                  ON r.notification_id = n.id AND r.staff_id = $1
+               LEFT JOIN audit_finding_workflows w
+                 ON w.finding_key = n.finding_key
                ORDER BY CASE n.severity WHEN 'high' THEN 0 ELSE 1 END,
                         n.created_at DESC, n.id DESC
                LIMIT $2"#,
