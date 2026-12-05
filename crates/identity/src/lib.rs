@@ -597,18 +597,6 @@ impl PgIdentityRepository {
         Ok(())
     }
 
-    pub async fn deactivate_staff_user(&self, staff_user_id: Uuid) -> Result<(), IdentityError> {
-        let result = sqlx::query(
-            "UPDATE staff_users SET active = FALSE, updated_at = NOW() WHERE id = $1",
-        )
-        .bind(staff_user_id)
-        .execute(&self.pool)
-        .await?;
-        if result.rows_affected() == 0 {
-            return Err(IdentityError::NotFound);
-        }
-        Ok(())
-    }
 }
 
 async fn insert_staff_admin_event(
