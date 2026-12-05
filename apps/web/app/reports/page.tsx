@@ -5,6 +5,12 @@ import type { Asset, AuditSummary, ConstellationSnapshot, ScanRunSummary, Staff 
 
 type ReportRow = Asset & { networkState: string };
 
+type OperationalTrends = {
+  days: number;
+  lifecycle: { day: string; entered_active: number; entered_in_repair: number; entered_retired: number }[];
+  audit: { day: string; high_findings: number; medium_findings: number; low_findings: number; total_findings: number }[];
+};
+
 async function fetchAllAssets(): Promise<Asset[]> {
   const all: Asset[] = [];
   let offset = 0;
@@ -26,6 +32,7 @@ export default function ReportsPage() {
   const [snapshot, setSnapshot] = useState<ConstellationSnapshot | null>(null);
   const [audit, setAudit] = useState<AuditSummary | null>(null);
   const [scanRuns, setScanRuns] = useState<ScanRunSummary[]>([]);
+  const [trends, setTrends] = useState<OperationalTrends | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [generatedAt, setGeneratedAt] = useState("");
@@ -48,25 +55,28 @@ export default function ReportsPage() {
       setLoading(true);
       setError("");
       try {
-        const [assetRows, constellationResponse, auditResponse, scanResponse] = await Promise.all([
+        const [assetRows, constellationResponse, auditResponse, scanResponse, trendsResponse] = await Promise.all([
           fetchAllAssets(),
           fetch("/api/constellation", { cache: "no-store" }),
           fetch("/api/audit/findings", { cache: "no-store" }),
           fetch("/api/scans?limit=10", { cache: "no-store" }),
+          fetch("/api/reports/trends?days=30", { cache: "no-store" }),
         ]);
-        if (!constellationResponse.ok || !auditResponse.ok || !scanResponse.ok) {
-          throw new Error("Unable to load the current Constellation, audit snapshot, or scan history.");
+        if (!constellationResponse.ok || !auditResponse.ok || !scanResponse.ok || !trendsResponse.ok) {
+          throw new Error("Unable to load the current Constellation, audit snapshot, scanner history, or operational trends.");
         }
-        const [constellation, auditSnapshot, recentScans] = await Promise.all([
+        const [constellation, auditSnapshot, recentScans, operationalTrends] = await Promise.all([
           constellationResponse.json() as Promise<ConstellationSnapshot>,
           auditResponse.json() as Promise<AuditSummary>,
           scanResponse.json() as Promise<ScanRunSummary[]>,
+          trendsResponse.json() as Promise<OperationalTrends>,
         ]);
         if (!active) return;
         setAssets(assetRows);
         setSnapshot(constellation);
         setAudit(auditSnapshot);
         setScanRuns(recentScans);
+        setTrends(operationalTrends);
         setGeneratedAt(new Date().toLocaleString());
       } catch (caught) {
         if (active) setError(caught instanceof Error ? caught.message : "Unable to generate report.");
@@ -242,6 +252,50 @@ export default function ReportsPage() {
               {["online", "stale", "missing", "never_seen", "revoked", "unmonitored"].map((state) => (
                 <div key={state}><span>Network · {state.replace("_", " ")}</span><strong>{networkCounts.get(state) ?? 0}</strong></div>
               ))}
+            </div>
+          </section>
+
+          <section className="report-section report-trends">
+            <h2>Operational trends · last {trends?.days ?? 30} days</h2>
+            <p>Lifecycle charts count recorded transitions by day. Audit charts show the latest saved snapshot for each day, avoiding double-counting multiple runs on the same date.</p>
+            <div className="trend-panel">
+              <h3>Lifecycle transitions</h3>
+              {(trends?.lifecycle.length ?? 0) === 0 ? <p>No lifecycle transitions have been recorded in this period.</p> : (
+                <div className="trend-chart" role="img" aria-label="Daily lifecycle transitions into active, in repair, and retired states">
+                  {trends!.lifecycle.map((point) => {
+                    const total = point.entered_active + point.entered_in_repair + point.entered_retired;
+                    const maximum = Math.max(1, ...trends!.lifecycle.map((row) => row.entered_active + row.entered_in_repair + row.entered_retired));
+                    return <div className="trend-column" key={point.day} title={new Date(point.day).toLocaleDateString() + ": " + total + " transitions"}>
+                      <div className="trend-bars">
+                        <span className="trend-bar trend-bar-active" style={{ height: Math.max(2, point.entered_active / maximum * 100) + "%" }} />
+                        <span className="trend-bar trend-bar-repair" style={{ height: Math.max(2, point.entered_in_repair / maximum * 100) + "%" }} />
+                        <span className="trend-bar trend-bar-retired" style={{ height: Math.max(2, point.entered_retired / maximum * 100) + "%" }} />
+                      </div>
+                      <small>{new Date(point.day).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</small>
+                    </div>;
+                  })}
+                </div>
+              )}
+              <div className="trend-legend"><span><i className="trend-bar-active" />Active</span><span><i className="trend-bar-repair" />In repair</span><span><i className="trend-bar-retired" />Retired</span></div>
+            </div>
+            <div className="trend-panel">
+              <h3>Audit finding volume</h3>
+              {(trends?.audit.length ?? 0) === 0 ? <p>No saved audit snapshots in this period. Save a snapshot from the audit workspace to begin tracking this trend.</p> : (
+                <div className="trend-chart" role="img" aria-label="Daily high, medium, and low findings in the latest saved audit snapshot for each day">
+                  {trends!.audit.map((point) => {
+                    const maximum = Math.max(1, ...trends!.audit.map((row) => row.total_findings));
+                    return <div className="trend-column" key={point.day} title={new Date(point.day).toLocaleDateString() + ": " + point.total_findings + " findings"}>
+                      <div className="trend-bars">
+                        <span className="trend-bar trend-bar-high" style={{ height: Math.max(2, point.high_findings / maximum * 100) + "%" }} />
+                        <span className="trend-bar trend-bar-medium" style={{ height: Math.max(2, point.medium_findings / maximum * 100) + "%" }} />
+                        <span className="trend-bar trend-bar-low" style={{ height: Math.max(2, point.low_findings / maximum * 100) + "%" }} />
+                      </div>
+                      <small>{new Date(point.day).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</small>
+                    </div>;
+                  })}
+                </div>
+              )}
+              <div className="trend-legend"><span><i className="trend-bar-high" />High</span><span><i className="trend-bar-medium" />Medium</span><span><i className="trend-bar-low" />Low</span></div>
             </div>
           </section>
 
