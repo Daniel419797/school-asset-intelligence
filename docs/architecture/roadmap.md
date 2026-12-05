@@ -110,7 +110,7 @@
 - [x] Add a print-ready inventory and audit management report that staff can save as PDF from the browser, including recent scanner activity and accepted/duplicate/rejected counts.
 - [x] Add a controlled-field CSV export for the asset register.
 - [x] Add CSV export for current audit findings with stable identifiers, severity, evidence fields, and timestamps.
-- [ ] Record export audit events for report and CSV access.
+- [x] Record immutable export audit events before asset CSV, audit CSV, and management PDF generation; restrict export-history access to inventory managers and administrators.
 - [x] Add immutable maintenance and repair records with work type, description, performer/vendor, date, optional cost, authenticated APIs, and asset-detail history.
 - [ ] Add actionable notifications.
 - [ ] Add asset lifecycle and audit trend views.
