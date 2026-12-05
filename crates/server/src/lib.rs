@@ -1311,6 +1311,47 @@ mod tests {
         assert!(snapshot.groups[0].nodes[0].asset_code.is_none());
     }
 
+    #[test]
+    fn constellation_marks_linked_devices_missing_after_seven_days() {
+        let now = chrono::Utc::now();
+        let asset_id = Uuid::new_v4();
+        let asset = Asset {
+            id: asset_id,
+            asset_code: "LAB-OLD-001".into(),
+            name: "Older laptop".into(),
+            category: "Laptop".into(),
+            manufacturer: None,
+            model: None,
+            department: "Computer Science".into(),
+            location: "ICT Laboratory".into(),
+            condition: AssetCondition::Good,
+            lifecycle: AssetLifecycle::Active,
+            created_at: now,
+            updated_at: now,
+        };
+        let linked = LinkedAgentObservation {
+            asset_id,
+            agent_id: Uuid::new_v4(),
+            agent_name: "LAB-OLD-001".into(),
+            observed_at: Some(now - chrono::Duration::days(8)),
+            hostname: Some("LAB-OLD-001".into()),
+            manufacturer: None,
+            model: None,
+            os_name: None,
+            os_version: None,
+            cpu_name: None,
+            memory_bytes: None,
+            storage_bytes: None,
+            last_seen_at: Some(now - chrono::Duration::days(8)),
+            revoked_at: None,
+        };
+
+        let snapshot = build_constellation(vec![asset], Vec::new(), vec![linked]);
+        assert_eq!(snapshot.missing_devices, 1);
+        assert_eq!(snapshot.stale_devices, 0);
+        assert_eq!(snapshot.groups[0].nodes[0].discovery_state, Some("missing"));
+    }
+
     #[tokio::test]
     async fn auth_endpoint_reports_backend_unavailable_without_database() {
         let response = test_app()
