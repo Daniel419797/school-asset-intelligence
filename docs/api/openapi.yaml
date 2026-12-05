@@ -1,0 +1,403 @@
+openapi: 3.1.0
+info:
+  title: School Asset Intelligence API
+  version: 0.1.0
+  description: Local-first school inventory API. The Rust API accepts bearer sessions; the Next.js app stores those sessions in an HttpOnly cookie.
+servers:
+  - url: http://127.0.0.1:8080
+    description: Local development only
+security:
+  - StaffBearer: []
+paths:
+  /health/live:
+    get:
+      security: []
+      summary: Process liveness
+      responses:
+        "200":
+          description: Process is alive
+  /health/ready:
+    get:
+      security: []
+      summary: Module readiness
+      responses:
+        "200":
+          description: All registered modules are ready
+        "503":
+          description: One or more modules are not ready
+  /api/v1/auth/login:
+    post:
+      security: []
+      summary: Create a staff session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+                password: { type: string, format: password, maxLength: 1024 }
+      responses:
+        "200":
+          description: Session issued; response must not be cached
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_token, token_type, expires_at, staff]
+                properties:
+                  access_token: { type: string }
+                  token_type: { type: string, const: Bearer }
+                  expires_at: { type: string, format: date-time }
+                  staff: { $ref: "#/components/schemas/StaffPrincipal" }
+        "401": { description: Invalid credentials or locked account }
+        "503": { description: Identity service unavailable }
+  /api/v1/auth/me:
+    get:
+      summary: Resolve the current staff session
+      responses:
+        "200":
+          description: Current staff principal
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StaffPrincipal" }
+        "401": { description: Missing, expired, or revoked session }
+  /api/v1/auth/logout:
+    post:
+      summary: Revoke the presented session
+      responses:
+        "204": { description: Session revoked or already absent }
+        "401": { description: Missing bearer token }
+  /api/v1/staff:
+    get:
+      summary: List staff accounts
+      description: Administrator only.
+      responses:
+        "200":
+          description: Staff accounts without password hashes
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/StaffUser" }
+        "403": { description: Administrator permission required }
+    post:
+      summary: Create a staff account
+      description: Administrator only. Requires an audit reason.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, display_name, password, role, reason]
+              properties:
+                email: { type: string, format: email }
+                display_name: { type: string, maxLength: 120 }
+                password: { type: string, minLength: 12, maxLength: 1024 }
+                role: { $ref: "#/components/schemas/StaffRole" }
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "201": { description: Account created and administration event recorded }
+        "400": { description: Invalid staff data }
+        "403": { description: Administrator permission required }
+        "409": { description: Email already exists }
+  /api/v1/staff/{staff_id}/role:
+    patch:
+      summary: Change a staff role
+      description: Administrator only. Cannot change own role or demote the last active administrator.
+      parameters:
+        - in: path
+          name: staff_id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role, reason]
+              properties:
+                role: { $ref: "#/components/schemas/StaffRole" }
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "200": { description: Role updated and audited }
+        "403": { description: Administrator permission required }
+        "404": { description: Staff account not found }
+        "409": { description: Self-change or last-administrator protection }
+  /api/v1/staff/{staff_id}/deactivate:
+    post:
+      summary: Deactivate a staff account
+      description: Administrator only. Cannot deactivate self or the last active administrator.
+      parameters:
+        - in: path
+          name: staff_id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "200": { description: Account deactivated and audited }
+        "403": { description: Administrator permission required }
+        "404": { description: Staff account not found }
+        "409": { description: Self-deactivation or last-administrator protection }
+  /api/v1/staff/{staff_id}/history:
+    get:
+      summary: Read staff administration history
+      description: Administrator only.
+      parameters:
+        - in: path
+          name: staff_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Immutable staff administration events
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/StaffAdminEvent" }
+        "403": { description: Administrator permission required }
+  /api/v1/constellation:
+    get:
+      summary: Read grouped Device Constellation projection
+      responses:
+        "200":
+          description: Registered asset nodes grouped by department and location
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConstellationSnapshot" }
+        "401": { description: Authentication required }
+  /api/v1/inventory/assets:
+    get:
+      summary: Search and list assets
+      parameters:
+        - in: query
+          name: search
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        "200":
+          description: Asset page
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Asset" }
+        "401": { description: Authentication required }
+    post:
+      summary: Register an asset
+      description: Administrator or inventory manager. Requires an audit reason.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateAsset" }
+      responses:
+        "201": { description: Asset created and audited }
+        "400": { description: Invalid asset data }
+        "403": { description: Inventory management permission required }
+        "409": { description: Asset code already exists }
+  /api/v1/inventory/assets/{asset_id}:
+    get:
+      summary: Read one asset
+      parameters:
+        - in: path
+          name: asset_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Canonical asset record
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Asset" }
+        "404": { description: Asset not found }
+  /api/v1/inventory/assets/{asset_id}/history:
+    get:
+      summary: Read asset audit history
+      parameters:
+        - in: path
+          name: asset_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Append-only history entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AssetHistoryEntry" }
+  /api/v1/inventory/assets/{asset_id}/condition:
+    patch:
+      summary: Update asset condition
+      description: Administrator, inventory manager, or technician. Requires an audit reason.
+      parameters:
+        - in: path
+          name: asset_id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [condition, reason]
+              properties:
+                condition: { $ref: "#/components/schemas/AssetCondition" }
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "200": { description: Condition updated and audited }
+        "403": { description: Permission denied }
+        "404": { description: Asset not found }
+  /api/v1/inventory/assets/{asset_id}/lifecycle:
+    patch:
+      summary: Update asset lifecycle
+      description: Administrator, inventory manager, or technician. Requires an audit reason.
+      parameters:
+        - in: path
+          name: asset_id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lifecycle, reason]
+              properties:
+                lifecycle: { $ref: "#/components/schemas/AssetLifecycle" }
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "200": { description: Lifecycle updated and audited }
+        "403": { description: Permission denied }
+        "404": { description: Asset not found }
+        "409": { description: Invalid lifecycle transition }
+components:
+  securitySchemes:
+    StaffBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: Opaque random session token
+  schemas:
+    StaffRole:
+      type: string
+      enum: [administrator, inventory_manager, technician, viewer]
+    StaffPrincipal:
+      type: object
+      required: [id, email, display_name, role]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        display_name: { type: string }
+        role: { $ref: "#/components/schemas/StaffRole" }
+    StaffUser:
+      allOf:
+        - $ref: "#/components/schemas/StaffPrincipal"
+        - type: object
+          required: [active, created_at, updated_at]
+          properties:
+            active: { type: boolean }
+            created_at: { type: string, format: date-time }
+            updated_at: { type: string, format: date-time }
+    StaffAdminEvent:
+      type: object
+      required: [id, actor_staff_id, target_staff_id, action, reason, new_state, recorded_at]
+      properties:
+        id: { type: string, format: uuid }
+        actor_staff_id: { type: string, format: uuid }
+        target_staff_id: { type: string, format: uuid }
+        action: { type: string }
+        reason: { type: string }
+        previous_state: {}
+        new_state: {}
+        recorded_at: { type: string, format: date-time }
+    AssetCondition:
+      type: string
+      enum: [good, fair, poor, damaged]
+    AssetLifecycle:
+      type: string
+      enum: [active, in_repair, retired]
+    CreateAsset:
+      type: object
+      required: [asset_code, name, category, department, location, condition, reason]
+      properties:
+        asset_code: { type: string, maxLength: 64 }
+        name: { type: string, maxLength: 160 }
+        category: { type: string, maxLength: 80 }
+        manufacturer: { type: [string, "null"], maxLength: 120 }
+        model: { type: [string, "null"], maxLength: 120 }
+        department: { type: string, maxLength: 120 }
+        location: { type: string, maxLength: 120 }
+        condition: { $ref: "#/components/schemas/AssetCondition" }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    Asset:
+      allOf:
+        - $ref: "#/components/schemas/CreateAsset"
+        - type: object
+          required: [id, lifecycle, created_at, updated_at]
+          properties:
+            id: { type: string, format: uuid }
+            lifecycle: { $ref: "#/components/schemas/AssetLifecycle" }
+            created_at: { type: string, format: date-time }
+            updated_at: { type: string, format: date-time }
+    AssetHistoryEntry:
+      type: object
+      required: [id, asset_id, actor_kind, action, reason, new_state, recorded_at]
+      properties:
+        id: { type: string, format: uuid }
+        asset_id: { type: string, format: uuid }
+        actor_kind: { type: string }
+        actor_id: { type: [string, "null"], format: uuid }
+        action: { type: string }
+        reason: { type: string }
+        previous_state: {}
+        new_state: {}
+        recorded_at: { type: string, format: date-time }
+    ConstellationSnapshot:
+      type: object
+      required: [generated_at_unix_ms, total_assets, groups]
+      properties:
+        generated_at_unix_ms: { type: integer }
+        total_assets: { type: integer }
+        groups:
+          type: array
+          items:
+            type: object
+            required: [department, location, nodes]
+            properties:
+              department: { type: string }
+              location: { type: string }
+              nodes:
+                type: array
+                items:
+                  type: object
+                  required: [id, node_kind, asset_code, name, category, condition, lifecycle, last_updated_at]
+                  properties:
+                    id: { type: string, format: uuid }
+                    node_kind: { type: string, const: registered_asset }
+                    asset_code: { type: string }
+                    name: { type: string }
+                    category: { type: string }
+                    condition: { $ref: "#/components/schemas/AssetCondition" }
+                    lifecycle: { $ref: "#/components/schemas/AssetLifecycle" }
+                    last_updated_at: { type: string, format: date-time }
