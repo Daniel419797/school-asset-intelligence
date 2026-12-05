@@ -518,3 +518,24 @@ td small { color: var(--muted); margin-top: 4px; font-size: 9px; }
 .duplicate-evidence-card a {
   font-size: .82rem;
 }
+
+
+.audit-exception-panel {
+  display: grid;
+  gap: .7rem;
+  margin: .9rem 0;
+  padding: .9rem;
+  border: 1px solid var(--border, #343a46);
+  border-radius: 10px;
+}
+.audit-exception-panel > strong { font-size: .88rem; }
+.audit-exception-panel .audit-review-controls { margin-top: 0; }
+.audit-exception-panel input {
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid var(--border, #343a46);
+  border-radius: 8px;
+  padding: .55rem .7rem;
+  background: var(--surface, #11151c);
+  color: inherit;
+}
