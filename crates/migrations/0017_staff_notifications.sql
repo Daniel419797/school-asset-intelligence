@@ -15,7 +15,7 @@ CREATE INDEX staff_notifications_created_idx
 CREATE TABLE staff_notification_receipts (
     notification_id UUID NOT NULL REFERENCES staff_notifications(id) ON DELETE CASCADE,
     staff_id UUID NOT NULL REFERENCES staff_users(id) ON DELETE CASCADE,
-    read_at TIMESTAMPTZ,
+    read_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (notification_id, staff_id)
 );
 
