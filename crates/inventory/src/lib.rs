@@ -770,6 +770,21 @@ impl PgInventoryRepository {
         )
         .await?;
 
+        sai_sync::append_event(
+            &mut transaction,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "asset".into(),
+                aggregate_id: asset_id,
+                event_type: "asset.qr_issued".into(),
+                schema_version: 1,
+                actor_kind: "staff".into(),
+                actor_id: Some(actor_staff_id),
+                causation_id: Some(qr_token.id),
+                correlation_id: Some(asset_id),
+                payload: serde_json::json!({ "asset_id": asset_id, "qr_token_id": qr_token.id, "action": "issued" }),
+            },
+        ).await?;
+
         transaction.commit().await?;
         Ok(IssuedQrLabel {
             token,
@@ -847,6 +862,21 @@ impl PgInventoryRepository {
             reason.trim(),
         )
         .await?;
+
+        sai_sync::append_event(
+            &mut transaction,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "asset".into(),
+                aggregate_id: asset_id,
+                event_type: "asset.qr_revoked".into(),
+                schema_version: 1,
+                actor_kind: "staff".into(),
+                actor_id: Some(actor_staff_id),
+                causation_id: Some(token_id),
+                correlation_id: Some(asset_id),
+                payload: serde_json::json!({ "asset_id": asset_id, "qr_token_id": token_id, "action": "revoked" }),
+            },
+        ).await?;
 
         transaction.commit().await?;
         Ok(())
