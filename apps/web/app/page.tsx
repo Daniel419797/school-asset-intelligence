@@ -357,6 +357,29 @@ export default function HomePage() {
             <div className="metric"><span>IN REPAIR</span><strong>{repairCount}</strong><small>Assets in repair lifecycle</small></div>
           </section>
 
+          <nav className="evidence-links" aria-label="Evidence and reporting shortcuts">
+            <a href="/audit">
+              <span>Audit evidence</span>
+              <strong>{snapshot?.discovered_candidates ?? 0} new · {snapshot?.missing_devices ?? 0} missing · {snapshot?.stale_devices ?? 0} stale</strong>
+              <small>Inspect source findings and review history</small>
+            </a>
+            <a href="/notifications">
+              <span>Staff notifications</span>
+              <strong>{unreadNotifications} unread</strong>
+              <small>Open alerts and acknowledge findings</small>
+            </a>
+            <a href="/scans">
+              <span>Network scan evidence</span>
+              <strong>{activeScanRuns.length} active runs</strong>
+              <small>Inspect scanner activity and observations</small>
+            </a>
+            <a href="/reports">
+              <span>Management reports</span>
+              <strong>Trends · exports · archives</strong>
+              <small>Open inventory and operational reporting</small>
+            </a>
+          </nav>
+
           <section className="control-bar">
             <label className="search-box">
               <span>⌕</span>
