@@ -24,6 +24,7 @@ Do not expose this initial host to an untrusted network. Staff authentication, a
 
 - `GET /health/live` — process liveness.
 - `GET /health/ready` — readiness and registered module health.
+- `GET /metrics` — Prometheus text metrics for process uptime and module readiness.
 - `GET /api/v1/system/modules` — current module lifecycle states.
 
 Configuration:
