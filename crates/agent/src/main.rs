@@ -72,6 +72,7 @@ fn open_queue() -> Result<Connection> {
     Ok(connection)
 }
 
+#[cfg(windows)]
 #[derive(Debug, Deserialize)]
 struct WindowsSystemIdentity {
     manufacturer: Option<String>,
@@ -99,7 +100,10 @@ fn collect_device_identity() -> (Option<String>, Option<String>) {
     let clean = |value: Option<String>| value.and_then(|item| {
         let item = item.trim().to_owned();
         if item.is_empty() || item.eq_ignore_ascii_case("system manufacturer")
-            || item.eq_ignore_ascii_case("system product name") {
+            || item.eq_ignore_ascii_case("system product name")
+            || item.eq_ignore_ascii_case("to be filled by o.e.m.")
+            || item.eq_ignore_ascii_case("default string")
+            || item.eq_ignore_ascii_case("not specified") {
             None
         } else { Some(item) }
     });
