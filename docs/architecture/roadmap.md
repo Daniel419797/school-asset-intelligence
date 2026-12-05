@@ -100,11 +100,14 @@
 
 - [x] Record the single-authority LAN topology, client queue boundaries, delivery semantics, trust boundaries, and future remote-replication constraints in [the synchronization architecture](synchronization.md).
 - [x] Implement server-enforced idempotency receipts for PWA mutation IDs, atomically committed with condition, lifecycle, and location changes.
-- Implement transactional domain-event outbox, consumer inbox deduplication, and durable replication checkpoints before enabling remote replication.
+- [x] Implement transactional domain-event outbox for canonical asset and accepted scanner-observation changes.
+- [x] Add immutable consumer inbox receipts, payload-hash deduplication, per-aggregate checkpoints, and a multi-instance-safe local archive consumer.
+- [x] Expose authenticated synchronization backlog status for inventory managers and administrators.
+- [ ] Extend event coverage to identity administration, QR credentials, agent administration/linking, audit decisions, and report scheduling before remote replication.
 - [x] Define optimistic-concurrency conflict policy; preserve conflicts for human review and prohibit automatic last-write-wins or device-driven canonical asset changes.
 - Add authenticated remote access or optional remote sync endpoint only after a school-approved network and identity deployment decision.
 - Test internet outages, reconnects, duplicate delivery, and partial failures.
-- Ensure Constellation projections recover consistently after synchronization and reconnect.
+- [ ] Ensure Constellation projections recover consistently after synchronization and reconnect.
 
 **Exit gate:** LAN workflows remain available during internet loss and queued changes synchronize without silent data loss.
 
