@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AssetDetailPanel } from "./components/asset-detail-panel";
 import { ConstellationMap } from "./components/constellation-map";
 import { DiscoveryDetailPanel } from "./components/discovery-detail-panel";
@@ -26,6 +26,7 @@ export default function HomePage() {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
   const [activeScanRuns, setActiveScanRuns] = useState<ScanRunSummary[]>([]);
+  const hadActiveScan = useRef(false);
 
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
@@ -68,7 +69,14 @@ export default function HomePage() {
         const response = await fetch("/api/scans?limit=25", { cache: "no-store" });
         if (!response.ok) return;
         const result = await response.json() as ScanRunSummary[];
-        if (active) setActiveScanRuns(result.filter((run) => run.status === "running"));
+        const running = result.filter((run) => run.status === "running");
+        const refreshConstellation = running.length > 0 || hadActiveScan.current;
+        hadActiveScan.current = running.length > 0;
+        if (active) setActiveScanRuns(running);
+        if (active && refreshConstellation) {
+          const snapshotResponse = await fetch("/api/constellation", { cache: "no-store" });
+          if (snapshotResponse.ok) setSnapshot(await snapshotResponse.json() as ConstellationSnapshot);
+        }
       } catch {
         // Inventory remains usable if scan telemetry is temporarily unavailable.
       }
