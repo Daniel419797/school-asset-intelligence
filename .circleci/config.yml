@@ -12,25 +12,100 @@ jobs:
           command: rustup component add rustfmt clippy
       - restore_cache:
           keys:
-            - rust-deps-v1-{{ checksum "crates/Cargo.toml" }}
-            - rust-deps-v1-
+            - rust-crates-v2-{{ checksum "crates/Cargo.toml" }}
+            - rust-crates-v2-
       - run:
-          name: Check formatting
+          name: Check server workspace formatting
           command: cargo fmt --manifest-path crates/Cargo.toml --all -- --check
       - run:
-          name: Run workspace tests
+          name: Test server workspace
           command: cargo test --manifest-path crates/Cargo.toml --workspace
       - run:
-          name: Run Clippy
+          name: Lint server workspace
           command: cargo clippy --manifest-path crates/Cargo.toml --workspace --all-targets -- -D warnings
       - save_cache:
-          key: rust-deps-v1-{{ checksum "crates/Cargo.toml" }}
+          key: rust-crates-v2-{{ checksum "crates/Cargo.toml" }}
           paths:
             - ~/.cargo/registry
             - ~/.cargo/git
             - crates/target
 
+  scanner-checks:
+    docker:
+      - image: rust:1.85-slim
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Install Rust quality tools
+          command: rustup component add rustfmt clippy
+      - restore_cache:
+          keys:
+            - rust-agent-v2-{{ checksum "agents/Cargo.toml" }}
+            - rust-agent-v2-
+      - run:
+          name: Check scanner formatting
+          command: cargo fmt --manifest-path agents/Cargo.toml --all -- --check
+      - run:
+          name: Test scanner workspace
+          command: cargo test --manifest-path agents/Cargo.toml --workspace
+      - run:
+          name: Lint scanner workspace
+          command: cargo clippy --manifest-path agents/Cargo.toml --workspace --all-targets -- -D warnings
+      - save_cache:
+          key: rust-agent-v2-{{ checksum "agents/Cargo.toml" }}
+          paths:
+            - ~/.cargo/registry
+            - ~/.cargo/git
+            - agents/target
+
+  windows-scanner-check:
+    docker:
+      - image: rust:1.85-slim
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Install Windows GNU cross toolchain
+          command: |
+            apt-get update
+            apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
+            rustup target add x86_64-pc-windows-gnu
+      - run:
+          name: Type-check Windows scanner and DPAPI implementation
+          command: |
+            export CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc
+            export AR_x86_64_pc_windows_gnu=x86_64-w64-mingw32-ar
+            cargo check --manifest-path agents/Cargo.toml --workspace --target x86_64-pc-windows-gnu
+
+  web-checks:
+    docker:
+      - image: cimg/node:22.17
+    working_directory: ~/project
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - node-web-v2-{{ checksum "apps/web/package.json" }}
+            - node-web-v2-
+      - run:
+          name: Install web dependencies
+          command: cd apps/web && npm install --no-audit --no-fund --no-package-lock
+      - run:
+          name: Type-check Next.js application
+          command: cd apps/web && npm run typecheck
+      - run:
+          name: Build Next.js application
+          command: cd apps/web && NEXT_TELEMETRY_DISABLED=1 npm run build
+      - save_cache:
+          key: node-web-v2-{{ checksum "apps/web/package.json" }}
+          paths:
+            - apps/web/node_modules
+
 workflows:
-  rust-validation:
+  full-validation:
     jobs:
       - rust-checks
+      - scanner-checks
+      - windows-scanner-check
+      - web-checks
