@@ -30,9 +30,9 @@
 - Implement asset records and lifecycle transitions.
 - Implement identifiers and asset history.
 - Implement audit logging and database migrations.
-- Build the first staff dashboard views.
+- Build the first staff dashboard views and the Constellation's static, data-backed read model.
 
-**Exit gate:** Authorized staff can create, update, search, and review assets; unauthorized actions are rejected and audited.
+**Exit gate:** Authorized staff can create, update, search, and review assets; unauthorized actions are rejected and audited. The Constellation groups persisted assets and opens canonical asset details.
 
 ## M3 — Windows discovery agent
 
@@ -42,8 +42,9 @@
 - Implement authenticated LAN submission.
 - Add durable local queue, acknowledgement, retry, and backoff.
 - Add batch collection and progress reporting.
+- Stream or poll persisted scan progress into the Constellation, showing newly discovered candidates as provisional nodes.
 
-**Exit gate:** A disconnected agent safely queues observations and submits them exactly-once in effect when connectivity returns, despite at-least-once delivery.
+**Exit gate:** A disconnected agent safely queues observations and submits them with exactly-once effect despite at-least-once delivery. A running batch scan visibly updates the Constellation and exposes partial failures.
 
 ## M4 — QR and mobile field operations
 
@@ -52,8 +53,9 @@
 - Resolve QR scans to authorized asset views.
 - Support controlled edits, condition reports, and location updates.
 - Record who changed what and when.
+- Reflect authorized condition and location changes in the Constellation.
 
-**Exit gate:** An authorized staff member can scan a label on a phone, view the correct asset, and submit an auditable update.
+**Exit gate:** An authorized staff member can scan a label on a phone, view the correct asset, and submit an auditable update that is reflected in the visual map.
 
 ## M5 — Audit intelligence
 
@@ -62,8 +64,9 @@
 - Implement explainable findings and confidence levels.
 - Add review, resolution, and exception workflows.
 - Prevent absence from being interpreted as proof of loss.
+- Expose new, duplicate, changed, and not-observed findings as distinct Constellation states with evidence and last-seen context.
 
-**Exit gate:** A test dataset containing new, missing, changed, duplicate, and unmatched devices produces correct, explainable findings.
+**Exit gate:** A test dataset containing new, missing, changed, duplicate, and unmatched devices produces correct, explainable findings and corresponding visual states.
 
 ## M6 — Synchronization and remote access
 
@@ -72,6 +75,7 @@
 - Define conflict policies for concurrent edits.
 - Add authenticated remote access or optional remote sync endpoint.
 - Test internet outages, reconnects, duplicate delivery, and partial failures.
+- Ensure Constellation projections recover consistently after synchronization and reconnect.
 
 **Exit gate:** LAN workflows remain available during internet loss and queued changes synchronize without silent data loss.
 
@@ -82,6 +86,7 @@
 - Add actionable notifications.
 - Add asset lifecycle and audit trend views.
 - Add export controls and report access auditing.
+- Add Constellation overview summaries and links to evidence-based reports.
 
 **Exit gate:** Management can generate reproducible reports whose figures can be traced to source records and audit scopes.
 
@@ -93,8 +98,9 @@
 - Validate usability with school staff.
 - Document deployment, operations, and incident procedures.
 - Run a controlled pilot before broad rollout.
+- Performance-test the Constellation with 120+ assets and larger synthetic datasets; verify keyboard navigation, contrast, and reduced-motion support.
 
-**Exit gate:** A documented pilot passes security, reliability, recovery, and user-acceptance checks.
+**Exit gate:** A documented pilot passes security, reliability, recovery, accessibility, visual consistency, and user-acceptance checks.
 
 ## Cross-cutting quality gates
 
