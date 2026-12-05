@@ -22,6 +22,6 @@ The audit series uses the latest saved immutable audit snapshot per UTC day. It 
 - The Next.js proxy is `/api/reports/trends`.
 - The management report renders separate lifecycle and audit charts with legends and accessible descriptions.
 
-The lifecycle chart is based on historical state transitions; the current lifecycle distribution remains available in the report's summary section. Audit trend coverage begins when saved audit snapshots are created. The query window is clamped to 7–365 days.
+The lifecycle chart is based on historical state transitions; the current lifecycle distribution remains available in the report's summary section. Audit trend coverage begins when saved audit snapshots are created. The query window is clamped to 7–365 days. Migration `0018_lifecycle_trend_index.sql` adds a partial index for lifecycle-history aggregation.
 
 Database-backed integration tests and CircleCI validation remain in the post-build validation phase.
