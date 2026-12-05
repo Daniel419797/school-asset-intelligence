@@ -235,7 +235,7 @@ impl PgInventoryRepository {
         .bind(input.condition)
         .fetch_one(&mut *transaction)
         .await
-        .map_err(|error| map_database_error(error, &input.asset_code))?;
+        .map_err(|error| map_database_error(error, input.asset_code.trim()))?;
 
         let snapshot = serde_json::to_value(&inserted)?;
         insert_history(
@@ -319,6 +319,11 @@ impl PgInventoryRepository {
         .fetch_optional(&mut *transaction)
         .await?
         .ok_or(InventoryError::NotFound(id))?;
+
+        if previous.condition == condition {
+            transaction.commit().await?;
+            return Ok(previous);
+        }
 
         let updated = sqlx::query_as::<_, Asset>(
             r#"
