@@ -28,6 +28,10 @@ pub enum DiscoveryError {
     ScanClosed,
     #[error("agent name already exists")]
     DuplicateAgentName,
+    #[error("agent or asset is already linked")]
+    AlreadyLinked,
+    #[error("agent has no active asset link")]
+    LinkNotFound,
     #[error("database operation failed: {0}")]
     Database(#[from] sqlx::Error),
     #[error("database migration failed: {0}")]
@@ -140,6 +144,44 @@ pub struct LatestAgentObservation {
     pub memory_bytes: i64,
     pub storage_bytes: i64,
     pub last_seen_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct AgentAssetLink {
+    pub agent_id: Uuid,
+    pub asset_id: Uuid,
+    pub linked_by: Uuid,
+    pub reason: String,
+    pub linked_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct AgentLinkEvent {
+    pub id: Uuid,
+    pub agent_id: Uuid,
+    pub asset_id: Uuid,
+    pub actor_staff_id: Uuid,
+    pub action: String,
+    pub reason: String,
+    pub recorded_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct LinkedAgentObservation {
+    pub asset_id: Uuid,
+    pub agent_id: Uuid,
+    pub agent_name: String,
+    pub observed_at: Option<DateTime<Utc>>,
+    pub hostname: Option<String>,
+    pub manufacturer: Option<String>,
+    pub model: Option<String>,
+    pub os_name: Option<String>,
+    pub os_version: Option<String>,
+    pub cpu_name: Option<String>,
+    pub memory_bytes: Option<i64>,
+    pub storage_bytes: Option<i64>,
+    pub last_seen_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Clone)]
@@ -498,6 +540,127 @@ impl PgDiscoveryRepository {
         .ok_or(DiscoveryError::ScanNotFound)
     }
 
+    pub async fn link_agent_to_asset(
+        &self,
+        agent_id: Uuid,
+        asset_id: Uuid,
+        actor_staff_id: Uuid,
+        reason: &str,
+    ) -> Result<AgentAssetLink, DiscoveryError> {
+        validate_text("link reason", reason, 500)?;
+        let mut transaction = self.pool.begin().await?;
+        let active_agent: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM discovery_agents WHERE id = $1 AND revoked_at IS NULL FOR SHARE",
+        )
+        .bind(agent_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        if active_agent.is_none() {
+            return Err(DiscoveryError::AgentNotFound);
+        }
+
+        let link = sqlx::query_as::<_, AgentAssetLink>(
+            r#"
+            INSERT INTO inventory_agent_links (agent_id, asset_id, linked_by, reason)
+            VALUES ($1, $2, $3, $4)
+            RETURNING agent_id, asset_id, linked_by, reason, linked_at
+            "#,
+        )
+        .bind(agent_id)
+        .bind(asset_id)
+        .bind(actor_staff_id)
+        .bind(reason.trim())
+        .fetch_one(&mut *transaction)
+        .await
+        .map_err(map_already_linked)?;
+
+        insert_agent_link_event(
+            &mut transaction,
+            agent_id,
+            asset_id,
+            actor_staff_id,
+            "agent.linked",
+            reason.trim(),
+        )
+        .await?;
+
+        transaction.commit().await?;
+        Ok(link)
+    }
+
+    pub async fn unlink_agent_from_asset(
+        &self,
+        agent_id: Uuid,
+        actor_staff_id: Uuid,
+        reason: &str,
+    ) -> Result<Uuid, DiscoveryError> {
+        validate_text("unlink reason", reason, 500)?;
+        let mut transaction = self.pool.begin().await?;
+        let asset_id: Uuid = sqlx::query_scalar(
+            "DELETE FROM inventory_agent_links WHERE agent_id = $1 RETURNING asset_id",
+        )
+        .bind(agent_id)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or(DiscoveryError::LinkNotFound)?;
+
+        insert_agent_link_event(
+            &mut transaction,
+            agent_id,
+            asset_id,
+            actor_staff_id,
+            "agent.unlinked",
+            reason.trim(),
+        )
+        .await?;
+
+        transaction.commit().await?;
+        Ok(asset_id)
+    }
+
+    pub async fn agent_link_history(
+        &self,
+        agent_id: Uuid,
+    ) -> Result<Vec<AgentLinkEvent>, DiscoveryError> {
+        Ok(sqlx::query_as::<_, AgentLinkEvent>(
+            r#"
+            SELECT id, agent_id, asset_id, actor_staff_id, action, reason, recorded_at
+            FROM inventory_agent_link_events
+            WHERE agent_id = $1
+            ORDER BY recorded_at DESC, id DESC
+            "#,
+        )
+        .bind(agent_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    pub async fn linked_observations(
+        &self,
+    ) -> Result<Vec<LinkedAgentObservation>, DiscoveryError> {
+        Ok(sqlx::query_as::<_, LinkedAgentObservation>(
+            r#"
+            SELECT l.asset_id, a.id AS agent_id, a.name AS agent_name,
+                   o.observed_at, o.hostname, o.manufacturer, o.model,
+                   o.os_name, o.os_version, o.cpu_name, o.memory_bytes,
+                   o.storage_bytes, a.last_seen_at, a.revoked_at
+            FROM inventory_agent_links l
+            JOIN discovery_agents a ON a.id = l.agent_id
+            LEFT JOIN LATERAL (
+                SELECT observed_at, hostname, manufacturer, model,
+                       os_name, os_version, cpu_name, memory_bytes, storage_bytes
+                FROM device_observations
+                WHERE agent_id = a.id
+                ORDER BY observed_at DESC, received_at DESC
+                LIMIT 1
+            ) o ON TRUE
+            ORDER BY l.asset_id
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     pub async fn latest_observations(
         &self,
     ) -> Result<Vec<LatestAgentObservation>, DiscoveryError> {
@@ -511,6 +674,9 @@ impl PgDiscoveryRepository {
             FROM discovery_agents a
             JOIN device_observations o ON o.agent_id = a.id
             WHERE a.revoked_at IS NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM inventory_agent_links l WHERE l.agent_id = a.id
+              )
             ORDER BY a.id, o.observed_at DESC, o.received_at DESC
             "#,
         )
@@ -555,6 +721,42 @@ impl PgDiscoveryRepository {
         .fetch_all(&self.pool)
         .await?)
     }
+}
+
+async fn insert_agent_link_event(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    agent_id: Uuid,
+    asset_id: Uuid,
+    actor_staff_id: Uuid,
+    action: &str,
+    reason: &str,
+) -> Result<(), DiscoveryError> {
+    sqlx::query(
+        r#"
+        INSERT INTO inventory_agent_link_events (
+            id, agent_id, asset_id, actor_staff_id, action, reason
+        )
+        VALUES ($1, $2, $3, $4, $5, $6)
+        "#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(agent_id)
+    .bind(asset_id)
+    .bind(actor_staff_id)
+    .bind(action)
+    .bind(reason)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
+fn map_already_linked(error: sqlx::Error) -> DiscoveryError {
+    if let sqlx::Error::Database(database_error) = &error {
+        if database_error.code().as_deref() == Some("23505") {
+            return DiscoveryError::AlreadyLinked;
+        }
+    }
+    DiscoveryError::Database(error)
 }
 
 fn validate_observation(observation: &ObservationInput) -> Result<(), String> {
