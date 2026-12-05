@@ -390,6 +390,89 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ConstellationSnapshot" }
         "401": { description: Authentication required }
+  /api/v1/inventory/assets/{asset_id}/qr:
+    post:
+      summary: Issue or replace an opaque QR label for an asset
+      description: Administrator or inventory manager. Returns the raw token once with Cache-Control no-store; the database stores only its SHA-256 hash. Reissuing revokes the previous token.
+      parameters:
+        - in: path
+          name: asset_id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "201":
+          description: New one-time QR label credential
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IssuedQrLabel" }
+        "404": { description: Asset not found }
+    delete:
+      summary: Revoke the active QR label
+      parameters:
+        - in: path
+          name: asset_id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "204": { description: QR label revoked }
+        "404": { description: No active QR label }
+  /api/v1/inventory/assets/{asset_id}/qr/history:
+    get:
+      summary: Read immutable QR issuance and revocation events
+      parameters:
+        - in: path
+          name: asset_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: QR label event history
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AssetQrEvent" }
+  /api/v1/qr/resolve:
+    post:
+      summary: Resolve a QR token to an asset for authenticated staff
+      description: The token is sent in the request body, never in the URL, to avoid leaking it into access logs and referrers.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string, minLength: 32, maxLength: 128 }
+      responses:
+        "200":
+          description: Canonical asset record
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Asset" }
+        "404": { description: QR token is invalid or revoked }
   /api/v1/inventory/assets:
     get:
       summary: Search and list assets
@@ -610,6 +693,33 @@ components:
         revoked_at: { type: [string, "null"], format: date-time }
         revoked_by: { type: [string, "null"], format: uuid }
         revocation_reason: { type: [string, "null"] }
+    AssetQrToken:
+      type: object
+      required: [id, asset_id, created_by, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        asset_id: { type: string, format: uuid }
+        created_by: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        revoked_at: { type: [string, "null"], format: date-time }
+    AssetQrEvent:
+      type: object
+      required: [id, qr_token_id, asset_id, actor_staff_id, action, reason, recorded_at]
+      properties:
+        id: { type: string, format: uuid }
+        qr_token_id: { type: string, format: uuid }
+        asset_id: { type: string, format: uuid }
+        actor_staff_id: { type: string, format: uuid }
+        action: { type: string, enum: [qr.created, qr.revoked] }
+        reason: { type: string }
+        recorded_at: { type: string, format: date-time }
+    IssuedQrLabel:
+      type: object
+      required: [token, qr_token, asset]
+      properties:
+        token: { type: string }
+        qr_token: { $ref: "#/components/schemas/AssetQrToken" }
+        asset: { $ref: "#/components/schemas/Asset" }
     AuditFinding:
       type: object
       required: [id, finding_type, severity, title, description, agent_ids, detected_at]
