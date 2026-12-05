@@ -6,7 +6,8 @@ The initial workspace contains:
 - **sai-kernel** — module manifest registry, deterministic dependency-first startup ordering, capability-policy validation, a bounded in-process event bus, lifecycle contract, and sequential module orchestrator.
 - **sai-server** — executable Axum host with validated configuration, structured tracing, liveness/readiness, and module-status endpoints.
 - **sai-inventory** — PostgreSQL-backed asset records, lifecycle/condition types, validation, search, and transactionally recorded append-only history.
-- **sai-identity** — local staff accounts, Argon2id password verification, revocable hashed sessions, failed-login lockouts, and role policy.
+- **sai-identity** — local staff accounts, Argon2id password verification, revocable hashed sessions, failed-login lockouts, role policy, and immutable staff-administration events.
+- **sai-discovery** — per-device scanner enrollment, revocation, idempotent scan runs, bounded observation batches, and latest-observation projections.
 - **migrations/** — one ordered PostgreSQL migration stream shared by domain repositories, avoiding independent migration histories on the same database.
 
 ## Kernel boundaries
