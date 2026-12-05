@@ -55,6 +55,14 @@ type OperationalTrends = {
   audit: { day: string; high_findings: number; medium_findings: number; low_findings: number; total_findings: number }[];
 };
 
+type SyncStatus = {
+  pending_events: number;
+  archived_events: number;
+  aggregate_streams: number;
+  consumer_checkpoints: number;
+  last_processed_at: string | null;
+};
+
 async function fetchAllAssets(): Promise<Asset[]> {
   const all: Asset[] = [];
   let offset = 0;
@@ -84,6 +92,7 @@ export default function ReportsPage() {
   const [scheduledRuns, setScheduledRuns] = useState<ScheduledReportRun[]>([]);
   const [archiveAccess, setArchiveAccess] = useState<ArchiveAccessEvent[]>([]);
   const [exportHistory, setExportHistory] = useState<ReportExportEvent[]>([]);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [scheduleName, setScheduleName] = useState("Weekly management report");
   const [scheduleInterval, setScheduleInterval] = useState(10080);
   const [scheduleBusy, setScheduleBusy] = useState(false);
@@ -178,6 +187,25 @@ export default function ReportsPage() {
     };
     void refreshSchedules();
     const interval = window.setInterval(() => void refreshSchedules(), 60_000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [staff]);
+
+  useEffect(() => {
+    const canViewSync = staff?.role === "administrator" || staff?.role === "inventory_manager";
+    if (!canViewSync) return;
+    let active = true;
+    const refreshSyncStatus = async () => {
+      try {
+        const response = await fetch("/api/sync/status", { cache: "no-store" });
+        if (!response.ok) return;
+        const status = await response.json() as SyncStatus;
+        if (active) setSyncStatus(status);
+      } catch {
+        // Keep the last successful status visible during transient network failures.
+      }
+    };
+    void refreshSyncStatus();
+    const interval = window.setInterval(() => void refreshSyncStatus(), 15_000);
     return () => { active = false; window.clearInterval(interval); };
   }, [staff]);
 
@@ -384,6 +412,19 @@ export default function ReportsPage() {
       </header>
 
       {error && <p className="form-error no-print" role="alert">{error}</p>}
+      {canManageReports && syncStatus && (
+        <section className="report-section no-print" aria-label="Synchronization pipeline status">
+          <h2>Synchronization pipeline</h2>
+          <p>Transactional domain events awaiting local archive processing and durable consumer checkpoints.</p>
+          <div className="report-summary-grid">
+            <div><span>PENDING EVENTS</span><strong>{syncStatus.pending_events}</strong></div>
+            <div><span>ARCHIVED EVENTS</span><strong>{syncStatus.archived_events}</strong></div>
+            <div><span>AGGREGATE STREAMS</span><strong>{syncStatus.aggregate_streams}</strong></div>
+            <div><span>CONSUMER CHECKPOINTS</span><strong>{syncStatus.consumer_checkpoints}</strong></div>
+          </div>
+          <p className="muted-copy">Last processed: {syncStatus.last_processed_at ? new Date(syncStatus.last_processed_at).toLocaleString() : "No events processed yet"} · Refreshes every 15 seconds.</p>
+        </section>
+      )}
       {loading ? <p className="muted-copy no-print">Preparing the report from current inventory data…</p> : (
         <article className="report-document">
           <header className="report-document-header">
