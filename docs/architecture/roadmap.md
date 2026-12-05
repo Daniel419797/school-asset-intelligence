@@ -106,7 +106,7 @@
 - [x] Emit staff bootstrap, creation, role-change, and deactivation events without credentials or session secrets.
 - [x] Emit audit-run, finding-workflow, duplicate-investigation, and exception events in the originating transaction.
 - [x] Emit report-schedule creation/pause/resume and scheduled-archive events in the originating transaction.
-- [ ] Extend event coverage to notification read receipts and report-export/archive-access records before remote replication.
+- [x] Emit notification read-receipt, report-export, and scheduled-archive access events transactionally.
 - [x] Define optimistic-concurrency conflict policy; preserve conflicts for human review and prohibit automatic last-write-wins or device-driven canonical asset changes.
 - Add authenticated remote access or optional remote sync endpoint only after a school-approved network and identity deployment decision.
 - Test internet outages, reconnects, duplicate delivery, and partial failures.
