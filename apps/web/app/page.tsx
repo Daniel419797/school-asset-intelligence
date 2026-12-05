@@ -290,7 +290,7 @@ export default function HomePage() {
               {!loading && view === "list" && (
                 <div className="table-wrap">
                   <table>
-                    <thead><tr><th>Asset</th><th>Department / location</th><th>Condition</th><th>Lifecycle</th></tr></thead>
+                    <thead><tr><th>Asset</th><th>Department / location</th><th>Condition</th><th>Lifecycle</th><th>Network state</th></tr></thead>
                     <tbody>
                       {visibleNodes.map((node) => (
                         <tr
@@ -309,6 +309,7 @@ export default function HomePage() {
                           <td>{node.department}<small>{node.location}</small></td>
                           <td>{node.condition ? <span className={"status-pill status-" + node.condition}>{node.condition}</span> : <span className="candidate-pill">Unassessed</span>}</td>
                           <td>{node.lifecycle ? node.lifecycle.replace("_", " ") : "Discovered"}</td>
+                          <td><span className={"network-state network-" + (node.discovery_state ?? "unmonitored")}>{(node.discovery_state ?? "unmonitored").replace("_", " ")}</span></td>
                         </tr>
                       ))}
                     </tbody>
