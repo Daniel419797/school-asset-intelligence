@@ -126,6 +126,7 @@ pub struct DeviceObservation {
     pub cpu_name: Option<String>,
     pub memory_bytes: i64,
     pub storage_bytes: i64,
+    #[serde(skip_serializing)]
     pub payload_hash: Vec<u8>,
     pub received_at: DateTime<Utc>,
 }
