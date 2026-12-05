@@ -47,3 +47,13 @@ The agent requires a reachable SAI server for scan-run creation and completion. 
 - Restrict server access to the school LAN/VLAN and use HTTPS on untrusted networks.
 - Do not distribute one enrollment token across multiple computers.
 - Protect the SQLite state file and enrollment token with Windows ACLs.
+
+
+## Windows hardware identity
+
+On Windows, the scanner makes a read-only CIM query against `Win32_ComputerSystem`
+to collect SMBIOS-backed manufacturer and model values. The PowerShell command is
+static and does not interpolate device or user input. If CIM is unavailable, the
+command fails, or firmware returns blank/generic placeholder values, the scanner
+leaves these fields unset rather than guessing. Non-Windows builds leave these
+Windows-specific fields unset.
