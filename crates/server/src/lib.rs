@@ -1160,6 +1160,33 @@ mod tests {
         assert_eq!(snapshot.groups[0].nodes[0].node_kind, "registered_asset");
     }
 
+    #[test]
+    fn constellation_keeps_discovery_candidates_distinct_from_assets() {
+        let candidate = LatestAgentObservation {
+            agent_id: Uuid::new_v4(),
+            agent_name: "CS-LAB-001".into(),
+            department: "Computer Science".into(),
+            location: "ICT Laboratory".into(),
+            observed_at: chrono::Utc::now(),
+            hostname: "CS-LAB-001".into(),
+            manufacturer: None,
+            model: None,
+            os_name: Some("Windows".into()),
+            os_version: Some("11".into()),
+            cpu_name: Some("Test CPU".into()),
+            memory_bytes: 16 * 1024 * 1024 * 1024,
+            storage_bytes: 512 * 1024 * 1024 * 1024,
+            last_seen_at: Some(chrono::Utc::now()),
+        };
+
+        let snapshot = build_constellation(Vec::new(), vec![candidate]);
+        assert_eq!(snapshot.registered_assets, 0);
+        assert_eq!(snapshot.discovered_candidates, 1);
+        assert_eq!(snapshot.groups.len(), 1);
+        assert_eq!(snapshot.groups[0].nodes[0].node_kind, "discovered_candidate");
+        assert!(snapshot.groups[0].nodes[0].asset_code.is_none());
+    }
+
     #[tokio::test]
     async fn auth_endpoint_reports_backend_unavailable_without_database() {
         let response = test_app()
