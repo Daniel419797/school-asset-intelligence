@@ -399,3 +399,11 @@ td small { color: var(--muted); margin-top: 4px; font-size: 9px; }
 }
 
 .report-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.batch-enrollment > p { margin: 0 18px 12px; color: var(--muted); font-size: 10px; line-height: 1.6; }
+.batch-enrollment > p strong { color: var(--text); }
+.batch-token-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; margin-top: 12px; background: var(--line); }
+.batch-token-list > div { display: grid; gap: 4px; padding: 9px; background: var(--panel); }
+.batch-token-list strong { font-size: 10px; }
+.batch-token-list span { color: var(--muted); font-size: 9px; }
+@media (max-width: 620px) { .batch-token-list { grid-template-columns: 1fr; } }
