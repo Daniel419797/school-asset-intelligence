@@ -104,7 +104,7 @@ export default function ReportsPage() {
         finding.detected_at,
       ]),
     ];
-    const csv = "\\uFEFF" + data.map((row) => row.map(escapeCell).join(",")).join("\\r\\n");
+    const csv = "\uFEFF" + data.map((row) => row.map(escapeCell).join(",")).join("\r\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
