@@ -114,8 +114,7 @@ impl IdentityModule {
                 required_capabilities: vec![
                     Capability::ReadConfiguration,
                     Capability::ManageIdentity,
-        Capability::ManageDiscoveryAgents,
-        Capability::ManageDiscoveryAgents,
+                    Capability::ManageDiscoveryAgents,
                 ],
                 dependencies: vec![ModuleId("system".into())],
             },
@@ -1032,6 +1031,7 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
         Capability::RegisterHttpRoutes,
         Capability::WriteInventory,
         Capability::ManageIdentity,
+        Capability::ManageDiscoveryAgents,
     ]
     .into_iter()
     .collect();
