@@ -56,6 +56,9 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
     setQrReason("");
     setQrError("");
     setQrNotice("");
+    setMaintenance([]);
+    setMaintenanceError("");
+    setMaintenanceNotice("");
     fetch("/api/inventory/assets/" + asset.id + "/maintenance", { cache: "no-store" })
       .then(async (response) => response.ok ? (await response.json()) as AssetMaintenanceRecord[] : [])
       .then(setMaintenance)
@@ -167,6 +170,12 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
       }
     }
 
+    const occurredAt = new Date(maintenanceOccurredAt);
+    if (!Number.isFinite(occurredAt.getTime())) {
+      setMaintenanceError("Enter a valid date and time for the work.");
+      return;
+    }
+
     setMaintenanceBusy(true);
     setMaintenanceError("");
     setMaintenanceNotice("");
@@ -181,7 +190,7 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
           vendor: maintenanceVendor.trim() || null,
           cost_minor_units: costMinorUnits,
           currency: "NGN",
-          occurred_at: new Date(maintenanceOccurredAt).toISOString(),
+          occurred_at: occurredAt.toISOString(),
         }),
       });
       const result = await response.json();
