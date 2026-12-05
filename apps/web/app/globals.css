@@ -397,3 +397,5 @@ td small { color: var(--muted); margin-top: 4px; font-size: 9px; }
   .report-section { break-inside: avoid; }
   .report-table { font-size: 8px; }
 }
+
+.report-actions { display: flex; flex-wrap: wrap; gap: 8px; }
