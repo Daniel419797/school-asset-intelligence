@@ -36,10 +36,10 @@
 - [x] Record asset creation, condition changes, and lifecycle changes in the same transaction as the asset mutation; history captures actor, reason, before/after state, and timestamp and is append-only at the database layer.
 - [x] Implement explicit active/in-repair/retired lifecycle transitions, with retired assets terminal in the ordinary workflow.
 - [x] Attribute asset API mutations to the authenticated staff identity; denied-action security event logging remains to be added.
-- [x] Add an authenticated Constellation read-model endpoint grouping persisted registered assets by department and location, with canonical IDs and condition/lifecycle state.
-- [x] Build the initial staff dashboard and interactive visual Constellation with searchable map/list views, asset detail/history, and reason-bearing condition/lifecycle updates. Discovery candidates are rendered by the first discovery integration; audit states depend on the Audit Intelligence module.
+- [x] Add an authenticated Constellation read-model endpoint grouping canonical assets and latest scanner candidates by department/location, with condition/lifecycle and freshness states.
+- [x] Build the initial staff dashboard and interactive visual Constellation with searchable map/list views, asset detail/history, reason-bearing condition/lifecycle updates, unmatched discovery candidates, and linked-device freshness.
 
-**Exit gate:** Authorized staff can create, update, search, and review assets; unauthorized actions are rejected and audited. The Constellation groups persisted assets and opens canonical asset details.
+**Exit gate:** Authorized staff can create, update, search, and review assets; unauthorized actions are rejected and audited. The Constellation groups registered and discovered devices, distinguishes online/stale/missing states, and opens canonical asset details or candidate observation history.
 
 ## M3 — Windows discovery agent
 
@@ -72,12 +72,13 @@
 
 ## M5 — Audit intelligence
 
-- Define audit scope and expected inventory snapshot.
-- Compare scan observations with canonical asset records.
-- Implement explainable findings and confidence levels.
-- Add review, resolution, and exception workflows.
-- Prevent absence from being interpreted as proof of loss.
-- Expose new, duplicate, changed, and not-observed findings as distinct Constellation states with evidence and last-seen context.
+- [x] Define an initial live audit scope across canonical assets, scanner observations, and explicit agent-to-asset links.
+- [x] Compare scan observations with canonical assets through one-to-one, reason-bearing reconciliation links.
+- [x] Compute explainable live findings for new/unmatched devices, repeated hostnames, never-observed agents, stale/missing linked devices, and staff-reported damaged assets.
+- [x] Keep absence as a freshness signal rather than proof of loss; stale begins at 24 hours and missing at seven days.
+- [x] Expose new, stale, missing, and damaged states in the Constellation and audit review page.
+- [ ] Add duplicate-device review, finding acknowledgement/resolution, exception workflows, and persisted audit runs.
+- [ ] Detect changed hardware profiles with an explicit evidence and confidence model.
 
 **Exit gate:** A test dataset containing new, missing, changed, duplicate, and unmatched devices produces correct, explainable findings and corresponding visual states.
 
