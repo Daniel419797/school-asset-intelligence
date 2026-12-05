@@ -74,7 +74,7 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
       const response = await fetch(`/api/inventory/assets/${asset.id}/${path}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(path === "condition" ? { condition: value, reason } : path === "lifecycle" ? { lifecycle: value, reason } : { location: value, reason }),
+        body: JSON.stringify(path === "condition" ? { condition: value, reason, expected_updated_at: asset.updated_at } : path === "lifecycle" ? { lifecycle: value, reason, expected_updated_at: asset.updated_at } : { location: value, reason, expected_updated_at: asset.updated_at }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Update failed.");
