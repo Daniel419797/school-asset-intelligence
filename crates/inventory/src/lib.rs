@@ -196,7 +196,7 @@ impl PgInventoryRepository {
             .max_connections(10)
             .connect(database_url)
             .await?;
-        sqlx::migrate!("./migrations").run(&pool).await?;
+        sqlx::migrate!("../migrations").run(&pool).await?;
         Ok(Self { pool })
     }
 
