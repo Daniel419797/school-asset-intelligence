@@ -221,7 +221,7 @@ impl PgInventoryRepository {
         .bind(input.condition)
         .fetch_one(&mut *transaction)
         .await
-        .map_err(map_database_error)?;
+        .map_err(|error| map_database_error(error, &input.asset_code))?;
 
         let snapshot = serde_json::to_value(&inserted)?;
         insert_history(
@@ -380,15 +380,10 @@ async fn insert_history(
     Ok(())
 }
 
-fn map_database_error(error: sqlx::Error) -> InventoryError {
+fn map_database_error(error: sqlx::Error, asset_code: &str) -> InventoryError {
     if let sqlx::Error::Database(database_error) = &error {
         if database_error.code().as_deref() == Some("23505") {
-            return InventoryError::DuplicateAssetCode(
-                database_error
-                    .constraint()
-                    .unwrap_or("unique asset field")
-                    .to_owned(),
-            );
+            return InventoryError::DuplicateAssetCode(asset_code.to_owned());
         }
     }
     InventoryError::Database(error)
@@ -447,10 +442,14 @@ mod tests {
     }
 
     #[test]
-    fn serializes_condition_as_stable_snake_case() {
+    fn serializes_domain_enums_as_stable_snake_case() {
         assert_eq!(
-            serde_json::to_string(&AssetCondition::Inexistent),
-            Err(serde_json::Error::io(std::io::Error::other("test")))
+            serde_json::to_string(&AssetCondition::Damaged).unwrap(),
+            "\\"damaged\\""
+        );
+        assert_eq!(
+            serde_json::to_string(&AssetLifecycle::InRepair).unwrap(),
+            "\\"in_repair\\""
         );
     }
 }
