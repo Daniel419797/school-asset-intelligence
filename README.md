@@ -4,7 +4,7 @@ A local-first asset inventory and audit platform for schools and other multi-dev
 
 School Asset Intelligence is being designed to make it possible to discover, identify, track, audit, and report on school-owned devices across a local network. Its first deployment target is a school environment with 100+ Windows laptops, shared staff access, and intermittent access to the person responsible for operating the system.
 
-> **Project status:** Early implementation. The Rust contracts, kernel registry, lifecycle orchestrator, event bus, and initial HTTP host are under active development. The PostgreSQL inventory and staff identity foundations, authenticated inventory API, append-only audit history, and first Device Constellation data projection are implemented. The Windows scanner, staff dashboard, QR workflows, audit intelligence, and school deployment remain in progress; this is not production-ready.
+> **Project status:** Early implementation. The Rust contracts, kernel registry, lifecycle orchestrator, event bus, and initial HTTP host are under active development. The PostgreSQL inventory and staff identity foundations, authenticated inventory API, append-only audit history, and first Device Constellation projection are implemented. The initial Next.js staff dashboard now supports sign-in, asset registration, condition/lifecycle updates, search, and the grouped map/list views. The Windows scanner, QR workflows, audit intelligence, and school deployment remain in progress; this is not production-ready.
 
 ## Why this project exists
 
@@ -56,7 +56,7 @@ These are initial choices, subject to validation with working prototypes and dep
 - `docs/architecture/` — system structure and architecture decisions.
 - `docs/engineering/` — module contracts and engineering rules.
 - `docs/security/` — threat model and security requirements.
-- `apps/` — planned user-facing applications.
+- `apps/web/` — Next.js staff dashboard with authenticated Device Constellation and inventory workflows.
 - `crates/` — Rust workspace, shared contracts, kernel, and executable server host.
 - `agents/` — planned device discovery agents.
 - `deploy/` — planned deployment and operations assets.
@@ -86,7 +86,7 @@ To activate CI, connect this GitHub repository to CircleCI and enable the projec
 
 **M2 — Identity, access, inventory, and Constellation foundation (in progress)**
 
-The workspace now contains shared contracts, module registration and capability validation, lifecycle orchestration, an executable Axum host, PostgreSQL inventory persistence, staff identity with hashed bearer sessions, role-protected inventory endpoints, reason-bearing append-only audit history, and a grouped Constellation read model. The server can optionally connect to PostgreSQL at startup and applies a shared ordered migration stream; it binds to loopback by default. See [Architecture overview](docs/architecture/overview.md), the [implementation roadmap](docs/architecture/roadmap.md), and [server instructions](crates/server/README.md).
+The workspace now contains shared contracts, module registration and capability validation, lifecycle orchestration, an executable Axum host, PostgreSQL inventory persistence, staff identity with hashed bearer sessions, role-protected inventory endpoints, reason-bearing append-only audit history, and a grouped Constellation read model. The Next.js dashboard uses an HttpOnly session cookie and a server-side API proxy. The server can optionally connect to PostgreSQL at startup and applies a shared ordered migration stream; it binds to loopback by default. See [Architecture overview](docs/architecture/overview.md), the [implementation roadmap](docs/architecture/roadmap.md), and [server instructions](crates/server/README.md).
 
 ## Data and privacy
 
