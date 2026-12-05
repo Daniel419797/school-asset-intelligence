@@ -768,6 +768,7 @@ impl PgDiscoveryRepository {
                FROM discovery_scan_runs scan
                WHERE discovery_scan_jobs.id = $1 AND discovery_scan_jobs.agent_id = $2
                  AND discovery_scan_jobs.status = 'leased'
+                 AND discovery_scan_jobs.lease_expires_at > NOW()
                  AND scan.id = $3 AND scan.agent_id = $2
                  AND scan.status IN ('completed', 'partial')
                RETURNING discovery_scan_jobs.id, discovery_scan_jobs.batch_id, discovery_scan_jobs.agent_id,
