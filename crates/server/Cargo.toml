@@ -13,6 +13,7 @@ sai-contracts = { path = "../contracts" }
 sai-inventory = { path = "../inventory" }
 sai-identity = { path = "../identity" }
 sai-discovery = { path = "../discovery" }
+sai-audit = { path = "../audit" }
 sai-kernel = { path = "../kernel" }
 serde.workspace = true
 serde_json = "1"
