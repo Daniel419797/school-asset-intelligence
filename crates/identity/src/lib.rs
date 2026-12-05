@@ -365,6 +365,9 @@ impl PgIdentityRepository {
         }
         validate_reason(reason)?;
         let mut transaction = self.pool.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(781234902)")
+            .execute(&mut *transaction)
+            .await?;
         let previous = sqlx::query_as::<_, StaffUserSummary>(
             r#"
             SELECT id, email, display_name, role, active, created_at, updated_at
@@ -734,6 +737,13 @@ mod tests {
     fn enforces_password_minimum_length() {
         assert!(validate_password("short").is_err());
         assert!(validate_password("a sufficiently long passphrase").is_ok());
+    }
+
+    #[test]
+    fn audit_reasons_are_required_and_bounded() {
+        assert!(validate_reason(" ").is_err());
+        assert!(validate_reason(&"x".repeat(501)).is_err());
+        assert!(validate_reason("Staff onboarding").is_ok());
     }
 
     #[test]
