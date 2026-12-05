@@ -30,6 +30,8 @@ pub enum OrchestratorError {
     Initialization { module_id: String, source: ModuleError },
     #[error("module {module_id} failed during startup: {source}")]
     Startup { module_id: String, source: ModuleError },
+    #[error("module orchestrator has already attempted startup")]
+    AlreadyStarted,
     #[error("module {module_id} failed during shutdown: {source}")]
     Shutdown { module_id: String, source: ModuleError },
 }
@@ -39,6 +41,7 @@ pub struct ModuleOrchestrator {
     order: Vec<ModuleId>,
     states: HashMap<ModuleId, ModuleState>,
     health_messages: HashMap<ModuleId, Option<String>>,
+    startup_attempted: bool,
 }
 
 impl ModuleOrchestrator {
@@ -67,12 +70,17 @@ impl ModuleOrchestrator {
             .collect();
         let health_messages = order.iter().cloned().map(|id| (id, None)).collect();
 
-        Ok(Self { modules: by_id, order, states, health_messages })
+        Ok(Self { modules: by_id, order, states, health_messages, startup_attempted: false })
     }
 
     /// Initialize every module in dependency order, then start every module
     /// in the same order. A failure triggers best-effort reverse cleanup.
     pub async fn start(&mut self) -> Result<(), OrchestratorError> {
+        if self.startup_attempted {
+            return Err(OrchestratorError::AlreadyStarted);
+        }
+        self.startup_attempted = true;
+
         for id in self.order.clone() {
             self.states.insert(id.clone(), ModuleState::Initializing);
             let result = self.modules.get_mut(&id).expect("validated module exists").initialize().await;
@@ -120,7 +128,11 @@ impl ModuleOrchestrator {
             .await;
 
         self.health_messages.insert(id.clone(), health.message);
-        if self.states.get(id) == Some(&ModuleState::Ready)
+        if matches!(self.states.get(id), Some(ModuleState::Ready | ModuleState::Degraded))
+            && health.state == ModuleState::Failed
+        {
+            self.states.insert(id.clone(), ModuleState::Failed);
+        } else if self.states.get(id) == Some(&ModuleState::Ready)
             && health.state == ModuleState::Degraded
         {
             self.states.insert(id.clone(), ModuleState::Degraded);
@@ -260,6 +272,7 @@ mod tests {
         ).unwrap();
 
         assert!(orchestrator.start().await.is_err());
+        assert!(matches!(orchestrator.start().await, Err(OrchestratorError::AlreadyStarted)));
         assert_eq!(*events.lock().unwrap(), vec![
             "init:inventory", "init:audit", "start:inventory", "start:audit", "stop:inventory",
         ]);
