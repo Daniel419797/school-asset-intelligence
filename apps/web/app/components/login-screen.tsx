@@ -1,8 +1,9 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import type { Staff } from "@/lib/types";
 
-type Props = { onSignedIn: (staff: { id: string; email: string; display_name: string; role: string }) => void };
+type Props = { onSignedIn: (staff: Staff) => void };
 
 export function LoginScreen({ onSignedIn }: Props) {
   const [email, setEmail] = useState("");
