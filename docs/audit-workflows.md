@@ -79,3 +79,16 @@ Every actual transition records the staff actor, action, reason, and timestamp. 
 ## Current boundary
 
 This is the persistence and API foundation. The staff audit page still needs to surface saved runs and review state/history in its interface. Duplicate-device investigation and exception handling remain separate follow-up work. Full CircleCI validation is intentionally deferred until the build-first phase is complete.
+
+## Staff dashboard
+
+The `/audit` page provides:
+
+- A live findings view and a selector for the 50 most recent persisted runs.
+- Snapshot creation for administrators and inventory managers.
+- Historical evidence retrieval without recomputing the selected run.
+- Finding status and latest review reason.
+- Role-gated acknowledgement, resolution, and reopening controls.
+- Append-only review history, including actor ID, action, reason, and timestamp.
+
+Live findings are read-only until saved as an audit run. This ensures that every review action is attached to a durable finding key and a persisted evidence record. The dashboard uses same-origin Next.js API proxies; the backend staff session remains in the HttpOnly cookie and is not exposed to browser JavaScript.
