@@ -1551,19 +1551,39 @@ impl PgAuditRepository {
         input: CreateScheduledReportSchedule,
     ) -> Result<ScheduledReportSchedule, AuditError> {
         input.validate()?;
-        Ok(sqlx::query_as::<_, ScheduledReportSchedule>(
+        let id = Uuid::new_v4();
+        let mut transaction = self.pool.begin().await?;
+        let schedule = sqlx::query_as::<_, ScheduledReportSchedule>(
             r#"INSERT INTO scheduled_report_schedules
                  (id, name, interval_minutes, created_by_staff_id, next_run_at)
                VALUES ($1, $2, $3, $4, NOW())
                RETURNING id, name, interval_minutes, enabled, created_by_staff_id,
-                         created_at, updated_at, next_run_at, last_run_at"#,
+                         created_at, updated_at, next_run_at, last_run_at"#
         )
-        .bind(Uuid::new_v4())
+        .bind(id)
         .bind(input.name.trim())
         .bind(input.interval_minutes)
         .bind(actor_staff_id)
-        .fetch_one(&self.pool)
-        .await?)
+        .fetch_one(&mut *transaction)
+        .await?;
+
+        sai_sync::append_event(
+            &mut transaction,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "report_schedule".into(),
+                aggregate_id: id,
+                event_type: "reports.schedule_created".into(),
+                schema_version: 1,
+                actor_kind: "staff".into(),
+                actor_id: Some(actor_staff_id),
+                causation_id: None,
+                correlation_id: Some(id),
+                payload: serde_json::to_value(&schedule)?,
+            },
+        ).await?;
+
+        transaction.commit().await?;
+        Ok(schedule)
     }
 
     pub async fn list_report_schedules(&self) -> Result<Vec<ScheduledReportSchedule>, AuditError> {
@@ -1581,19 +1601,41 @@ impl PgAuditRepository {
         &self,
         schedule_id: Uuid,
         enabled: bool,
+        actor_staff_id: Uuid,
     ) -> Result<Option<ScheduledReportSchedule>, AuditError> {
-        Ok(sqlx::query_as::<_, ScheduledReportSchedule>(
+        let mut transaction = self.pool.begin().await?;
+        let schedule = sqlx::query_as::<_, ScheduledReportSchedule>(
             r#"UPDATE scheduled_report_schedules
                SET enabled = $2, updated_at = NOW(),
                    next_run_at = CASE WHEN $2 THEN NOW() ELSE next_run_at END
                WHERE id = $1
                RETURNING id, name, interval_minutes, enabled, created_by_staff_id,
-                         created_at, updated_at, next_run_at, last_run_at"#,
+                         created_at, updated_at, next_run_at, last_run_at"#
         )
         .bind(schedule_id)
         .bind(enabled)
-        .fetch_optional(&self.pool)
-        .await?)
+        .fetch_optional(&mut *transaction)
+        .await?;
+
+        if let Some(schedule) = &schedule {
+            sai_sync::append_event(
+                &mut transaction,
+                sai_sync::NewDomainEvent {
+                    aggregate_type: "report_schedule".into(),
+                    aggregate_id: schedule_id,
+                    event_type: if enabled { "reports.schedule_enabled" } else { "reports.schedule_paused" }.into(),
+                    schema_version: 1,
+                    actor_kind: "staff".into(),
+                    actor_id: Some(actor_staff_id),
+                    causation_id: None,
+                    correlation_id: Some(schedule_id),
+                    payload: serde_json::to_value(schedule)?,
+                },
+            ).await?;
+        }
+
+        transaction.commit().await?;
+        Ok(schedule)
     }
 
     pub async fn list_report_runs(&self, limit: i64) -> Result<Vec<ScheduledReportRunSummary>, AuditError> {
@@ -1756,6 +1798,22 @@ impl PgAuditRepository {
         .bind(completed_at)
         .execute(&mut *transaction)
         .await?;
+
+        sai_sync::append_event(
+            &mut transaction,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "report_schedule".into(),
+                aggregate_id: schedule.id,
+                event_type: "reports.scheduled_run_archived".into(),
+                schema_version: 1,
+                actor_kind: "system".into(),
+                actor_id: None,
+                causation_id: Some(run_id),
+                correlation_id: Some(schedule.id),
+                payload: serde_json::to_value(&row)?,
+            },
+        ).await?;
+
         transaction.commit().await?;
         Ok(Some(row))
     }
