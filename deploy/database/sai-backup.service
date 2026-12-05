@@ -1,0 +1,21 @@
+[Unit]
+Description=School Asset Intelligence PostgreSQL backup
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=sai-backup
+Group=sai-backup
+UMask=0077
+Environment=PGSERVICE=sai-backup
+Environment=PGSERVICEFILE=/etc/sai/pg_service.conf
+Environment=PGPASSFILE=/etc/sai/pgpass
+Environment=SAI_BACKUP_DIR=/var/backups/school-asset-intelligence
+Environment=SAI_BACKUP_RETENTION_DAYS=30
+ExecStart=/bin/bash /opt/school-asset-intelligence/deploy/database/backup-sai-postgres.sh
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/backups/school-asset-intelligence
