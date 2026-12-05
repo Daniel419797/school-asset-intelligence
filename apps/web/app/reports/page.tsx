@@ -84,6 +84,37 @@ export default function ReportsPage() {
     return assets.map((asset) => ({ ...asset, networkState: network.get(asset.id) ?? "unmonitored" }));
   }, [assets, snapshot]);
 
+  function downloadAuditCsv() {
+    const findings = audit?.findings ?? [];
+    if (findings.length === 0) return;
+    const headers = ["finding_id", "finding_type", "severity", "title", "description", "asset_id", "asset_code", "agent_ids", "hostname", "detected_at"];
+    const escapeCell = (value: unknown) => '"' + String(value ?? "").replaceAll('"', '""') + '"';
+    const data = [
+      headers,
+      ...findings.map((finding) => [
+        finding.id,
+        finding.finding_type,
+        finding.severity,
+        finding.title,
+        finding.description,
+        finding.asset_id,
+        finding.asset_code,
+        finding.agent_ids.join("; "),
+        finding.hostname,
+        finding.detected_at,
+      ]),
+    ];
+    const csv = "\\uFEFF" + data.map((row) => row.map(escapeCell).join(",")).join("\\r\\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "school-asset-audit-findings-" + new Date().toISOString().slice(0, 10) + ".csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
   function downloadCsv() {
     const headers = ["asset_code", "name", "category", "department", "location", "condition", "lifecycle", "network_state", "updated_at"];
     const escapeCell = (value: unknown) => '"' + String(value ?? "").replaceAll('"', '""') + '"';
@@ -133,7 +164,7 @@ export default function ReportsPage() {
     <main className="staff-page report-page">
       <header className="staff-page-header no-print">
         <div><a href="/">← Back to inventory</a><p className="eyebrow">INVENTORY CONTROL / REPORTING</p><h1>Inventory report</h1><p>Print-ready snapshot of registered devices, network freshness, and current audit findings.</p></div>
-        <div className="report-actions"><button className="secondary-button" onClick={downloadCsv} disabled={loading || rows.length === 0}>Download CSV</button><button className="primary-button" onClick={() => window.print()} disabled={loading || rows.length === 0}>Print / Save as PDF</button></div>
+        <div className="report-actions"><button className="secondary-button" onClick={downloadCsv} disabled={loading || rows.length === 0}>Asset CSV</button><button className="secondary-button" onClick={downloadAuditCsv} disabled={loading || (audit?.findings.length ?? 0) === 0}>Audit CSV</button><button className="primary-button" onClick={() => window.print()} disabled={loading || rows.length === 0}>Print / Save as PDF</button></div>
       </header>
 
       {error && <p className="form-error no-print" role="alert">{error}</p>}
