@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { ServiceWorkerRegister } from "./components/service-worker-register";
+import { OfflineSyncManager } from "./components/offline-sync-manager";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -17,7 +18,7 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body><ServiceWorkerRegister />{children}</body>
+      <body><ServiceWorkerRegister /><OfflineSyncManager />{children}</body>
     </html>
   );
 }
