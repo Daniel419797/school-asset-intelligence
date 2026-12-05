@@ -22,6 +22,8 @@ pub enum DiscoveryError {
     Unauthorized,
     #[error("agent was not found")]
     AgentNotFound,
+    #[error("inventory asset was not found")]
+    AssetNotFound,
     #[error("scan run was not found")]
     ScanNotFound,
     #[error("scan run is already closed")]
@@ -557,6 +559,15 @@ impl PgDiscoveryRepository {
         .await?;
         if active_agent.is_none() {
             return Err(DiscoveryError::AgentNotFound);
+        }
+        let existing_asset: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM inventory_assets WHERE id = $1 FOR SHARE",
+        )
+        .bind(asset_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        if existing_asset.is_none() {
+            return Err(DiscoveryError::AssetNotFound);
         }
 
         let link = sqlx::query_as::<_, AgentAssetLink>(
