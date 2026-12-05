@@ -40,3 +40,5 @@ Thumbs.db
 # Test and coverage output
 coverage/
 *.profraw
+
+agents/target/
