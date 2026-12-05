@@ -115,7 +115,7 @@
 - [x] Add immutable maintenance and repair records with work type, description, performer/vendor, date, optional cost, authenticated APIs, and asset-detail history.
 - [x] Add a persistent staff inbox for high/medium audit findings, per-user read receipts, related asset/agent links, and role-controlled acknowledgement/resolution through append-only finding history.
 - [x] Add daily lifecycle-transition and latest-per-day audit-finding trend views to management reporting.
-- [ ] Add scheduled report generation, archival, and report access auditing.
+- [x] Add persistent interval-based scheduled report generation, immutable JSON archives, per-retrieval access history, and audited archive downloads.
 - [ ] Add Constellation overview summaries and links to evidence-based reports.
 
 **Exit gate:** Management can generate reproducible reports whose figures can be traced to source records and audit scopes.
