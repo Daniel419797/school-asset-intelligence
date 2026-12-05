@@ -110,7 +110,7 @@
 - [x] Add a print-ready inventory and audit management report that staff can save as PDF from the browser.
 - [x] Add a controlled-field CSV export for the asset register.
 - [ ] Add export audit events and CSV exports for audit findings.
-- [ ] Add maintenance and repair records.
+- [x] Add immutable maintenance and repair records with work type, description, performer/vendor, date, optional cost, authenticated APIs, and asset-detail history.
 - [ ] Add actionable notifications.
 - [ ] Add asset lifecycle and audit trend views.
 - [ ] Add scheduled report generation, archival, and report access auditing.
