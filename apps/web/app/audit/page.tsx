@@ -412,6 +412,8 @@ export default function AuditPage() {
             <option value="low">Low severity</option>
             <option value="new_device">New devices</option>
             <option value="possible_duplicate_hostname">Possible duplicates</option>
+            <option value="similar_hardware_profile">Similar hardware profiles</option>
+            <option value="hardware_profile_changed">Hardware profile changes</option>
             <option value="stale_device">Stale devices</option>
             <option value="missing_device">Missing devices</option>
             <option value="damaged_asset">Damaged assets</option>
