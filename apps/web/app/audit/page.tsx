@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
   AuditFinding,
+  DuplicateInvestigation,
   AuditFindingEvent,
   AuditFindingWorkflow,
   AuditRunDetail,
@@ -22,6 +23,11 @@ export default function AuditPage() {
   const [selectedRun, setSelectedRun] = useState<AuditRunDetail | null>(null);
   const [workflows, setWorkflows] = useState<WorkflowMap>({});
   const [history, setHistory] = useState<HistoryMap>({});
+  const [duplicateReviews, setDuplicateReviews] = useState<Record<string, DuplicateInvestigation | null>>({});
+  const [duplicateClassifications, setDuplicateClassifications] = useState<Record<string, string>>({});
+  const [duplicateReasons, setDuplicateReasons] = useState<Record<string, string>>({});
+  const [duplicateFollowUps, setDuplicateFollowUps] = useState<Record<string, string>>({});
+  const [busyDuplicate, setBusyDuplicate] = useState<string | null>(null);
   const [expandedHistory, setExpandedHistory] = useState<string | null>(null);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -52,6 +58,17 @@ export default function AuditPage() {
       }
     }));
     setWorkflows(Object.fromEntries(entries));
+    const duplicateEntries = await Promise.all(findings
+      .filter((finding) => finding.finding_type === "possible_duplicate_hostname" || finding.finding_type === "similar_hardware_profile")
+      .map(async (finding) => {
+        try {
+          const response = await fetch("/api/audit/duplicates/" + encodeURIComponent(finding.id), { cache: "no-store" });
+          return [finding.id, response.ok ? await response.json() as DuplicateInvestigation | null : null] as const;
+        } catch {
+          return [finding.id, null] as const;
+        }
+      }));
+    setDuplicateReviews(Object.fromEntries(duplicateEntries));
   }, []);
 
   const loadLive = useCallback(async () => {
@@ -164,6 +181,45 @@ export default function AuditPage() {
     }
   }
 
+  async function submitDuplicateReview(finding: AuditFinding) {
+    const classification = duplicateClassifications[finding.id] ?? "physical_inspection_required";
+    const reason = (duplicateReasons[finding.id] ?? "").trim();
+    const followUp = duplicateFollowUps[finding.id] ?? "";
+    if (!reason) {
+      setError("Enter the evidence and reason for this duplicate-device decision.");
+      return;
+    }
+    if (classification === "physical_inspection_required" && !followUp) {
+      setError("Set a follow-up date for the required physical inspection.");
+      return;
+    }
+    setBusyDuplicate(finding.id);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/audit/duplicates/review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          finding_key: finding.id,
+          classification,
+          status: classification === "physical_inspection_required" ? "follow_up_required" : "reviewed",
+          reason,
+          follow_up_at: classification === "physical_inspection_required" ? new Date(followUp).toISOString() : null,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Unable to save duplicate investigation.");
+      setDuplicateReviews((current) => ({ ...current, [finding.id]: result as DuplicateInvestigation }));
+      setDuplicateReasons((current) => ({ ...current, [finding.id]: "" }));
+      setNotice("Duplicate-device investigation saved. No devices were merged.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to save duplicate investigation.");
+    } finally {
+      setBusyDuplicate(null);
+    }
+  }
+
   async function loadHistory(findingKey: string) {
     const response = await fetch("/api/audit/findings/" + encodeURIComponent(findingKey) + "/history", { cache: "no-store" });
     const result = await response.json();
@@ -266,6 +322,36 @@ export default function AuditPage() {
                 </div>
                 <h3>{finding.title}</h3>
                 <p>{finding.description}</p>
+                {(finding.finding_type === "possible_duplicate_hostname" || finding.finding_type === "similar_hardware_profile") && (
+                  <section className="audit-duplicate-review">
+                    <strong>Duplicate-device investigation</strong>
+                    {duplicateReviews[finding.id] && (
+                      <p className="audit-review-note">
+                        Decision: {duplicateReviews[finding.id]?.classification.replaceAll("_", " ")} · {duplicateReviews[finding.id]?.status.replaceAll("_", " ")}
+                        {duplicateReviews[finding.id]?.follow_up_at ? " · Follow-up " + new Date(duplicateReviews[finding.id]!.follow_up_at!).toLocaleString() : ""}
+                        <br />{duplicateReviews[finding.id]?.reason}
+                      </p>
+                    )}
+                    {canAcknowledge ? (
+                      <div className="audit-review-controls">
+                        <label className="audit-reason-label">
+                          <span>Investigation outcome</span>
+                          <select value={duplicateClassifications[finding.id] ?? "physical_inspection_required"} onChange={(event) => setDuplicateClassifications((current) => ({ ...current, [finding.id]: event.target.value }))}>
+                            <option value="physical_inspection_required">Physical inspection required</option>
+                            <option value="same_physical_device">Same physical device</option>
+                            <option value="distinct_devices">Distinct physical devices</option>
+                            <option value="false_positive">False positive</option>
+                          </select>
+                        </label>
+                        {(duplicateClassifications[finding.id] ?? "physical_inspection_required") === "physical_inspection_required" && (
+                          <label className="audit-reason-label"><span>Follow-up date</span><input type="datetime-local" value={duplicateFollowUps[finding.id] ?? ""} onChange={(event) => setDuplicateFollowUps((current) => ({ ...current, [finding.id]: event.target.value }))} /></label>
+                        )}
+                        <label className="audit-reason-label"><span>Evidence and decision reason</span><textarea rows={2} maxLength={500} value={duplicateReasons[finding.id] ?? ""} onChange={(event) => setDuplicateReasons((current) => ({ ...current, [finding.id]: event.target.value }))} placeholder="Describe what was verified and how…" /></label>
+                        <button className="secondary-button" disabled={busyDuplicate === finding.id} onClick={() => void submitDuplicateReview(finding)}>{busyDuplicate === finding.id ? "Saving investigation…" : "Save investigation"}</button>
+                      </div>
+                    ) : <p className="muted-copy">Your role can view this candidate but cannot record an investigation.</p>}
+                  </section>
+                )}
                 <div className="audit-identifiers">
                   {finding.asset_code && <span>Asset: {finding.asset_code}</span>}
                   {finding.hostname && <span>Host: {finding.hostname}</span>}
