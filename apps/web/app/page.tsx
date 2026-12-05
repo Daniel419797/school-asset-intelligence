@@ -26,6 +26,7 @@ export default function HomePage() {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
   const [activeScanRuns, setActiveScanRuns] = useState<ScanRunSummary[]>([]);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
   const hadActiveScan = useRef(false);
 
   const loadWorkspace = useCallback(async () => {
@@ -60,6 +61,24 @@ export default function HomePage() {
   useEffect(() => {
     if (staff) void loadWorkspace();
   }, [staff, loadWorkspace]);
+
+  useEffect(() => {
+    if (!staff) return;
+    let active = true;
+    const refreshUnread = async () => {
+      try {
+        const response = await fetch("/api/notifications?limit=100", { cache: "no-store" });
+        if (!response.ok) return;
+        const notifications = await response.json() as { read_at: string | null }[];
+        if (active) setUnreadNotifications(notifications.filter((item) => !item.read_at).length);
+      } catch {
+        // The inbox remains available even if its badge count cannot refresh.
+      }
+    };
+    void refreshUnread();
+    const interval = window.setInterval(() => void refreshUnread(), 30_000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [staff]);
 
   useEffect(() => {
     if (!staff) return;
@@ -298,7 +317,7 @@ export default function HomePage() {
             <button className="nav-item" onClick={() => setView("list")}><span className="nav-symbol">▤</span>Asset register</button>
             {staff.role === "administrator" && <a className="nav-item" href="/staff"><span className="nav-symbol">♙</span>Staff access</a>}
             <a className="nav-item" href="/audit"><span className="nav-symbol">▤</span>Audit findings</a>
-            <a className="nav-item" href="/notifications"><span className="nav-symbol">♧</span>Notifications</a>
+            <a className="nav-item" href="/notifications"><span className="nav-symbol">♧</span>Notifications{unreadNotifications > 0 && <span className="nav-count">{unreadNotifications > 99 ? "99+" : unreadNotifications}</span>}</a>
             <a className="nav-item" href="/scans"><span className="nav-symbol">⌁</span>Scan activity</a>
             <a className="nav-item" href="/scan"><span className="nav-symbol">▦</span>QR field scanner</a>
             <a className="nav-item" href="/reports"><span className="nav-symbol">▧</span>Reports</a>
