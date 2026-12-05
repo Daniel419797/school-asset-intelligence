@@ -54,6 +54,18 @@ struct NewDeviceRow {
 }
 
 #[derive(Debug, FromRow)]
+struct DuplicateProfileRow {
+    profile_key: String,
+    manufacturer: Option<String>,
+    model: Option<String>,
+    cpu_name: Option<String>,
+    memory_bytes: i64,
+    storage_bytes: i64,
+    agent_ids: Vec<Uuid>,
+    hostnames: Vec<String>,
+}
+
+#[derive(Debug, FromRow)]
 struct LinkedDeviceRow {
     asset_id: Uuid,
     asset_code: String,
@@ -133,6 +145,77 @@ impl PgAuditRepository {
                 asset_code: None,
                 agent_ids: duplicate.agent_ids,
                 hostname: Some(duplicate.hostname),
+                detected_at: generated_at,
+            });
+        }
+
+        // Similar hardware specifications are a review signal, never proof
+        // that two physical devices are duplicates.
+        let duplicate_profiles = sqlx::query_as::<_, DuplicateProfileRow>(
+            r#"
+            WITH latest AS (
+                SELECT DISTINCT ON (a.id)
+                       a.id AS agent_id,
+                       o.hostname,
+                       NULLIF(LOWER(BTRIM(o.manufacturer)), '') AS manufacturer_key,
+                       NULLIF(LOWER(BTRIM(o.model)), '') AS model_key,
+                       NULLIF(LOWER(BTRIM(o.cpu_name)), '') AS cpu_key,
+                       o.manufacturer,
+                       o.model,
+                       o.cpu_name,
+                       o.memory_bytes,
+                       o.storage_bytes
+                FROM discovery_agents a
+                JOIN device_observations o ON o.agent_id = a.id
+                WHERE a.revoked_at IS NULL
+                ORDER BY a.id, o.observed_at DESC, o.received_at DESC
+            )
+            SELECT
+                CONCAT_WS('|',
+                    COALESCE(manufacturer_key, ''),
+                    COALESCE(model_key, ''),
+                    COALESCE(cpu_key, ''),
+                    memory_bytes::text,
+                    storage_bytes::text
+                ) AS profile_key,
+                MIN(manufacturer) AS manufacturer,
+                MIN(model) AS model,
+                MIN(cpu_name) AS cpu_name,
+                memory_bytes,
+                storage_bytes,
+                ARRAY_AGG(agent_id ORDER BY agent_id) AS agent_ids,
+                ARRAY_AGG(hostname ORDER BY hostname) AS hostnames
+            FROM latest
+            WHERE (model_key IS NOT NULL OR cpu_key IS NOT NULL)
+              AND memory_bytes > 0
+              AND storage_bytes > 0
+            GROUP BY manufacturer_key, model_key, cpu_key, memory_bytes, storage_bytes
+            HAVING COUNT(*) > 1
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        for profile in duplicate_profiles {
+            findings.push(AuditFinding {
+                id: format!("similar-hardware-profile:{}", profile.profile_key),
+                finding_type: "similar_hardware_profile".into(),
+                severity: "low".into(),
+                title: "Multiple devices share a hardware profile".into(),
+                description: format!(
+                    "{} scanner agents report a similar hardware profile (manufacturer: {}, model: {}, CPU: {}, memory: {} bytes, storage: {} bytes). This is a review candidate only; common school device models can legitimately share specifications. Hostnames: {}.",
+                    profile.agent_ids.len(),
+                    profile.manufacturer.as_deref().unwrap_or("unknown"),
+                    profile.model.as_deref().unwrap_or("unknown"),
+                    profile.cpu_name.as_deref().unwrap_or("unknown"),
+                    profile.memory_bytes,
+                    profile.storage_bytes,
+                    profile.hostnames.join(", ")
+                ),
+                asset_id: None,
+                asset_code: None,
+                agent_ids: profile.agent_ids,
+                hostname: profile.hostnames.first().cloned(),
                 detected_at: generated_at,
             });
         }
