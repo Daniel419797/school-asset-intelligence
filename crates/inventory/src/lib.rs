@@ -344,6 +344,21 @@ impl PgInventoryRepository {
         )
         .await?;
 
+        sai_sync::append_event(
+            &mut transaction,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "asset".into(),
+                aggregate_id: inserted.id,
+                event_type: "asset.created".into(),
+                schema_version: 1,
+                actor_kind: actor_kind_name(actor.kind).into(),
+                actor_id: actor.id,
+                causation_id: None,
+                correlation_id: None,
+                payload: serde_json::to_value(&inserted)?,
+            },
+        ).await?;
+
         transaction.commit().await?;
         Ok(inserted)
     }
@@ -467,6 +482,21 @@ impl PgInventoryRepository {
         )
         .await?;
 
+        sai_sync::append_event(
+            &mut transaction,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "asset".into(),
+                aggregate_id: id,
+                event_type: "asset.condition_changed".into(),
+                schema_version: 1,
+                actor_kind: actor_kind_name(actor.kind).into(),
+                actor_id: actor.id,
+                causation_id: Some(mutation_id),
+                correlation_id: Some(mutation_id),
+                payload: serde_json::to_value(&updated)?,
+            },
+        ).await?;
+
         store_mutation_receipt(&mut transaction, staff_id, "condition", mutation_id, id, &request_hash, &updated).await?;
         transaction.commit().await?;
         Ok(updated)
@@ -544,6 +574,21 @@ impl PgInventoryRepository {
             serde_json::to_value(&updated)?,
         )
         .await?;
+
+        sai_sync::append_event(
+            &mut transaction,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "asset".into(),
+                aggregate_id: id,
+                event_type: "asset.location_changed".into(),
+                schema_version: 1,
+                actor_kind: actor_kind_name(actor.kind).into(),
+                actor_id: actor.id,
+                causation_id: Some(mutation_id),
+                correlation_id: Some(mutation_id),
+                payload: serde_json::to_value(&updated)?,
+            },
+        ).await?;
 
         store_mutation_receipt(&mut transaction, staff_id, "location", mutation_id, id, &request_hash, &updated).await?;
         transaction.commit().await?;
@@ -627,6 +672,21 @@ impl PgInventoryRepository {
             serde_json::to_value(&updated)?,
         )
         .await?;
+
+        sai_sync::append_event(
+            &mut transaction,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "asset".into(),
+                aggregate_id: id,
+                event_type: "asset.lifecycle_changed".into(),
+                schema_version: 1,
+                actor_kind: actor_kind_name(actor.kind).into(),
+                actor_id: actor.id,
+                causation_id: Some(mutation_id),
+                correlation_id: Some(mutation_id),
+                payload: serde_json::to_value(&updated)?,
+            },
+        ).await?;
 
         store_mutation_receipt(&mut transaction, staff_id, "lifecycle", mutation_id, id, &request_hash, &updated).await?;
         transaction.commit().await?;
@@ -817,8 +877,18 @@ impl PgInventoryRepository {
         recorded_by_staff_id: Uuid,
     ) -> Result<AssetMaintenanceRecord, InventoryError> {
         input.validate()?;
-        self.get_asset(asset_id).await?;
-        Ok(sqlx::query_as::<_, AssetMaintenanceRecord>(
+        let mut transaction = self.pool.begin().await?;
+        let asset = sqlx::query_as::<_, Asset>(
+            r#"SELECT id, asset_code, name, category, manufacturer, model,
+                      department, location, condition, lifecycle, created_at, updated_at
+               FROM inventory_assets WHERE id = $1 FOR UPDATE"#
+        )
+        .bind(asset_id)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or(InventoryError::NotFound(asset_id))?;
+
+        let record = sqlx::query_as::<_, AssetMaintenanceRecord>(
             r#"INSERT INTO asset_maintenance_records (
                    id, asset_id, maintenance_type, description, performed_by,
                    vendor, cost_minor_units, currency, occurred_at, recorded_by_staff_id
@@ -838,8 +908,26 @@ impl PgInventoryRepository {
         .bind(input.currency)
         .bind(input.occurred_at)
         .bind(recorded_by_staff_id)
-        .fetch_one(&self.pool)
-        .await?)
+        .fetch_one(&mut *transaction)
+        .await?;
+
+        sai_sync::append_event(
+            &mut transaction,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "asset".into(),
+                aggregate_id: asset_id,
+                event_type: "asset.maintenance_recorded".into(),
+                schema_version: 1,
+                actor_kind: "staff".into(),
+                actor_id: Some(recorded_by_staff_id),
+                causation_id: Some(record.id),
+                correlation_id: Some(asset_id),
+                payload: serde_json::json!({ "asset": asset, "maintenance": record }),
+            },
+        ).await?;
+
+        transaction.commit().await?;
+        Ok(record)
     }
 
     pub async fn maintenance_history(
@@ -875,6 +963,14 @@ impl PgInventoryRepository {
         .bind(id)
         .fetch_all(&self.pool)
         .await?)
+    }
+}
+
+fn actor_kind_name(kind: ActorKind) -> &'static str {
+    match kind {
+        ActorKind::System => "system",
+        ActorKind::Staff => "staff",
+        ActorKind::Agent => "agent",
     }
 }
 
