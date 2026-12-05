@@ -164,6 +164,10 @@ impl PgAuditRepository {
         }
 
         let mut transaction = self.pool.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 781234903))")
+            .bind(key)
+            .execute(&mut *transaction)
+            .await?;
         let current = sqlx::query_as::<_, AuditFindingWorkflow>(
             r#"
             SELECT finding_key, status, updated_by_staff_id, updated_at, latest_reason
