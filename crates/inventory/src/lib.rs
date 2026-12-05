@@ -452,9 +452,9 @@ impl PgInventoryRepository {
             id,
             actor,
             "asset.location_changed",
+            reason.trim(),
             Some(serde_json::to_value(previous)?),
             serde_json::to_value(&updated)?,
-            reason.trim(),
         )
         .await?;
 
