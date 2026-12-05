@@ -100,10 +100,10 @@
 
 - [x] Record the single-authority LAN topology, client queue boundaries, delivery semantics, trust boundaries, and future remote-replication constraints in [the synchronization architecture](synchronization.md).
 - [x] Implement server-enforced idempotency receipts for PWA mutation IDs, atomically committed with condition, lifecycle, and location changes.
-- [x] Implement transactional domain-event outbox for canonical asset and accepted scanner-observation changes.
+- [x] Implement transactional domain-event outbox for asset creation/updates, maintenance, QR credential metadata, scanner enrollment/revocation/linking, scan lifecycle, and accepted observations.
 - [x] Add immutable consumer inbox receipts, payload-hash deduplication, per-aggregate checkpoints, and a multi-instance-safe local archive consumer.
 - [x] Expose authenticated synchronization backlog status for inventory managers and administrators.
-- [ ] Extend event coverage to identity administration, QR credentials, agent administration/linking, audit decisions, and report scheduling before remote replication.
+- [ ] Extend event coverage to staff administration, audit decisions/investigations, and report scheduling before remote replication.
 - [x] Define optimistic-concurrency conflict policy; preserve conflicts for human review and prohibit automatic last-write-wins or device-driven canonical asset changes.
 - Add authenticated remote access or optional remote sync endpoint only after a school-approved network and identity deployment decision.
 - Test internet outages, reconnects, duplicate delivery, and partial failures.
