@@ -17,7 +17,7 @@ The first schema intentionally excludes serial numbers, MAC addresses, hardware 
 
 The crate uses the ordered shared SQL migration stream under `crates/migrations/`. Connect with `PgInventoryRepository::connect`; this creates a bounded connection pool and applies pending migrations.
 
-The repository supports asset creation, lookup, paginated search, condition changes, lifecycle transitions, and history retrieval. Mutation commands require a non-empty reason so the audit timeline captures why a change was made. Lifecycle transitions are validated in the domain layer; a retired asset cannot be reactivated through the ordinary workflow. API authentication and actor attribution must be supplied by the server layer before staff-facing write endpoints are exposed.
+The repository supports asset creation, lookup, paginated search, condition changes, lifecycle transitions, history retrieval, and revocable opaque QR tokens. QR token hashes are stored server-side; raw tokens are returned once and are never included in access URLs. Issuance, replacement, and revocation write immutable reason-bearing events. Mutation commands require a non-empty reason so the audit timeline captures why a change was made. Lifecycle transitions are validated in the domain layer; a retired asset cannot be reactivated through the ordinary workflow. API authentication and actor attribution must be supplied by the server layer before staff-facing write endpoints are exposed.
 
 ## Current boundary
 
