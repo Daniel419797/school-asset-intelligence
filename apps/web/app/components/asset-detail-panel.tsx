@@ -92,6 +92,7 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
     setNotice("");
 
     const mutation = {
+      id: crypto.randomUUID(),
       asset_id: selectedAsset.id,
       kind: path,
       value,
@@ -119,10 +120,10 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
           path === "condition"
-            ? { condition: value, reason: mutation.reason, expected_updated_at: selectedAsset.updated_at }
+            ? { mutation_id: mutation.id, condition: value, reason: mutation.reason, expected_updated_at: selectedAsset.updated_at }
             : path === "lifecycle"
-              ? { lifecycle: value, reason: mutation.reason, expected_updated_at: selectedAsset.updated_at }
-              : { location: value, reason: mutation.reason, expected_updated_at: selectedAsset.updated_at },
+              ? { mutation_id: mutation.id, lifecycle: value, reason: mutation.reason, expected_updated_at: selectedAsset.updated_at }
+              : { mutation_id: mutation.id, location: value, reason: mutation.reason, expected_updated_at: selectedAsset.updated_at },
         ),
       });
 
