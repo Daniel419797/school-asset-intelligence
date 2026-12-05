@@ -191,14 +191,18 @@ export default function ReportsPage() {
     return assets.map((asset) => ({ ...asset, networkState: network.get(asset.id) ?? "unmonitored" }));
   }, [assets, snapshot]);
 
-  async function recordExport(exportType: "asset_csv" | "audit_csv" | "management_pdf" | "scheduled_archive_json", recordCount: number) {
+  async function recordExport(
+    exportType: "asset_csv" | "audit_csv" | "management_pdf" | "scheduled_archive_json",
+    recordCount: number,
+    filters: Record<string, unknown> = { scope: "current_report_snapshot", generated_at: generatedAt },
+  ) {
     const response = await fetch("/api/reports/exports", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         export_type: exportType,
         record_count: recordCount,
-        filters: { scope: "current_report_snapshot", generated_at: generatedAt },
+        filters,
       }),
     });
     if (!response.ok) throw new Error("The export could not be audited. No file was generated.");
@@ -256,7 +260,7 @@ export default function ReportsPage() {
       const response = await fetch("/api/reports/scheduled-runs/" + encodeURIComponent(run.id), { cache: "no-store" });
       const archive = await response.json();
       if (!response.ok) throw new Error(archive.error ?? "Unable to retrieve archived report.");
-      await recordExport("scheduled_archive_json", 1);
+      await recordExport("scheduled_archive_json", 1, { scope: "scheduled_report_archive", report_run_id: run.id });
       const blob = new Blob([JSON.stringify(archive, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
