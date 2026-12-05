@@ -843,6 +843,15 @@ impl PgInventoryRepository {
     ) -> Result<(), InventoryError> {
         validate_required("QR revocation reason", reason, 500)?;
         let mut transaction = self.pool.begin().await?;
+        let asset_exists: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM inventory_assets WHERE id = $1 FOR UPDATE"
+        )
+        .bind(asset_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        if asset_exists.is_none() {
+            return Err(InventoryError::NotFound(asset_id));
+        }
         let token_id: Uuid = sqlx::query_scalar(
             r#"
             UPDATE inventory_asset_qr_tokens
