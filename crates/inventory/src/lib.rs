@@ -4,8 +4,11 @@
 //! It deliberately excludes automatic hardware identity matching; discovery
 //! evidence will be reconciled with assets by the audit-intelligence module.
 
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use chrono::{DateTime, Utc};
+use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sqlx::{postgres::PgPoolOptions, FromRow, PgPool};
 use uuid::Uuid;
 
@@ -25,6 +28,10 @@ pub enum InventoryError {
     Migration(#[from] sqlx::migrate::MigrateError),
     #[error("asset history serialization failed: {0}")]
     Serialization(#[from] serde_json::Error),
+    #[error("QR token is invalid or revoked")]
+    InvalidQrToken,
+    #[error("asset has no active QR token")]
+    QrTokenNotFound,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
@@ -183,6 +190,33 @@ pub struct AssetHistoryEntry {
     pub reason: String,
     pub previous_state: Option<serde_json::Value>,
     pub new_state: serde_json::Value,
+    pub recorded_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct AssetQrToken {
+    pub id: Uuid,
+    pub asset_id: Uuid,
+    pub created_by: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub revoked_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct IssuedQrLabel {
+    pub token: String,
+    pub qr_token: AssetQrToken,
+    pub asset: Asset,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct AssetQrEvent {
+    pub id: Uuid,
+    pub qr_token_id: Uuid,
+    pub asset_id: Uuid,
+    pub actor_staff_id: Uuid,
+    pub action: String,
+    pub reason: String,
     pub recorded_at: DateTime<Utc>,
 }
 
@@ -433,6 +467,183 @@ impl PgInventoryRepository {
         Ok(updated)
     }
 
+    pub async fn issue_qr_token(
+        &self,
+        asset_id: Uuid,
+        actor_staff_id: Uuid,
+        reason: &str,
+    ) -> Result<IssuedQrLabel, InventoryError> {
+        validate_required("QR issuance reason", reason, 500)?;
+        let mut random = [0_u8; 32];
+        OsRng.fill_bytes(&mut random);
+        let token = URL_SAFE_NO_PAD.encode(random);
+        let token_hash = Sha256::digest(token.as_bytes()).to_vec();
+
+        let mut transaction = self.pool.begin().await?;
+        let asset = sqlx::query_as::<_, Asset>(
+            r#"
+            SELECT id, asset_code, name, category, manufacturer, model,
+                   department, location, condition, lifecycle, created_at, updated_at
+            FROM inventory_assets
+            WHERE id = $1
+            FOR UPDATE
+            "#,
+        )
+        .bind(asset_id)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or(InventoryError::NotFound(asset_id))?;
+
+        let previous_token: Option<Uuid> = sqlx::query_scalar(
+            r#"
+            UPDATE inventory_asset_qr_tokens
+            SET revoked_at = NOW(), revoked_by = $2, revocation_reason = $3
+            WHERE asset_id = $1 AND revoked_at IS NULL
+            RETURNING id
+            "#,
+        )
+        .bind(asset_id)
+        .bind(actor_staff_id)
+        .bind(reason.trim())
+        .fetch_optional(&mut *transaction)
+        .await?;
+
+        if let Some(previous_id) = previous_token {
+            insert_qr_event(
+                &mut transaction,
+                previous_id,
+                asset_id,
+                actor_staff_id,
+                "qr.revoked",
+                reason.trim(),
+            )
+            .await?;
+        }
+
+        let qr_token = sqlx::query_as::<_, AssetQrToken>(
+            r#"
+            INSERT INTO inventory_asset_qr_tokens (id, asset_id, token_hash, created_by)
+            VALUES ($1, $2, $3, $4)
+            RETURNING id, asset_id, created_by, created_at, revoked_at
+            "#,
+        )
+        .bind(Uuid::new_v4())
+        .bind(asset_id)
+        .bind(token_hash)
+        .bind(actor_staff_id)
+        .fetch_one(&mut *transaction)
+        .await?;
+
+        insert_qr_event(
+            &mut transaction,
+            qr_token.id,
+            asset_id,
+            actor_staff_id,
+            "qr.created",
+            reason.trim(),
+        )
+        .await?;
+
+        transaction.commit().await?;
+        Ok(IssuedQrLabel {
+            token,
+            qr_token,
+            asset,
+        })
+    }
+
+    pub async fn resolve_qr_token(&self, token: &str) -> Result<Asset, InventoryError> {
+        if !(32..=128).contains(&token.len()) {
+            return Err(InventoryError::InvalidQrToken);
+        }
+        let token_hash = Sha256::digest(token.as_bytes()).to_vec();
+        sqlx::query_as::<_, Asset>(
+            r#"
+            SELECT asset.id, asset.asset_code, asset.name, asset.category,
+                   asset.manufacturer, asset.model, asset.department, asset.location,
+                   asset.condition, asset.lifecycle, asset.created_at, asset.updated_at
+            FROM inventory_asset_qr_tokens qr
+            JOIN inventory_assets asset ON asset.id = qr.asset_id
+            WHERE qr.token_hash = $1 AND qr.revoked_at IS NULL
+            "#,
+        )
+        .bind(token_hash)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(InventoryError::InvalidQrToken)
+    }
+
+    pub async fn active_qr_token(
+        &self,
+        asset_id: Uuid,
+    ) -> Result<Option<AssetQrToken>, InventoryError> {
+        Ok(sqlx::query_as::<_, AssetQrToken>(
+            r#"
+            SELECT id, asset_id, created_by, created_at, revoked_at
+            FROM inventory_asset_qr_tokens
+            WHERE asset_id = $1 AND revoked_at IS NULL
+            "#,
+        )
+        .bind(asset_id)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    pub async fn revoke_qr_token(
+        &self,
+        asset_id: Uuid,
+        actor_staff_id: Uuid,
+        reason: &str,
+    ) -> Result<(), InventoryError> {
+        validate_required("QR revocation reason", reason, 500)?;
+        let mut transaction = self.pool.begin().await?;
+        let token_id: Uuid = sqlx::query_scalar(
+            r#"
+            UPDATE inventory_asset_qr_tokens
+            SET revoked_at = NOW(), revoked_by = $2, revocation_reason = $3
+            WHERE asset_id = $1 AND revoked_at IS NULL
+            RETURNING id
+            "#,
+        )
+        .bind(asset_id)
+        .bind(actor_staff_id)
+        .bind(reason.trim())
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or(InventoryError::QrTokenNotFound)?;
+
+        insert_qr_event(
+            &mut transaction,
+            token_id,
+            asset_id,
+            actor_staff_id,
+            "qr.revoked",
+            reason.trim(),
+        )
+        .await?;
+
+        transaction.commit().await?;
+        Ok(())
+    }
+
+    pub async fn qr_history(
+        &self,
+        asset_id: Uuid,
+    ) -> Result<Vec<AssetQrEvent>, InventoryError> {
+        self.get_asset(asset_id).await?;
+        Ok(sqlx::query_as::<_, AssetQrEvent>(
+            r#"
+            SELECT id, qr_token_id, asset_id, actor_staff_id, action, reason, recorded_at
+            FROM inventory_asset_qr_events
+            WHERE asset_id = $1
+            ORDER BY recorded_at DESC, id DESC
+            "#,
+        )
+        .bind(asset_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
     pub async fn history(&self, id: Uuid) -> Result<Vec<AssetHistoryEntry>, InventoryError> {
         // Confirm the asset exists so an empty history is not confused with an unknown ID.
         self.get_asset(id).await?;
@@ -476,6 +687,33 @@ async fn insert_history(
     .bind(reason)
     .bind(previous_state)
     .bind(new_state)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
+async fn insert_qr_event(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    qr_token_id: Uuid,
+    asset_id: Uuid,
+    actor_staff_id: Uuid,
+    action: &str,
+    reason: &str,
+) -> Result<(), InventoryError> {
+    sqlx::query(
+        r#"
+        INSERT INTO inventory_asset_qr_events (
+            id, qr_token_id, asset_id, actor_staff_id, action, reason
+        )
+        VALUES ($1, $2, $3, $4, $5, $6)
+        "#,
+    )
+    .bind(Uuid::new_v4())
+    .bind(qr_token_id)
+    .bind(asset_id)
+    .bind(actor_staff_id)
+    .bind(action)
+    .bind(reason)
     .execute(&mut **transaction)
     .await?;
     Ok(())
