@@ -24,6 +24,10 @@ if (-not (Test-Path -LiteralPath $CredentialsCsv)) {
 if (-not (Test-Path -LiteralPath $PackagePath)) {
     throw "Scanner executable not found: $PackagePath"
 }
+$runnerSource = Join-Path $PSScriptRoot "Run-SaiScanner.ps1"
+if (-not (Test-Path -LiteralPath $runnerSource)) {
+    throw "Scheduled-task runner script not found: $runnerSource"
+}
 
 $devices = Import-Csv -LiteralPath $CredentialsCsv
 if ($devices.Count -eq 0) {
@@ -44,32 +48,43 @@ $results = foreach ($device in $devices) {
         }
 
         $session = New-PSSession -ComputerName $device.ComputerName -ErrorAction Stop
-        $remotePackage = Invoke-Command -Session $session -ScriptBlock {
+        $remotePaths = Invoke-Command -Session $session -ScriptBlock {
             $incomingDirectory = Join-Path $env:ProgramData "SchoolAssetIntelligence"
             New-Item -ItemType Directory -Force -Path $incomingDirectory | Out-Null
-            Join-Path $incomingDirectory ("incoming-" + [Guid]::NewGuid().ToString("N") + ".exe")
+            [pscustomobject]@{
+                Package = Join-Path $incomingDirectory ("incoming-" + [Guid]::NewGuid().ToString("N") + ".exe")
+                Runner = Join-Path $incomingDirectory "Run-SaiScanner.ps1"
+            }
         }
+        $remotePackage = $remotePaths.Package
+        $remoteRunner = $remotePaths.Runner
         Copy-Item -LiteralPath $PackagePath -Destination $remotePackage -ToSession $session -Force
+        Copy-Item -LiteralPath $runnerSource -Destination $remoteRunner -ToSession $session -Force
 
         $message = Invoke-Command -Session $session -ArgumentList @(
             $remotePackage,
+            $remoteRunner,
             $ServerUrl,
             $TaskName,
             [bool]$AllowInsecureLan,
             [string]$device.AgentToken
         ) -ScriptBlock {
-            param($Package, $ApiUrl, $ScheduledTaskName, $PermitHttp, $OneTimeToken)
+            param($Package, $Runner, $ApiUrl, $ScheduledTaskName, $PermitHttp, $OneTimeToken)
             $ErrorActionPreference = "Stop"
 
             $installDirectory = Join-Path $env:ProgramFiles "SchoolAssetIntelligence"
             $dataDirectory = Join-Path $env:ProgramData "SchoolAssetIntelligence"
             $executable = Join-Path $installDirectory "sai-scanner.exe"
+            $runnerPath = Join-Path $installDirectory "Run-SaiScanner.ps1"
             $tokenFile = Join-Path $dataDirectory "agent-token.dpapi"
             $queueFile = Join-Path $dataDirectory "queue.sqlite"
+            $configPath = Join-Path $dataDirectory "scanner-config.json"
 
             New-Item -ItemType Directory -Force -Path $installDirectory, $dataDirectory | Out-Null
             Copy-Item -LiteralPath $Package -Destination $executable -Force
+            Copy-Item -LiteralPath $Runner -Destination $runnerPath -Force
             Remove-Item -LiteralPath $Package -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $Runner -Force -ErrorAction SilentlyContinue
 
             $acl = New-Object System.Security.AccessControl.DirectorySecurity
             $acl.SetAccessRuleProtection($true, $false)
@@ -99,12 +114,22 @@ $results = foreach ($device in $devices) {
                 $env:SAI_ALLOW_INSECURE_LAN = $null
             }
 
+            $scannerConfig = [ordered]@{
+                server_url = $ApiUrl
+                token_file = $tokenFile
+                queue_file = $queueFile
+                allow_insecure_lan = [bool]$PermitHttp
+            }
+            $scannerConfig | ConvertTo-Json -Compress | Set-Content -LiteralPath $configPath -Encoding UTF8
+
             $OneTimeToken | & $executable provision-stdin
             if ($LASTEXITCODE -ne 0) {
                 throw "DPAPI token provisioning failed with exit code $LASTEXITCODE"
             }
 
-            $action = New-ScheduledTaskAction -Execute $executable -Argument "scan"
+            $powershell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+            $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $runnerPath + '"'
+            $action = New-ScheduledTaskAction -Execute $powershell -Argument $arguments
             $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Hours 6) -RepetitionDuration (New-TimeSpan -Days 3650)
             $taskPrincipal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
             $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -MultipleInstances IgnoreNew
