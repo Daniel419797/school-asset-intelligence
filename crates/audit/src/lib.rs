@@ -1658,7 +1658,7 @@ impl PgAuditRepository {
 
         sqlx::query(
             r#"UPDATE scheduled_report_schedules
-               SET next_run_at = GREATEST(NOW(), $2) + ($3::int * INTERVAL '1 minute'),
+               SET next_run_at = GREATEST(clock_timestamp(), $2) + ($3::int * INTERVAL '1 minute'),
                    last_run_at = $4, updated_at = NOW()
                WHERE id = $1"#,
         )
