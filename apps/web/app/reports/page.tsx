@@ -468,7 +468,7 @@ export default function ReportsPage() {
               <thead><tr><th>Name</th><th>Frequency</th><th>Status</th><th>Next run (UTC)</th><th>Last run</th>{canManageReports && <th>Control</th>}</tr></thead>
               <tbody>{reportSchedules.map((schedule) => <tr key={schedule.id}>
                 <td>{schedule.name}</td><td>{schedule.interval_minutes === 1440 ? "Daily" : schedule.interval_minutes === 10080 ? "Weekly" : schedule.interval_minutes + " min"}</td>
-                <td>{schedule.enabled ? "Enabled" : "Paused"}</td><td>{new Date(schedule.next_run_at).toLocaleString()}</td>
+                <td>{schedule.enabled ? "Enabled" : "Paused"}</td><td>{new Date(schedule.next_run_at).toLocaleString(undefined, { timeZone: "UTC" })}</td>
                 <td>{schedule.last_run_at ? new Date(schedule.last_run_at).toLocaleString() : "Not run yet"}</td>
                 {canManageReports && <td><button className="secondary-button" disabled={scheduleBusy} onClick={() => void toggleSchedule(schedule)}>{schedule.enabled ? "Pause" : "Resume"}</button></td>}
               </tr>)}</tbody>
