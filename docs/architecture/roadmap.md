@@ -67,7 +67,8 @@
 - [x] Render printable physical asset labels in the staff dashboard.
 - [x] Resolve QR scans through a URL fragment and authenticated POST body so the bearer token is not sent in the URL or access logs.
 - [x] Publish an installable PWA manifest, app icon, service-worker shell cache, and fragment-based QR resolution compatible with the phone camera.
-- [ ] Add an in-app camera scanner and a durable offline mobile edit queue.
+- [x] Add an in-app camera QR scanner with authenticated token resolution and manual-entry fallback.
+- [ ] Add a durable offline mobile edit queue.
 - [ ] Support controlled mobile edits, condition reports, and location updates.
 - [x] Record QR issuance and revocation actors, reasons, and timestamps.
 - [x] Refresh canonical asset and Constellation state after authorized condition/location changes.
