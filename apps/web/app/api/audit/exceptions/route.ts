@@ -1,4 +1,4 @@
-import { forwardBackend } from "../../../_lib/proxy";
+import { forwardBackend } from "../../_lib/proxy";
 
 export async function POST(request: Request) {
   return forwardBackend(request, "/api/v1/audit/exceptions");
