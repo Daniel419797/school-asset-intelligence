@@ -951,7 +951,7 @@ impl PgAuditRepository {
                       created_at, updated_at, expires_at, revoked_at,
                       (status = 'active' AND expires_at > NOW()) AS is_active
             "#
-        ).bind(key).bind(reason).bind(actor_staff_id).bind(expires_at)
+        ).bind(key).bind(reason).bind(actor_staff_id).bind(expires_at.clone())
          .fetch_one(&mut *tx).await?;
         sqlx::query(
             "INSERT INTO audit_finding_exception_events (id, finding_key, actor_staff_id, action, reason, expires_at) VALUES ($1, $2, $3, $4, $5, $6)"
