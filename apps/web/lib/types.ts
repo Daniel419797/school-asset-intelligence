@@ -164,3 +164,24 @@ export type AuditFindingEvent = {
   reason: string;
   recorded_at: string;
 };
+
+export type DuplicateInvestigation = {
+  finding_key: string;
+  classification: "same_physical_device" | "distinct_devices" | "false_positive" | "physical_inspection_required";
+  status: "reviewed" | "follow_up_required";
+  reviewed_by_staff_id: string;
+  reviewed_at: string;
+  reason: string;
+  follow_up_at: string | null;
+};
+
+export type DuplicateInvestigationEvent = {
+  id: string;
+  finding_key: string;
+  actor_staff_id: string;
+  classification: DuplicateInvestigation["classification"];
+  status: DuplicateInvestigation["status"];
+  reason: string;
+  follow_up_at: string | null;
+  recorded_at: string;
+};
