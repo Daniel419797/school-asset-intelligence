@@ -211,7 +211,7 @@ impl PgIdentityRepository {
             "#,
         )
         .bind(Uuid::new_v4())
-        .bind(email)
+        .bind(&email)
         .bind(display_name.trim())
         .bind(password_hash)
         .execute(&mut *transaction)
