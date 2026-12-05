@@ -1,0 +1,165 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import type { Asset, AuditSummary, ConstellationSnapshot, Staff } from "@/lib/types";
+
+type ReportRow = Asset & { networkState: string };
+
+async function fetchAllAssets(): Promise<Asset[]> {
+  const all: Asset[] = [];
+  let offset = 0;
+  while (offset < 10_000) {
+    const response = await fetch("/api/inventory/assets?limit=200&offset=" + offset, { cache: "no-store" });
+    if (!response.ok) throw new Error("Unable to load inventory records for the report.");
+    const page = (await response.json()) as Asset[];
+    all.push(...page);
+    if (page.length < 200) break;
+    offset += page.length;
+  }
+  return all;
+}
+
+export default function ReportsPage() {
+  const [staff, setStaff] = useState<Staff | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [assets, setAssets] = useState<Asset[]>([]);
+  const [snapshot, setSnapshot] = useState<ConstellationSnapshot | null>(null);
+  const [audit, setAudit] = useState<AuditSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [generatedAt, setGeneratedAt] = useState("");
+
+  useEffect(() => {
+    fetch("/api/session/me", { cache: "no-store" })
+      .then(async (response) => response.ok ? (await response.json()) as Staff : null)
+      .then(setStaff)
+      .catch(() => setStaff(null))
+      .finally(() => setAuthLoading(false));
+  }, []);
+
+  useEffect(() => {
+    if (!staff) {
+      setLoading(false);
+      return;
+    }
+    let active = true;
+    async function load() {
+      setLoading(true);
+      setError("");
+      try {
+        const [assetRows, constellationResponse, auditResponse] = await Promise.all([
+          fetchAllAssets(),
+          fetch("/api/constellation", { cache: "no-store" }),
+          fetch("/api/audit/findings", { cache: "no-store" }),
+        ]);
+        if (!constellationResponse.ok || !auditResponse.ok) {
+          throw new Error("Unable to load the current Constellation or audit snapshot.");
+        }
+        const [constellation, auditSnapshot] = await Promise.all([
+          constellationResponse.json() as Promise<ConstellationSnapshot>,
+          auditResponse.json() as Promise<AuditSummary>,
+        ]);
+        if (!active) return;
+        setAssets(assetRows);
+        setSnapshot(constellation);
+        setAudit(auditSnapshot);
+        setGeneratedAt(new Date().toLocaleString());
+      } catch (caught) {
+        if (active) setError(caught instanceof Error ? caught.message : "Unable to generate report.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void load();
+    return () => { active = false; };
+  }, [staff]);
+
+  const rows = useMemo<ReportRow[]>(() => {
+    const network = new Map<string, string>();
+    for (const group of snapshot?.groups ?? []) {
+      for (const node of group.nodes) {
+        if (node.node_kind === "registered_asset") network.set(node.id, node.discovery_state ?? "unmonitored");
+      }
+    }
+    return assets.map((asset) => ({ ...asset, networkState: network.get(asset.id) ?? "unmonitored" }));
+  }, [assets, snapshot]);
+
+  const departments = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const asset of assets) counts.set(asset.department, (counts.get(asset.department) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [assets]);
+
+  const conditions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const asset of assets) counts.set(asset.condition, (counts.get(asset.condition) ?? 0) + 1);
+    return counts;
+  }, [assets]);
+
+  if (authLoading) return <main className="staff-page"><p>Checking session…</p></main>;
+  if (!staff) return <main className="staff-page"><a href="/">← Return to sign in</a><p>Sign in to generate inventory reports.</p></main>;
+
+  return (
+    <main className="staff-page report-page">
+      <header className="staff-page-header no-print">
+        <div><a href="/">← Back to inventory</a><p className="eyebrow">INVENTORY CONTROL / REPORTING</p><h1>Inventory report</h1><p>Print-ready snapshot of registered devices, network freshness, and current audit findings.</p></div>
+        <button className="primary-button" onClick={() => window.print()} disabled={loading || rows.length === 0}>Print / Save as PDF</button>
+      </header>
+
+      {error && <p className="form-error no-print" role="alert">{error}</p>}
+      {loading ? <p className="muted-copy no-print">Preparing the report from current inventory data…</p> : (
+        <article className="report-document">
+          <header className="report-document-header">
+            <div><p className="eyebrow">SCHOOL ASSET INTELLIGENCE</p><h1>Institutional device inventory</h1><p>Management snapshot · Generated {generatedAt}</p></div>
+            <div className="report-document-mark">SAI</div>
+          </header>
+
+          <section className="report-kpis">
+            <div><span>REGISTERED ASSETS</span><strong>{assets.length}</strong></div>
+            <div><span>NEW DISCOVERIES</span><strong>{snapshot?.discovered_candidates ?? 0}</strong></div>
+            <div><span>MISSING</span><strong>{snapshot?.missing_devices ?? 0}</strong></div>
+            <div><span>STALE</span><strong>{snapshot?.stale_devices ?? 0}</strong></div>
+            <div><span>DAMAGED</span><strong>{conditions.get("damaged") ?? 0}</strong></div>
+            <div><span>OPEN FINDINGS</span><strong>{audit?.total_findings ?? 0}</strong></div>
+          </section>
+
+          <section className="report-section">
+            <h2>Condition summary</h2>
+            <div className="report-summary-grid">
+              {["good", "fair", "poor", "damaged"].map((condition) => (
+                <div key={condition}><span>{condition}</span><strong>{conditions.get(condition) ?? 0}</strong></div>
+              ))}
+            </div>
+          </section>
+
+          <section className="report-section">
+            <h2>Assets by department</h2>
+            <table className="report-table">
+              <thead><tr><th>Department</th><th>Registered devices</th></tr></thead>
+              <tbody>{departments.map(([department, count]) => <tr key={department}><td>{department}</td><td>{count}</td></tr>)}</tbody>
+            </table>
+          </section>
+
+          <section className="report-section">
+            <h2>Current audit findings</h2>
+            <table className="report-table">
+              <thead><tr><th>Severity</th><th>Finding</th><th>Asset / host</th><th>Details</th></tr></thead>
+              <tbody>{(audit?.findings ?? []).map((finding) => <tr key={finding.id}><td>{finding.severity.toUpperCase()}</td><td>{finding.finding_type.replaceAll("_", " ")}</td><td>{finding.asset_code ?? finding.hostname ?? "—"}</td><td>{finding.description}</td></tr>)}</tbody>
+            </table>
+            {(audit?.findings.length ?? 0) === 0 && <p>No current audit findings.</p>}
+          </section>
+
+          <section className="report-section">
+            <h2>Asset register</h2>
+            <table className="report-table">
+              <thead><tr><th>Asset code</th><th>Name</th><th>Department</th><th>Location</th><th>Condition</th><th>Lifecycle</th><th>Network state</th></tr></thead>
+              <tbody>{rows.map((asset) => <tr key={asset.id}><td>{asset.asset_code}</td><td>{asset.name}</td><td>{asset.department}</td><td>{asset.location}</td><td>{asset.condition}</td><td>{asset.lifecycle.replace("_", " ")}</td><td>{asset.networkState.replace("_", " ")}</td></tr>)}</tbody>
+            </table>
+          </section>
+
+          <footer className="report-footer">Generated by School Asset Intelligence · Freshness thresholds: stale after 24 hours; missing after seven days. Absence is a review signal, not proof of loss.</footer>
+        </article>
+      )}
+    </main>
+  );
+}
