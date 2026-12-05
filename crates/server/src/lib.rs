@@ -285,7 +285,7 @@ struct LoginRequest {
 struct LoginResponse {
     access_token: String,
     token_type: &'static str,
-    expires_at: chrono::DateTime<chrono::Utc>,
+    expires_at: String,
     staff: StaffPrincipal,
 }
 
@@ -294,7 +294,7 @@ impl From<IssuedSession> for LoginResponse {
         Self {
             access_token: session.token,
             token_type: "Bearer",
-            expires_at: session.expires_at,
+            expires_at: session.expires_at.to_rfc3339(),
             staff: session.principal,
         }
     }
