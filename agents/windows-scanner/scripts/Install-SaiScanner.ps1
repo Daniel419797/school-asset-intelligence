@@ -22,6 +22,9 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 $installDirectory = Join-Path $env:ProgramFiles "SchoolAssetIntelligence"
 $dataDirectory = Join-Path $env:ProgramData "SchoolAssetIntelligence"
 $executable = Join-Path $installDirectory "sai-scanner.exe"
+$runnerSource = Join-Path $PSScriptRoot "Run-SaiScanner.ps1"
+$runnerPath = Join-Path $installDirectory "Run-SaiScanner.ps1"
+$configPath = Join-Path $dataDirectory "scanner-config.json"
 $tokenFile = Join-Path $dataDirectory "agent-token.dpapi"
 $queueFile = Join-Path $dataDirectory "queue.sqlite"
 
@@ -36,6 +39,10 @@ if ($PackageSource -match '^https://') {
 if (-not (Test-Path -LiteralPath $executable)) {
     throw "Scanner executable was not copied to $executable"
 }
+if (-not (Test-Path -LiteralPath $runnerSource)) {
+    throw "Scheduled-task runner script was not found: $runnerSource"
+}
+Copy-Item -LiteralPath $runnerSource -Destination $runnerPath -Force
 
 # Protect the data directory so only SYSTEM and local administrators can read
 # the machine-scoped DPAPI token and the local discovery outbox.
@@ -66,13 +73,23 @@ if ($AllowInsecureLan) {
     $env:SAI_ALLOW_INSECURE_LAN = $null
 }
 
+$scannerConfig = [ordered]@{
+    server_url = $ServerUrl
+    token_file = $tokenFile
+    queue_file = $queueFile
+    allow_insecure_lan = [bool]$AllowInsecureLan
+}
+$scannerConfig | ConvertTo-Json -Compress | Set-Content -LiteralPath $configPath -Encoding UTF8
+
 Write-Host "Provisioning the scanner credential. The token input is hidden."
 & $executable provision
 if ($LASTEXITCODE -ne 0) {
     throw "Token provisioning failed with exit code $LASTEXITCODE"
 }
 
-$action = New-ScheduledTaskAction -Execute $executable -Argument "scan"
+$powershell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+$arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $runnerPath + '"'
+$action = New-ScheduledTaskAction -Execute $powershell -Argument $arguments
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Hours 6) -RepetitionDuration (New-TimeSpan -Days 3650)
 $taskPrincipal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -MultipleInstances IgnoreNew
