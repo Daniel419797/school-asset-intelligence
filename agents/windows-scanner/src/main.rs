@@ -1,7 +1,7 @@
 use std::{
     env,
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::Duration,
 };
 
@@ -182,12 +182,22 @@ fn load_config() -> Result<Config> {
     let insecure_lan_allowed = env::var("SAI_ALLOW_INSECURE_LAN")
         .map(|value| value.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
+    if server_url.scheme() != "https" && server_url.scheme() != "http" {
+        bail!("SAI_SERVER_URL must use HTTPS or HTTP");
+    }
     if server_url.scheme() != "https" && !is_loopback && !insecure_lan_allowed {
         bail!("plain HTTP is disabled for LAN hosts; use HTTPS or explicitly set SAI_ALLOW_INSECURE_LAN=true on a trusted isolated test network");
     }
+    if !server_url.username().is_empty()
+        || server_url.password().is_some()
+        || server_url.query().is_some()
+        || server_url.fragment().is_some()
+    {
+        bail!("SAI_SERVER_URL must not contain credentials, query parameters, or a fragment");
+    }
 
     let agent_token = load_agent_token()?;
-    if agent_token.len() < 32 || agent_token.len() > 128 {
+    if !(32..=128).contains(&agent_token.len()) {
         bail!("SAI_AGENT_TOKEN has an invalid length");
     }
 
@@ -240,7 +250,7 @@ fn load_agent_token() -> Result<String> {
 
 fn provision_token() -> Result<()> {
     let token = rpassword::prompt_password("Paste the one-time scanner agent token: ")?;
-    if token.len() < 32 || token.len() > 128 {
+    if !(32..=128).contains(&token.len()) {
         bail!("agent token has an invalid length");
     }
     let protected = token_protection::protect(token.as_bytes())?;
@@ -262,7 +272,7 @@ fn endpoint(base: &Url, path: &str) -> Result<Url> {
     Ok(url)
 }
 
-fn open_queue(path: &PathBuf) -> Result<Connection> {
+fn open_queue(path: &Path) -> Result<Connection> {
     if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
         fs::create_dir_all(parent)
             .with_context(|| format!("could not create queue directory {}", parent.display()))?;
