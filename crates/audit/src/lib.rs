@@ -19,6 +19,10 @@ pub enum AuditError {
     InvalidWorkflowTransition,
     #[error("audit finding was not found in a persisted run")]
     FindingNotFound,
+    #[error("invalid duplicate investigation input")]
+    InvalidInvestigationInput,
+    #[error("finding is not a duplicate-device candidate")]
+    NotDuplicateFinding,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -702,5 +706,113 @@ mod tests {
     fn severity_sorting_prioritizes_high_findings() {
         assert!(severity_rank("high") < severity_rank("medium"));
         assert!(severity_rank("medium") < severity_rank("low"));
+    }
+}
+
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct DuplicateInvestigation {
+    pub finding_key: String,
+    pub classification: String,
+    pub status: String,
+    pub reviewed_by_staff_id: Uuid,
+    pub reviewed_at: DateTime<Utc>,
+    pub reason: String,
+    pub follow_up_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct DuplicateInvestigationEvent {
+    pub id: Uuid,
+    pub finding_key: String,
+    pub actor_staff_id: Uuid,
+    pub classification: String,
+    pub status: String,
+    pub reason: String,
+    pub follow_up_at: Option<DateTime<Utc>>,
+    pub recorded_at: DateTime<Utc>,
+}
+
+impl PgAuditRepository {
+    /// Record a human decision for a persisted duplicate-device candidate.
+    /// This never merges agents or canonical inventory assets.
+    pub async fn review_duplicate_finding(
+        &self,
+        finding_key: &str,
+        classification: &str,
+        status: &str,
+        actor_staff_id: Uuid,
+        reason: &str,
+        follow_up_at: Option<DateTime<Utc>>,
+    ) -> Result<DuplicateInvestigation, AuditError> {
+        let key = finding_key.trim();
+        let reason = reason.trim();
+        if key.is_empty() || key.len() > 500 || reason.is_empty() || reason.len() > 500
+            || !matches!(classification, "same_physical_device" | "distinct_devices" | "false_positive" | "physical_inspection_required")
+            || !matches!(status, "reviewed" | "follow_up_required")
+            || (status == "follow_up_required" && follow_up_at.is_none())
+            || (status == "reviewed" && follow_up_at.is_some())
+        {
+            return Err(AuditError::InvalidInvestigationInput);
+        }
+
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 99173411))")
+            .bind(key).execute(&mut *tx).await?;
+        let finding_type: Option<String> = sqlx::query_scalar(
+            "SELECT finding_type FROM audit_run_findings WHERE finding_key = $1 ORDER BY recorded_at DESC LIMIT 1"
+        ).bind(key).fetch_optional(&mut *tx).await?;
+        let Some(finding_type) = finding_type else { return Err(AuditError::FindingNotFound); };
+        if !matches!(finding_type.as_str(), "possible_duplicate_hostname" | "similar_hardware_profile") {
+            return Err(AuditError::NotDuplicateFinding);
+        }
+
+        let decision = sqlx::query_as::<_, DuplicateInvestigation>(
+            r#"
+            INSERT INTO duplicate_investigations
+                (finding_key, classification, status, reviewed_by_staff_id, reason, follow_up_at)
+            VALUES ($1, $2, $3, $4, $5, $6)
+            ON CONFLICT (finding_key) DO UPDATE SET
+                classification = EXCLUDED.classification,
+                status = EXCLUDED.status,
+                reviewed_by_staff_id = EXCLUDED.reviewed_by_staff_id,
+                reviewed_at = NOW(),
+                reason = EXCLUDED.reason,
+                follow_up_at = EXCLUDED.follow_up_at
+            RETURNING finding_key, classification, status, reviewed_by_staff_id,
+                      reviewed_at, reason, follow_up_at
+            "#
+        ).bind(key).bind(classification).bind(status).bind(actor_staff_id)
+         .bind(reason).bind(follow_up_at).fetch_one(&mut *tx).await?;
+
+        sqlx::query(
+            r#"INSERT INTO duplicate_investigation_events
+                (id, finding_key, actor_staff_id, classification, status, reason, follow_up_at)
+               VALUES ($1, $2, $3, $4, $5, $6, $7)"#
+        ).bind(Uuid::new_v4()).bind(key).bind(actor_staff_id).bind(classification)
+         .bind(status).bind(reason).bind(follow_up_at).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(decision)
+    }
+
+    pub async fn duplicate_investigation(
+        &self, finding_key: &str
+    ) -> Result<Option<DuplicateInvestigation>, AuditError> {
+        Ok(sqlx::query_as::<_, DuplicateInvestigation>(
+            r#"SELECT finding_key, classification, status, reviewed_by_staff_id,
+                      reviewed_at, reason, follow_up_at
+               FROM duplicate_investigations WHERE finding_key = $1"#
+        ).bind(finding_key).fetch_optional(&self.pool).await?)
+    }
+
+    pub async fn duplicate_investigation_history(
+        &self, finding_key: &str
+    ) -> Result<Vec<DuplicateInvestigationEvent>, AuditError> {
+        Ok(sqlx::query_as::<_, DuplicateInvestigationEvent>(
+            r#"SELECT id, finding_key, actor_staff_id, classification, status,
+                      reason, follow_up_at, recorded_at
+               FROM duplicate_investigation_events
+               WHERE finding_key = $1 ORDER BY recorded_at DESC, id DESC"#
+        ).bind(finding_key).fetch_all(&self.pool).await?)
     }
 }
