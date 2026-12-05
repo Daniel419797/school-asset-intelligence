@@ -7,6 +7,7 @@ type Enrollment = { token: string; agent: DiscoveryAgent };
 
 export default function AgentsPage() {
   const [staff, setStaff] = useState<Staff | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const [agents, setAgents] = useState<DiscoveryAgent[]>([]);
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [reasons, setReasons] = useState<Record<string, string>>({});
@@ -35,7 +36,8 @@ export default function AgentsPage() {
     fetch("/api/session/me", { cache: "no-store" })
       .then(async (response) => response.ok ? (await response.json()) as Staff : null)
       .then(setStaff)
-      .catch(() => setStaff(null));
+      .catch(() => setStaff(null))
+      .finally(() => setAuthLoading(false));
   }, []);
 
   useEffect(() => {
@@ -108,6 +110,7 @@ export default function AgentsPage() {
     setCopied(true);
   }
 
+  if (authLoading) return <main className="staff-page"><p>Checking administrator access…</p></main>;
   if (!staff) return <main className="staff-page"><a href="/">← Return to sign in</a><p>Sign in with an administrator account to manage scanner agents.</p></main>;
   if (staff.role !== "administrator") return <main className="staff-page"><a href="/">← Back to inventory</a><h1>Access restricted</h1><p>Only administrators can enroll or revoke scanner agents.</p></main>;
 
