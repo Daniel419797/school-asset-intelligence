@@ -565,3 +565,23 @@ td small { color: var(--muted); margin-top: 4px; font-size: 9px; }
   .scan-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .scan-run-row { grid-template-columns: 1fr; align-items: start; }
 }
+
+
+.active-scan-banner {
+  display: grid;
+  grid-template-columns: minmax(180px, .8fr) minmax(0, 1.2fr) auto;
+  align-items: center;
+  gap: 1rem;
+  margin: 0 0 18px;
+  padding: 13px 16px;
+  border: 1px solid #466c62;
+  background: #12221f;
+}
+.active-scan-banner > div:first-child { display: grid; gap: 4px; }
+.active-scan-banner strong { color: var(--accent-strong); font-size: 12px; }
+.active-scan-banner span { color: var(--muted); font-size: 10px; }
+.active-scan-agents { display: flex; gap: 10px; flex-wrap: wrap; }
+.active-scan-banner > a { color: var(--accent-strong); font-size: 10px; white-space: nowrap; }
+@media (max-width: 760px) {
+  .active-scan-banner { grid-template-columns: 1fr; }
+}
