@@ -1000,12 +1000,15 @@ async fn enroll_agents(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
     Json(request): Json<BatchEnrollAgentRequest>,
-) -> Result<Json<Vec<AgentEnrollment>>, ApiError> {
+) -> Result<(StatusCode, [(axum::http::HeaderName, &'static str); 1], Json<Vec<AgentEnrollment>>), ApiError> {
     let actor = require_administrator(&state, &headers).await?;
-    Ok(Json(
-        discovery_repository(&state)?
-            .enroll_agents(&request.agents, actor.id)
-            .await?,
+    let enrollments = discovery_repository(&state)?
+        .enroll_agents(&request.agents, actor.id)
+        .await?;
+    Ok((
+        StatusCode::CREATED,
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(enrollments),
     ))
 }
 
