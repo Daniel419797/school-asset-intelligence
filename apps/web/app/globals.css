@@ -330,3 +330,35 @@ td small { color: var(--muted); margin-top: 4px; font-size: 9px; }
   .audit-findings > .section-heading { align-items: flex-start; flex-direction: column; }
   .audit-findings > .section-heading select { width: 100%; }
 }
+
+.qr-management { margin: 0 18px 16px; padding: 14px; border: 1px solid var(--line); background: #121d26; }
+.qr-management > p { color: var(--muted); font-size: 10px; line-height: 1.6; }
+.qr-management label { display: grid; gap: 6px; color: #c5cfd7; font-size: 10px; }
+.qr-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.print-qr-label { display: grid; justify-items: center; gap: 8px; margin-top: 14px; padding: 18px; border: 1px dashed #647382; background: #fff; color: #111; text-align: center; }
+.print-qr-label svg { max-width: 100%; height: auto; }
+.print-qr-label strong { color: #111; font-size: 17px; letter-spacing: .08em; }
+.print-qr-label span { color: #333; font-size: 12px; }
+.print-qr-label small { color: #555; font-size: 10px; }
+.qr-secret-note { max-width: 260px; color: #666; font-size: 9px; line-height: 1.4; }
+.qr-history { margin-top: 12px; color: var(--muted); font-size: 10px; }
+.qr-history summary { cursor: pointer; color: var(--text); }
+.qr-history p { padding: 7px 0; border-top: 1px solid var(--line-soft); line-height: 1.5; }
+@media print {
+  @page { size: 3in 4in; margin: 0.15in; }
+  body * { visibility: hidden !important; }
+  .print-qr-label, .print-qr-label * { visibility: visible !important; }
+  .print-qr-label {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    width: 2.7in;
+    min-height: 3.7in;
+    margin: 0;
+    padding: 0.15in;
+    border: 0;
+    background: #fff !important;
+    color: #111 !important;
+  }
+  .print-qr-label .no-print { display: none !important; }
+}
