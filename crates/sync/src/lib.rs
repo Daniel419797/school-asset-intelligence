@@ -156,6 +156,20 @@ impl PgSyncRepository {
         .bind(event.event_id)
         .execute(&mut *tx)
         .await?;
+        let checkpoint_updated = sqlx::query(
+            "SELECT 1 WHERE EXISTS (SELECT 1 FROM sync_consumer_checkpoints WHERE consumer_name = $1 AND aggregate_type = $2 AND aggregate_id = $3 AND last_version = $4 AND last_event_id = $5)"
+        )
+        .bind(consumer_name)
+        .bind(&event.aggregate_type)
+        .bind(event.aggregate_id)
+        .bind(event.aggregate_version)
+        .bind(event.event_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .is_some();
+        if !checkpoint_updated {
+            return Err(SyncError::Validation("consumer checkpoint did not advance to the processed event".into()));
+        }
 
         tx.commit().await?;
         Ok(Some(event))
