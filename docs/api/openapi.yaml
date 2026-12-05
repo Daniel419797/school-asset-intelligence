@@ -390,6 +390,32 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ConstellationSnapshot" }
         "401": { description: Authentication required }
+  /api/v1/inventory/assets/{asset_id}/location:
+    patch:
+      summary: Update the physical location of an asset
+      description: Administrator, inventory manager, or technician. Requires a reason and appends an asset history event.
+      parameters:
+        - in: path
+          name: asset_id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [location, reason]
+              properties:
+                location: { type: string, maxLength: 120 }
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "200":
+          description: Updated asset
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Asset" }
+        "404": { description: Asset not found }
   /api/v1/inventory/assets/{asset_id}/qr:
     post:
       summary: Issue or replace an opaque QR label for an asset
