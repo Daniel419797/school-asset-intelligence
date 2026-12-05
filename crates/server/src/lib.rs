@@ -21,6 +21,7 @@ use sai_kernel::{
     module::{KernelModule, ModuleError, ModuleHealth, ModuleState},
     ModuleOrchestrator,
 };
+use sai_sync::{PgSyncRepository, SyncStatus};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{collections::BTreeMap, env, time::{SystemTime, UNIX_EPOCH}};
@@ -292,6 +293,7 @@ struct AppState {
     inventory: Option<PgInventoryRepository>,
     discovery: Option<PgDiscoveryRepository>,
     audit: Option<PgAuditRepository>,
+    sync: Option<PgSyncRepository>,
 }
 
 #[derive(Debug, Serialize)]
@@ -359,6 +361,20 @@ async fn readiness(State(state): State<AppState>) -> (StatusCode, Json<HealthRes
 async fn list_modules(State(state): State<AppState>) -> Json<Vec<ModuleStatusDto>> {
     let kernel = state.kernel.lock().await;
     Json(module_statuses(&kernel))
+}
+
+async fn sync_status(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<SyncStatus>, ApiError> {
+    require_inventory_manager(&state, &headers).await?;
+    let repository = state.sync.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "synchronization service is unavailable",
+    ))?;
+    repository.status("local_archive").await
+        .map(Json)
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "synchronization status unavailable"))
 }
 
 async fn metrics(State(state): State<AppState>) -> (
@@ -1904,6 +1920,7 @@ fn build_router(state: AppState) -> Router {
         .route("/health/ready", get(readiness))
         .route("/metrics", get(metrics))
         .route("/api/v1/system/modules", get(list_modules))
+        .route("/api/v1/sync/status", get(sync_status))
         .with_state(state)
 }
 
@@ -1927,6 +1944,7 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
     let mut inventory_repository = None;
     let mut discovery_repository = None;
     let mut audit_repository = None;
+    let mut sync_repository = None;
     if let Some(database_url) = config.database_url.clone() {
         let inventory = PgInventoryRepository::connect(&database_url).await?;
         modules.push(Box::new(InventoryModule::new(inventory.clone())));
@@ -1953,6 +1971,9 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
         modules.push(Box::new(DiscoveryModule::new(discovery.clone())));
         discovery_repository = Some(discovery);
 
+        let sync = PgSyncRepository::connect(&database_url).await?;
+        sync_repository = Some(sync);
+
         let audit = PgAuditRepository::connect(&database_url).await?;
         modules.push(Box::new(AuditModule::new(audit.clone())));
         audit_repository = Some(audit);
@@ -1968,8 +1989,27 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
         inventory: inventory_repository,
         discovery: discovery_repository,
         audit: audit_repository,
+        sync: sync_repository,
     };
     let app = build_router(state.clone());
+    let sync_task = state.sync.clone().map(|sync| {
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(std::time::Duration::from_secs(1));
+            loop {
+                ticker.tick().await;
+                for _ in 0..100 {
+                    match sync.process_next("local_archive").await {
+                        Ok(Some(_event)) => {}
+                        Ok(None) => break,
+                        Err(error) => {
+                            warn!(%error, "domain event consumer paused; event remains pending");
+                            break;
+                        }
+                    }
+                }
+            }
+        })
+    });
     let scheduler_task = state.audit.clone().map(|audit| {
         tokio::spawn(async move {
             let mut ticker = tokio::time::interval(std::time::Duration::from_secs(30));
@@ -2001,6 +2041,9 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
         .await;
 
     if let Some(task) = scheduler_task {
+        task.abort();
+    }
+    if let Some(task) = sync_task {
         task.abort();
     }
     let shutdown_result = state.kernel.lock().await.shutdown().await;
@@ -2042,6 +2085,7 @@ mod tests {
             inventory: None,
             discovery: None,
             audit: None,
+            sync: None,
         })
     }
 
