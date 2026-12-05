@@ -750,8 +750,8 @@ impl PgAuditRepository {
         if key.is_empty() || key.len() > 500 || reason.is_empty() || reason.len() > 500
             || !matches!(classification, "same_physical_device" | "distinct_devices" | "false_positive" | "physical_inspection_required")
             || !matches!(status, "reviewed" | "follow_up_required")
-            || (status == "follow_up_required" && follow_up_at.is_none())
-            || (status == "reviewed" && follow_up_at.is_some())
+            || (status == "follow_up_required" && (follow_up_at.is_none() || classification != "physical_inspection_required"))
+            || (status == "reviewed" && (follow_up_at.is_some() || classification == "physical_inspection_required"))
         {
             return Err(AuditError::InvalidInvestigationInput);
         }
@@ -783,7 +783,7 @@ impl PgAuditRepository {
                       reviewed_at, reason, follow_up_at
             "#
         ).bind(key).bind(classification).bind(status).bind(actor_staff_id)
-         .bind(reason).bind(follow_up_at).fetch_one(&mut *tx).await?;
+         .bind(reason).bind(follow_up_at.clone()).fetch_one(&mut *tx).await?;
 
         sqlx::query(
             r#"INSERT INTO duplicate_investigation_events
