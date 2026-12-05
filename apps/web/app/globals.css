@@ -659,3 +659,18 @@ td small { color: var(--muted); margin-top: 4px; font-size: 9px; }
   .scan-batch-progress { grid-column: 1; }
   .scan-batch-row > .account-state { grid-column: 2; grid-row: 1 / span 2; }
 }
+
+
+/* Asset maintenance history */
+.maintenance-section { padding: 16px 18px; border-top: 1px solid var(--line); display: grid; gap: 14px; }
+.maintenance-section > .section-heading { padding: 0 0 10px; border: 0; }
+.maintenance-form { padding: 14px 0; border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.maintenance-form label:nth-child(2), .maintenance-form .form-error, .maintenance-form .form-success { grid-column: 1 / -1; }
+.maintenance-form textarea { min-height: 72px; resize: vertical; }
+.maintenance-list { padding: 4px 0; }
+.maintenance-list li { padding-bottom: 12px; border-bottom: 1px solid var(--line-soft); }
+.maintenance-list li:last-child { border-bottom: 0; padding-bottom: 0; }
+@media (max-width: 640px) {
+  .maintenance-form { grid-template-columns: minmax(0, 1fr); }
+  .maintenance-form label:nth-child(2), .maintenance-form .form-error, .maintenance-form .form-success { grid-column: auto; }
+}
