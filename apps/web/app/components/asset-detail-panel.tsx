@@ -78,6 +78,8 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
     );
   }
 
+  const selectedAsset = asset;
+
   const canUpdate = ["administrator", "inventory_manager", "technician"].includes(staff.role);
 
   async function update(path: "condition" | "lifecycle" | "location", value: string) {
@@ -90,11 +92,11 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
     setNotice("");
 
     const mutation = {
-      asset_id: asset.id,
+      asset_id: selectedAsset.id,
       kind: path,
       value,
       reason: reason.trim(),
-      expected_updated_at: asset.updated_at,
+      expected_updated_at: selectedAsset.updated_at,
     };
 
     async function queueLocally() {
@@ -112,15 +114,15 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
         return;
       }
 
-      const response = await fetch(`/api/inventory/assets/${asset.id}/${path}`, {
+      const response = await fetch(`/api/inventory/assets/${selectedAsset.id}/${path}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
           path === "condition"
-            ? { condition: value, reason: mutation.reason, expected_updated_at: asset.updated_at }
+            ? { condition: value, reason: mutation.reason, expected_updated_at: selectedAsset.updated_at }
             : path === "lifecycle"
-              ? { lifecycle: value, reason: mutation.reason, expected_updated_at: asset.updated_at }
-              : { location: value, reason: mutation.reason, expected_updated_at: asset.updated_at },
+              ? { lifecycle: value, reason: mutation.reason, expected_updated_at: selectedAsset.updated_at }
+              : { location: value, reason: mutation.reason, expected_updated_at: selectedAsset.updated_at },
         ),
       });
 
@@ -180,7 +182,7 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
     setMaintenanceError("");
     setMaintenanceNotice("");
     try {
-      const response = await fetch("/api/inventory/assets/" + asset.id + "/maintenance", {
+      const response = await fetch("/api/inventory/assets/" + selectedAsset.id + "/maintenance", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -225,7 +227,7 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
     setQrError("");
     setQrNotice("");
     try {
-      const response = await fetch("/api/inventory/assets/" + asset.id + "/qr", {
+      const response = await fetch("/api/inventory/assets/" + selectedAsset.id + "/qr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reason: qrReason }),
@@ -235,7 +237,7 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
       setQrLabel({ token: result.token as string });
       setQrReason("");
       setQrNotice("New QR label issued. Any previous label has been revoked.");
-      const historyResponse = await fetch("/api/inventory/assets/" + asset.id + "/qr/history", { cache: "no-store" });
+      const historyResponse = await fetch("/api/inventory/assets/" + selectedAsset.id + "/qr/history", { cache: "no-store" });
       if (historyResponse.ok) setQrHistory((await historyResponse.json()) as QrEvent[]);
     } catch (caught) {
       setQrError(caught instanceof Error ? caught.message : "Unable to issue QR label.");
@@ -253,7 +255,7 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
     setQrError("");
     setQrNotice("");
     try {
-      const response = await fetch("/api/inventory/assets/" + asset.id + "/qr", {
+      const response = await fetch("/api/inventory/assets/" + selectedAsset.id + "/qr", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reason: qrReason }),
@@ -263,7 +265,7 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
       setQrLabel(null);
       setQrReason("");
       setQrNotice("QR label revoked. Scans using this label will no longer resolve.");
-      const historyResponse = await fetch("/api/inventory/assets/" + asset.id + "/qr/history", { cache: "no-store" });
+      const historyResponse = await fetch("/api/inventory/assets/" + selectedAsset.id + "/qr/history", { cache: "no-store" });
       if (historyResponse.ok) setQrHistory((await historyResponse.json()) as QrEvent[]);
     } catch (caught) {
       setQrError(caught instanceof Error ? caught.message : "Unable to revoke QR label.");
@@ -277,20 +279,20 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
       <div className="detail-heading">
         <div>
           <span className="eyebrow">CANONICAL ASSET RECORD</span>
-          <h2>{asset.asset_code}</h2>
+          <h2>{selectedAsset.asset_code}</h2>
         </div>
         <button className="icon-button" onClick={onClose} aria-label="Close asset details">×</button>
       </div>
-      <p className="asset-name">{asset.name}</p>
+      <p className="asset-name">{selectedAsset.name}</p>
       <dl className="asset-facts">
-        <div><dt>Department</dt><dd>{asset.department}</dd></div>
-        <div><dt>Location</dt><dd>{asset.location}</dd></div>
-        <div><dt>Category</dt><dd>{asset.category}</dd></div>
-        <div><dt>Manufacturer</dt><dd>{asset.manufacturer ?? "Not recorded"}</dd></div>
-        <div><dt>Model</dt><dd>{asset.model ?? "Not recorded"}</dd></div>
-        <div><dt>Condition</dt><dd><span className={`status-pill status-${asset.condition}`}>{asset.condition}</span></dd></div>
-        <div><dt>Lifecycle</dt><dd>{asset.lifecycle.replace("_", " ")}</dd></div>
-        <div><dt>Last updated</dt><dd>{new Date(asset.updated_at).toLocaleString()}</dd></div>
+        <div><dt>Department</dt><dd>{selectedAsset.department}</dd></div>
+        <div><dt>Location</dt><dd>{selectedAsset.location}</dd></div>
+        <div><dt>Category</dt><dd>{selectedAsset.category}</dd></div>
+        <div><dt>Manufacturer</dt><dd>{selectedAsset.manufacturer ?? "Not recorded"}</dd></div>
+        <div><dt>Model</dt><dd>{selectedAsset.model ?? "Not recorded"}</dd></div>
+        <div><dt>Condition</dt><dd><span className={`status-pill status-${selectedAsset.condition}`}>{selectedAsset.condition}</span></dd></div>
+        <div><dt>Lifecycle</dt><dd>{selectedAsset.lifecycle.replace("_", " ")}</dd></div>
+        <div><dt>Last updated</dt><dd>{new Date(selectedAsset.updated_at).toLocaleString()}</dd></div>
       </dl>
 
       {canUpdate && (
@@ -302,7 +304,7 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
               {conditionOptions.map((value) => <option key={value} value={value}>{value}</option>)}
             </select>
           </label>
-          <button className="secondary-button" disabled={busy || condition === asset.condition} onClick={() => update("condition", condition)}>
+          <button className="secondary-button" disabled={busy || condition === selectedAsset.condition} onClick={() => update("condition", condition)}>
             Save condition
           </button>
           <label>
@@ -311,14 +313,14 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
               {lifecycleOptions.map((value) => <option key={value} value={value}>{value.replace("_", " ")}</option>)}
             </select>
           </label>
-          <button className="secondary-button" disabled={busy || lifecycle === asset.lifecycle} onClick={() => update("lifecycle", lifecycle)}>
+          <button className="secondary-button" disabled={busy || lifecycle === selectedAsset.lifecycle} onClick={() => update("lifecycle", lifecycle)}>
             Save lifecycle
           </button>
           <label>
             Physical location
             <input value={location} onChange={(event) => setLocation(event.target.value)} maxLength={120} placeholder="Building, laboratory, or room" />
           </label>
-          <button className="secondary-button" disabled={busy || location.trim() === asset.location} onClick={() => update("location", location)}>
+          <button className="secondary-button" disabled={busy || location.trim() === selectedAsset.location} onClick={() => update("location", location)}>
             Save location
           </button>
           <label>
@@ -346,9 +348,9 @@ export function AssetDetailPanel({ asset, history, staff, onClose, onUpdated }: 
           {qrLabel && (
             <div className="print-qr-label">
               <QRCodeSVG value={qrUrl} size={190} level="H" includeMargin />
-              <strong>{asset.asset_code}</strong>
-              <span>{asset.name}</span>
-              <small>{asset.department} · {asset.location}</small>
+              <strong>{selectedAsset.asset_code}</strong>
+              <span>{selectedAsset.name}</span>
+              <small>{selectedAsset.department} · {selectedAsset.location}</small>
               <button className="secondary-button no-print" onClick={() => window.print()}>Print label</button>
               <p className="qr-secret-note no-print">This label's raw token is shown only once. Print or securely save it now; a replacement revokes this one.</p>
             </div>
