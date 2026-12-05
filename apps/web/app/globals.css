@@ -585,3 +585,29 @@ td small { color: var(--muted); margin-top: 4px; font-size: 9px; }
 @media (max-width: 760px) {
   .active-scan-banner { grid-template-columns: 1fr; }
 }
+
+
+.scan-run-actions { display: grid; justify-items: end; gap: .4rem; }
+.scan-observation-list {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 1px;
+  margin-top: .4rem;
+  border: 1px solid var(--line);
+  background: var(--line);
+}
+.scan-observation-list > div {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) minmax(120px, 1fr) minmax(120px, 1fr) auto auto;
+  align-items: center;
+  gap: .75rem;
+  padding: .7rem .85rem;
+  background: var(--panel);
+  font-size: .75rem;
+}
+.scan-observation-list span, .scan-observation-list small { color: var(--muted); overflow-wrap: anywhere; }
+.scan-observation-list small { font-size: .68rem; }
+@media (max-width: 760px) {
+  .scan-run-actions { justify-items: start; }
+  .scan-observation-list > div { grid-template-columns: 1fr 1fr; }
+}
