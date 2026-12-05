@@ -14,7 +14,7 @@ use axum::{
 };
 use sai_contracts::{Capability, ModuleId, ModuleManifest};
 use sai_identity::{IdentityError, IssuedSession, PgIdentityRepository, StaffAdminEvent, StaffPrincipal, StaffRole, StaffUserSummary};
-use sai_audit::{AuditError, AuditFindingEvent, AuditFindingWorkflow, AuditRunDetail, AuditRunSummary, AuditSummary, PgAuditRepository};
+use sai_audit::{AuditError, AuditFindingEvent, AuditFindingWorkflow, AuditRunDetail, AuditRunSummary, AuditSummary, DuplicateInvestigation, DuplicateInvestigationEvent, PgAuditRepository};
 use sai_discovery::{AgentAssetLink, AgentEnrollment, AgentEnrollmentInput, AgentLinkEvent, AgentPrincipal, AgentSummary, BatchResult, DeviceObservation, DiscoveryError, LatestAgentObservation, LinkedAgentObservation, ObservationInput, PgDiscoveryRepository, ScanRun};
 use sai_inventory::{ActorKind, Asset, AssetCondition, AssetHistoryEntry, AssetLifecycle, AssetPage, AssetQrEvent, AuditActor, CreateAsset, InventoryError, IssuedQrLabel, PgInventoryRepository};
 use sai_kernel::{
@@ -711,6 +711,8 @@ impl From<AuditError> for ApiError {
             AuditError::InvalidWorkflowInput => Self::new(StatusCode::BAD_REQUEST, "invalid audit finding review input"),
             AuditError::InvalidWorkflowTransition => Self::new(StatusCode::CONFLICT, "audit finding review transition is not allowed"),
             AuditError::FindingNotFound => Self::new(StatusCode::NOT_FOUND, "finding does not exist in a persisted audit run"),
+            AuditError::InvalidInvestigationInput => Self::new(StatusCode::BAD_REQUEST, "invalid duplicate investigation input"),
+            AuditError::NotDuplicateFinding => Self::new(StatusCode::CONFLICT, "finding is not a duplicate-device candidate"),
             AuditError::Database(_) | AuditError::Serialization(_) => {
                 error!(%error, "audit request failed");
                 Self::new(StatusCode::INTERNAL_SERVER_ERROR, "audit request failed")
@@ -971,6 +973,57 @@ struct AuditWorkflowRequest {
     finding_key: String,
     status: String,
     reason: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct DuplicateInvestigationRequest {
+    finding_key: String,
+    classification: String,
+    status: String,
+    reason: String,
+    follow_up_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+async fn review_duplicate_finding(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(request): Json<DuplicateInvestigationRequest>,
+) -> Result<Json<DuplicateInvestigation>, ApiError> {
+    let principal = require_staff(&state, &headers).await?;
+    if !principal.role.can_update_condition() {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "duplicate investigation permission required"));
+    }
+    let repository = state.audit.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE, "audit service is unavailable",
+    ))?;
+    Ok(Json(repository.review_duplicate_finding(
+        &request.finding_key, &request.classification, &request.status,
+        principal.id, &request.reason, request.follow_up_at,
+    ).await?))
+}
+
+async fn get_duplicate_investigation(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(finding_key): Path<String>,
+) -> Result<Json<Option<DuplicateInvestigation>>, ApiError> {
+    let _staff = require_staff(&state, &headers).await?;
+    let repository = state.audit.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE, "audit service is unavailable",
+    ))?;
+    Ok(Json(repository.duplicate_investigation(&finding_key).await?))
+}
+
+async fn get_duplicate_investigation_history(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(finding_key): Path<String>,
+) -> Result<Json<Vec<DuplicateInvestigationEvent>>, ApiError> {
+    let _staff = require_staff(&state, &headers).await?;
+    let repository = state.audit.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE, "audit service is unavailable",
+    ))?;
+    Ok(Json(repository.duplicate_investigation_history(&finding_key).await?))
 }
 
 async fn update_audit_finding_workflow(
@@ -1454,6 +1507,9 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/audit/runs", get(list_audit_runs).post(create_audit_run))
         .route("/api/v1/audit/runs/{run_id}", get(get_audit_run))
         .route("/api/v1/audit/findings/workflow", post(update_audit_finding_workflow))
+        .route("/api/v1/audit/duplicates/review", post(review_duplicate_finding))
+        .route("/api/v1/audit/duplicates/{finding_key}", get(get_duplicate_investigation))
+        .route("/api/v1/audit/duplicates/{finding_key}/history", get(get_duplicate_investigation_history))
         .route("/api/v1/audit/findings/{finding_key}/workflow", get(get_audit_finding_workflow))
         .route("/api/v1/audit/findings/{finding_key}/history", get(get_audit_finding_history))
         .route("/api/v1/agents/batch", post(enroll_agents))
