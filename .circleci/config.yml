@@ -1,0 +1,33 @@
+version: 2.1
+
+jobs:
+  rust-checks:
+    docker:
+      - image: rust:1.85-slim
+    working_directory: ~/project
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - rust-deps-v1-{{ checksum "crates/Cargo.toml" }}
+            - rust-deps-v1-
+      - run:
+          name: Check formatting
+          command: cargo fmt --manifest-path crates/Cargo.toml --all -- --check
+      - run:
+          name: Run workspace tests
+          command: cargo test --manifest-path crates/Cargo.toml --workspace --locked
+      - run:
+          name: Run Clippy
+          command: cargo clippy --manifest-path crates/Cargo.toml --workspace --all-targets --locked -- -D warnings
+      - save_cache:
+          key: rust-deps-v1-{{ checksum "crates/Cargo.toml" }}
+          paths:
+            - ~/.cargo/registry
+            - ~/.cargo/git
+            - crates/target
+
+workflows:
+  rust-validation:
+    jobs:
+      - rust-checks
