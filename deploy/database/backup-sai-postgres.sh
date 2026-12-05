@@ -26,7 +26,7 @@ if ! flock -n 9; then
   exit 1
 fi
 
-timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
+timestamp="$(date -u +%Y%m%dT%H%M%S%NZ)"
 base="sai-postgres-$timestamp"
 temporary_dump="$BACKUP_DIR/.$base.dump.tmp"
 temporary_manifest="$BACKUP_DIR/.$base.manifest.tmp"
