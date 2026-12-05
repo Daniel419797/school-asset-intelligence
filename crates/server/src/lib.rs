@@ -15,7 +15,7 @@ use axum::{
 use sai_contracts::{Capability, ModuleId, ModuleManifest};
 use sai_identity::{IdentityError, IssuedSession, PgIdentityRepository, StaffAdminEvent, StaffPrincipal, StaffRole, StaffUserSummary};
 use sai_audit::{AuditError, AuditFindingEvent, AuditFindingWorkflow, AuditRunDetail, AuditRunSummary, AuditSummary, AuditFindingException, AuditFindingExceptionEvent, DuplicateCandidateEvidence, DuplicateInvestigation, DuplicateInvestigationEvent, PgAuditRepository};
-use sai_discovery::{AgentAssetLink, AgentEnrollment, AgentEnrollmentInput, AgentLinkEvent, AgentPrincipal, AgentSummary, BatchResult, DeviceObservation, DiscoveryError, LatestAgentObservation, LinkedAgentObservation, ObservationInput, PgDiscoveryRepository, ScanRun, ScanRunSummary};
+use sai_discovery::{AgentAssetLink, AgentEnrollment, AgentEnrollmentInput, AgentLinkEvent, AgentPrincipal, AgentSummary, BatchResult, ClaimedScanJob, CreateScanBatchInput, DeviceObservation, DiscoveryError, LatestAgentObservation, LinkedAgentObservation, ObservationInput, PgDiscoveryRepository, ScanBatchSummary, ScanRun, ScanRunSummary};
 use sai_inventory::{ActorKind, Asset, AssetCondition, AssetHistoryEntry, AssetLifecycle, AssetPage, AssetQrEvent, AuditActor, CreateAsset, InventoryError, IssuedQrLabel, PgInventoryRepository};
 use sai_kernel::{
     module::{KernelModule, ModuleError, ModuleHealth, ModuleState},
@@ -1373,6 +1373,62 @@ async fn agent_observations(
     Ok(Json(discovery_repository(&state)?.observations_for_agent(agent_id).await?))
 }
 
+
+#[derive(Debug, Deserialize)]
+struct CompleteAgentJobRequest {
+    scan_run_id: Uuid,
+    succeeded: bool,
+}
+
+async fn create_scan_batch(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(request): Json<CreateScanBatchInput>,
+) -> Result<(StatusCode, Json<ScanBatchSummary>), ApiError> {
+    let actor = require_inventory_manager(&state, &headers).await?;
+    let batch = discovery_repository(&state)?.create_scan_batch(
+        &request.name, &request.reason, &request.agent_ids, actor.id
+    ).await?;
+    Ok((StatusCode::CREATED, Json(batch)))
+}
+
+async fn list_scan_batches(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<Vec<ScanBatchSummary>>, ApiError> {
+    let _staff = require_staff(&state, &headers).await?;
+    Ok(Json(discovery_repository(&state)?.list_scan_batches(50).await?))
+}
+
+async fn scan_batch_jobs(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(batch_id): Path<Uuid>,
+) -> Result<Json<Vec<sai_discovery::AgentScanJob>>, ApiError> {
+    let _staff = require_staff(&state, &headers).await?;
+    Ok(Json(discovery_repository(&state)?.scan_batch_jobs(batch_id).await?))
+}
+
+async fn claim_agent_scan_job(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<Option<ClaimedScanJob>>, ApiError> {
+    let agent = require_agent(&state, &headers).await?;
+    Ok(Json(discovery_repository(&state)?.claim_scan_job(agent.id).await?))
+}
+
+async fn complete_agent_scan_job(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(job_id): Path<Uuid>,
+    Json(request): Json<CompleteAgentJobRequest>,
+) -> Result<Json<sai_discovery::AgentScanJob>, ApiError> {
+    let agent = require_agent(&state, &headers).await?;
+    Ok(Json(discovery_repository(&state)?.complete_scan_job(
+        agent.id, job_id, request.scan_run_id, request.succeeded
+    ).await?))
+}
+
 async fn start_agent_scan(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
@@ -1630,6 +1686,10 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/agents/{agent_id}/link", post(link_agent).delete(unlink_agent))
         .route("/api/v1/agents/{agent_id}/link-history", get(agent_link_history))
         .route("/api/v1/agents/{agent_id}/observations", get(agent_observations))
+        .route("/api/v1/scan-batches", get(list_scan_batches).post(create_scan_batch))
+        .route("/api/v1/scan-batches/{batch_id}/jobs", get(scan_batch_jobs))
+        .route("/api/v1/agent/jobs/next", post(claim_agent_scan_job))
+        .route("/api/v1/agent/jobs/{job_id}/complete", post(complete_agent_scan_job))
         .route("/api/v1/scans", get(list_scan_runs))
         .route("/api/v1/scans/{scan_run_id}/observations", get(scan_run_observations))
         .route("/api/v1/agent/scans", post(start_agent_scan))
