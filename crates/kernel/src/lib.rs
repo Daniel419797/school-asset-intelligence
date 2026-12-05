@@ -6,6 +6,9 @@
 
 pub mod event_bus;
 pub mod module;
+pub mod orchestrator;
+
+pub use orchestrator::{ModuleOrchestrator, ModuleRuntimeStatus, OrchestratorError};
 
 use std::collections::{HashMap, HashSet};
 
