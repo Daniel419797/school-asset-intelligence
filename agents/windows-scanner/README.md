@@ -17,14 +17,16 @@ The executable is produced at `agents/target/release/sai-scanner.exe` when built
 Set these environment variables for the scanner process:
 
 - `SAI_SERVER_URL` — server base URL, for example `http://192.168.1.10:8080` on a trusted school LAN or an HTTPS URL.
-- `SAI_AGENT_TOKEN` — one-time enrolled agent credential. Never put it in source control or command-line arguments.
+- `SAI_AGENT_TOKEN` — optional development override. Never put it in source control or command-line arguments.
+- `SAI_AGENT_TOKEN_FILE` — optional path to the DPAPI-protected token file; defaults to `%ProgramData%\\SchoolAssetIntelligence\\agent-token.dpapi`.
 - `SAI_ALLOW_INSECURE_LAN=true` — optional development-only override for plain HTTP on a trusted isolated test LAN.
 - `SAI_AGENT_QUEUE_PATH` — optional SQLite outbox path. On Windows the default is under `%ProgramData%\SchoolAssetIntelligence\queue.sqlite`.
 
-The agent refuses plain HTTP to non-loopback hosts by default. For an isolated test LAN only, an administrator can explicitly set `SAI_ALLOW_INSECURE_LAN=true`; this exposes bearer credentials to network interception and must not be used for production or untrusted networks. Configure HTTPS and secure secret storage before broad rollout. The current environment-variable token source is a development/bootstrap mechanism; Windows DPAPI-backed secret storage and managed installation are still required before broad rollout.
+The agent refuses plain HTTP to non-loopback hosts by default. For an isolated test LAN only, an administrator can explicitly set `SAI_ALLOW_INSECURE_LAN=true`; this exposes bearer credentials to network interception and must not be used for production or untrusted networks. Configure HTTPS and secure secret storage before broad rollout. The `provision` command stores the token using machine-scoped Windows DPAPI. The installer restricts the token and SQLite outbox directory to SYSTEM and local Administrators. Use the environment-variable override only for development.
 
 ## Commands
 
+- `sai-scanner provision` — securely prompt for the one-time token and protect it with Windows DPAPI.
 - `sai-scanner scan` — collect one local observation, persist it, then attempt synchronization.
 - `sai-scanner sync` — deliver all queued observations.
 - `sai-scanner run` — scan and synchronize every six hours while the process remains running.
@@ -36,3 +38,17 @@ A failed network request does not discard queued observations. Scan-run UUIDs an
 Hostname, operating-system name/version, CPU model, total physical memory, and total storage capacity. Manufacturer/model are left empty in this initial cross-platform build. Serial numbers, MAC addresses, hardware UUIDs, user accounts, documents, browser data, screenshots, keystrokes, and network traffic are not collected.
 
 The agent reports observations as untrusted discovery evidence. It never creates or changes canonical inventory assets.
+
+## LAN installation
+
+1. Build the Windows executable and place it on an internal HTTPS download endpoint or a read-only school network share.
+2. Enroll the target laptop in the administrator Agent Fleet page and copy the one-time token.
+3. Run an elevated PowerShell session on the laptop and execute:
+
+   ```powershell
+   .\\Install-SaiScanner.ps1 -PackageSource \\\\school-server\\packages\\sai-scanner.exe -ServerUrl https://inventory.school.local
+   ```
+
+4. Paste the one-time token when the hidden prompt appears. The installer creates a six-hour Windows Scheduled Task and starts the first scan.
+
+For a temporary isolated test LAN without TLS, pass `-AllowInsecureLan`. This permits bearer tokens to traverse the network in clear text and is not suitable for production. The installer does not require a USB drive; the executable can be read from a school LAN share. A managed remote deployment mechanism (Group Policy or authenticated PowerShell Remoting) is still needed to install on many laptops without visiting each machine.
