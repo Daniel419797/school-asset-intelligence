@@ -391,12 +391,7 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
     let mut modules: Vec<Box<dyn KernelModule>> = vec![Box::new(SystemModule::new())];
     let mut identity_repository = None;
     if let Some(database_url) = config.database_url.clone() {
-        let inventory_repository = PgInventoryRepository::connect(&database_url).await?;
-        modules.push(Box::new(InventoryModule {
-            manifest: InventoryModule::new(database_url.clone()).manifest,
-            database_url: database_url.clone(),
-            repository: Some(inventory_repository),
-        }));
+        modules.push(Box::new(InventoryModule::new(database_url.clone())));
 
         let identity = PgIdentityRepository::connect(&database_url).await?;
         if let (Ok(email), Ok(password)) = (
@@ -473,6 +468,23 @@ mod tests {
             started_at: Instant::now(),
             identity: None,
         })
+    }
+
+    #[tokio::test]
+    async fn auth_endpoint_reports_backend_unavailable_without_database() {
+        let response = test_app()
+            .await
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/v1/auth/me")
+                    .header(axum::http::header::AUTHORIZATION, "Bearer example-token")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 
     #[tokio::test]
