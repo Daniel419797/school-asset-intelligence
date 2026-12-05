@@ -265,3 +265,9 @@ td small { color: var(--muted); margin-top: 4px; font-size: 9px; }
 .discovery-notice { margin: 0 18px 18px; padding: 13px; border-left: 2px solid #a28bd5; background: #191624; }
 .discovery-notice strong { color: #e1d5f5; font-size: 10px; }
 .discovery-notice p { margin: 7px 0 0; color: var(--muted); font-size: 10px; line-height: 1.65; }
+
+.token-panel { margin-top: 22px; padding: 20px; border: 1px solid #55446f; background: #1b1725; display: grid; gap: 13px; }
+.token-panel h2 { margin: 6px 0; font-size: 17px; }
+.token-panel p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.token-panel textarea { color: #d9c9f3; border-color: #55446f; overflow-wrap: anywhere; }
+.token-actions { display: flex; gap: 9px; }
