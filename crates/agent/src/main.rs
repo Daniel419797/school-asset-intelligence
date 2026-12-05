@@ -31,7 +31,6 @@ struct ScanRun { id: Uuid }
 #[derive(Debug, Deserialize)]
 struct ClaimedScanJob {
     job_id: Uuid,
-    batch_id: Uuid,
     external_run_id: Uuid,
     batch_name: String,
 }
