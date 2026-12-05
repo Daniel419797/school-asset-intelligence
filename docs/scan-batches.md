@@ -4,7 +4,7 @@ School Asset Intelligence supports durable multi-agent scan batches.
 
 ## Workflow
 
-1. An administrator selects enrolled agents in **Scanner agents → Run a scanner batch**.
+1. An administrator or inventory manager selects enrolled agents in **Scanner agents → Run a scanner batch**.
 2. The server creates one batch and one durable job per selected agent in a single database transaction.
 3. Each agent authenticates with its own bearer credential and polls `POST /api/v1/agent/jobs/next`.
 4. The server leases a queued job to that agent for three minutes. Expired leases can be reclaimed; after five attempts an expired job is marked failed.
@@ -37,3 +37,6 @@ This is a pull-based LAN orchestration design, not remote execution. The server 
 - Batch creation is reason-bearing and restricted to inventory managers and administrators.
 - Jobs are scoped to their enrolled agent; a different agent cannot claim or complete them.
 - Completion is accepted only for a scan run owned by the same agent and only while the job lease is still valid.
+
+
+Batch progress reads also reconcile expired leases across the fleet. If the final lease expires after an agent disappears, opening or refreshing the batch list marks the exhausted job failed and updates the batch to `partial` instead of leaving it indefinitely `running`.
