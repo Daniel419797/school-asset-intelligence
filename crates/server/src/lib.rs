@@ -1285,9 +1285,9 @@ async fn set_report_schedule_enabled(
     Path(schedule_id): Path<Uuid>,
     Json(request): Json<ScheduleEnabledRequest>,
 ) -> Result<Json<ScheduledReportSchedule>, ApiError> {
-    let _manager = require_inventory_manager(&state, &headers).await?;
+    let manager = require_inventory_manager(&state, &headers).await?;
     let repository = state.audit.as_ref().ok_or(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "audit service is unavailable"))?;
-    repository.set_report_schedule_enabled(schedule_id, request.enabled).await?
+    repository.set_report_schedule_enabled(schedule_id, request.enabled, manager.id).await?
         .map(Json)
         .ok_or(ApiError::new(StatusCode::NOT_FOUND, "report schedule not found"))
 }
