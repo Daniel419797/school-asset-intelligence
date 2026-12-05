@@ -120,30 +120,33 @@ fn pending(connection: &Connection) -> Result<Vec<Observation>> {
     Ok(observations)
 }
 
-fn acknowledge(connection: &Connection, result: &BatchResult) -> Result<()> {
-    for rejection in &result.rejections {
-        connection.execute(
-            "UPDATE observation_queue SET state = 'rejected', last_error = ?2 WHERE idempotency_key = ?1",
-            params![rejection.idempotency_key.to_string(), rejection.reason],
-        )?;
+fn acknowledge(
+    connection: &Connection,
+    submitted: &[Observation],
+    result: &BatchResult,
+) -> Result<()> {
+    let accounted = result.accepted + result.duplicates + result.rejected;
+    if accounted != submitted.len() || result.rejections.len() != result.rejected {
+        return Err(format!(
+            "server batch accounting mismatch: submitted {}, accepted {}, duplicates {}, rejected {}",
+            submitted.len(), result.accepted, result.duplicates, result.rejected
+        ).into());
     }
-    let rejected = result.rejections.iter()
-        .map(|item| item.idempotency_key.to_string())
-        .collect::<Vec<_>>();
+
     let transaction = connection.unchecked_transaction()?;
-    {
-        let mut delete = transaction.prepare(
-            "DELETE FROM observation_queue WHERE state = 'pending' AND idempotency_key = ?1",
-        )?;
-        let mut statement = transaction.prepare(
-            "SELECT idempotency_key FROM observation_queue WHERE state = 'pending' ORDER BY queued_at ASC LIMIT ?1",
-        )?;
-        let keys = statement.query_map([100_i64], |row| row.get::<_, String>(0))?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        for key in keys {
-            if !rejected.contains(&key) {
-                delete.execute([key])?;
-            }
+    for observation in submitted {
+        if let Some(rejection) = result.rejections.iter().find(
+            |item| item.idempotency_key == observation.idempotency_key
+        ) {
+            transaction.execute(
+                "UPDATE observation_queue SET state = 'rejected', last_error = ?2 WHERE idempotency_key = ?1",
+                params![rejection.idempotency_key.to_string(), rejection.reason],
+            )?;
+        } else {
+            transaction.execute(
+                "DELETE FROM observation_queue WHERE idempotency_key = ?1 AND state = 'pending'",
+                [observation.idempotency_key.to_string()],
+            )?;
         }
     }
     transaction.commit()?;
@@ -187,7 +190,7 @@ async fn run_scan() -> Result<()> {
             return Err(format!("observation upload failed: HTTP {}", response.status()).into());
         }
         let result: BatchResult = response.json().await?;
-        acknowledge(&connection, &result)?;
+        acknowledge(&connection, &batch, &result)?;
         println!("Upload complete: {} accepted, {} duplicates, {} rejected",
             result.accepted, result.duplicates, result.rejected);
     }
