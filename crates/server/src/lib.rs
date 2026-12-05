@@ -735,6 +735,7 @@ impl From<InventoryError> for ApiError {
             InventoryError::Validation(_) => Self::new(StatusCode::BAD_REQUEST, "invalid asset data"),
             InventoryError::NotFound(_) => Self::new(StatusCode::NOT_FOUND, "asset not found"),
             InventoryError::Conflict => Self::new(StatusCode::CONFLICT, "asset changed since this update was prepared; refresh and review the latest record"),
+            InventoryError::Conflict => Self::new(StatusCode::CONFLICT, "asset changed since this update was prepared; refresh and review the latest record"),
             InventoryError::InvalidQrToken | InventoryError::QrTokenNotFound => Self::new(StatusCode::NOT_FOUND, "QR token not found or revoked"),
             InventoryError::DuplicateAssetCode(_) => Self::new(StatusCode::CONFLICT, "asset code already exists"),
             InventoryError::InvalidLifecycleTransition { .. } => Self::new(StatusCode::CONFLICT, "invalid lifecycle transition"),
@@ -1304,7 +1305,7 @@ async fn update_condition(
         return Err(ApiError::new(StatusCode::FORBIDDEN, "condition update permission required"));
     }
     let asset = inventory_repository(&state)?
-        .change_condition(asset_id, request.condition, &request.reason, staff_actor(&principal))
+        .change_condition(asset_id, request.condition, &request.reason, staff_actor(&principal), request.expected_updated_at)
         .await?;
     Ok(Json(asset))
 }
@@ -1320,7 +1321,7 @@ async fn update_lifecycle(
         return Err(ApiError::new(StatusCode::FORBIDDEN, "lifecycle update permission required"));
     }
     let asset = inventory_repository(&state)?
-        .change_lifecycle(asset_id, request.lifecycle, &request.reason, staff_actor(&principal))
+        .change_lifecycle(asset_id, request.lifecycle, &request.reason, staff_actor(&principal), request.expected_updated_at)
         .await?;
     Ok(Json(asset))
 }
@@ -1371,6 +1372,7 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
         Capability::WriteInventory,
         Capability::ManageIdentity,
         Capability::ManageDiscoveryAgents,
+        Capability::RunAudits,
     ]
     .into_iter()
     .collect();
