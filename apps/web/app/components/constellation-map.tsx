@@ -1,19 +1,20 @@
 "use client";
 
-import type { ConstellationGroup } from "@/lib/types";
+import type { ConstellationGroup, ConstellationNode } from "@/lib/types";
 
 type Props = {
   groups: ConstellationGroup[];
   selectedId: string | null;
-  onSelect: (assetId: string) => void;
+  onSelect: (node: ConstellationNode) => void;
 };
 
-function nodeTone(condition: string, lifecycle: string) {
-  if (lifecycle === "retired") return "#778196";
-  if (lifecycle === "in_repair") return "#d99a45";
-  if (condition === "damaged") return "#d76b6b";
-  if (condition === "poor") return "#c9a45b";
-  if (condition === "fair") return "#7ca7c9";
+function nodeTone(node: ConstellationNode) {
+  if (node.node_kind === "discovered_candidate") return "#a28bd5";
+  if (node.lifecycle === "retired") return "#778196";
+  if (node.lifecycle === "in_repair") return "#d99a45";
+  if (node.condition === "damaged") return "#d76b6b";
+  if (node.condition === "poor") return "#c9a45b";
+  if (node.condition === "fair") return "#7ca7c9";
   return "#72c6b2";
 }
 
@@ -56,19 +57,19 @@ export function ConstellationMap({ groups, selectedId, onSelect }: Props) {
                 const nodeX = x + (column - 2.5) * 42;
                 const y = 112 + row * 58;
                 const selected = node.id === selectedId;
-                const tone = nodeTone(node.condition, node.lifecycle);
+                const tone = nodeTone(node);
                 return (
                   <g
                     key={node.id}
                     className={`map-node ${selected ? "is-selected" : ""}`}
                     role="button"
                     tabIndex={0}
-                    aria-label={`${node.asset_code}, ${node.name}, condition ${node.condition}, lifecycle ${node.lifecycle}`}
-                    onClick={() => onSelect(node.id)}
+                    aria-label={`${node.asset_code ?? node.name}, ${node.name}, ${node.node_kind === "discovered_candidate" ? "newly discovered candidate" : "condition " + node.condition + ", lifecycle " + node.lifecycle}`}
+                    onClick={() => onSelect(node)}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault();
-                        onSelect(node.id);
+                        onSelect(node);
                       }
                     }}
                   >
@@ -76,10 +77,10 @@ export function ConstellationMap({ groups, selectedId, onSelect }: Props) {
                     <circle cx={nodeX} cy={y} r={selected ? 12 : 8} fill={tone} className="node-orb" />
                     {selected && <circle cx={nodeX} cy={y} r="17" className="node-selection-ring" />}
                     <text x={nodeX} y={y + 21} textAnchor="middle" className="map-node-code">
-                      {node.asset_code.length > 10 ? node.asset_code.slice(-10) : node.asset_code}
+                      {(node.asset_code ?? node.name).length > 10 ? (node.asset_code ?? node.name).slice(-10) : (node.asset_code ?? node.name)}
                     </text>
                     <text x={nodeX} y={y + 33} textAnchor="middle" className="map-node-state">
-                      {node.lifecycle === "retired" ? "RETIRED" : node.lifecycle === "in_repair" ? "REPAIR" : node.condition.toUpperCase()}
+                      {node.node_kind === "discovered_candidate" ? "NEW DEVICE" : node.lifecycle === "retired" ? "RETIRED" : node.lifecycle === "in_repair" ? "REPAIR" : node.condition?.toUpperCase()}
                     </text>
                   </g>
                 );
