@@ -179,6 +179,20 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AuditSummary" }
+  /api/v1/reports/trends:
+    get:
+      summary: Read lifecycle and audit trends
+      parameters:
+        - in: query
+          name: days
+          schema: { type: integer, minimum: 7, maximum: 365, default: 30 }
+      responses:
+        "200":
+          description: Daily lifecycle transition counts and latest saved audit snapshot per day
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OperationalTrends" }
+        "401": { description: Authentication required }
   /api/v1/notifications:
     get:
       summary: List the authenticated staff member's actionable inbox
@@ -889,6 +903,34 @@ components:
         findings:
           type: array
           items: { $ref: "#/components/schemas/AuditFinding" }
+    OperationalTrends:
+      type: object
+      required: [days, lifecycle, audit]
+      properties:
+        days: { type: integer }
+        lifecycle:
+          type: array
+          items: { $ref: "#/components/schemas/LifecycleTrendPoint" }
+        audit:
+          type: array
+          items: { $ref: "#/components/schemas/AuditTrendPoint" }
+    LifecycleTrendPoint:
+      type: object
+      required: [day, entered_active, entered_in_repair, entered_retired]
+      properties:
+        day: { type: string, format: date-time }
+        entered_active: { type: integer }
+        entered_in_repair: { type: integer }
+        entered_retired: { type: integer }
+    AuditTrendPoint:
+      type: object
+      required: [day, high_findings, medium_findings, low_findings, total_findings]
+      properties:
+        day: { type: string, format: date-time }
+        high_findings: { type: integer }
+        medium_findings: { type: integer }
+        low_findings: { type: integer }
+        total_findings: { type: integer }
     StaffNotification:
       type: object
       required: [id, finding_key, run_id, severity, finding, created_at, read_at, workflow_status]
