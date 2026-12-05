@@ -1,0 +1,49 @@
+# SAI Windows Discovery Agent
+
+The sai-agent executable collects a deliberately small hardware inventory snapshot and submits it to a School Asset Intelligence server using an enrolled agent token.
+
+## Collection allowlist
+
+- Hostname
+- Operating-system name and version
+- CPU model string
+- Total physical memory
+- Total disk capacity
+
+Manufacturer and device model are left unset because generic system APIs do not provide reliable values on every Windows hardware configuration. A Windows-specific collector can add validated SMBIOS/WMI fields later without changing the server observation contract.
+
+The agent does not collect usernames, documents, browser data, installed application lists, network traffic, MAC addresses, IP addresses, or serial numbers.
+
+## Build
+
+From the repository root:
+
+```powershell
+cargo build --release --manifest-path crates/Cargo.toml -p sai-agent
+```
+
+## Configure and run
+
+```powershell
+$env:SAI_SERVER_URL = "http://192.168.1.10:8080"
+$env:SAI_AGENT_TOKEN = "<agent-enrollment-token>"
+$env:SAI_AGENT_STATE_DB = "$env:ProgramData\SchoolAssetIntelligence\agent.db"
+.\sai-agent.exe
+```
+
+The parent directory for SAI_AGENT_STATE_DB must exist and be writable. Keep the token private and use a different enrollment token for every computer.
+
+## Reliability boundary
+
+Observations are written to SQLite with WAL and full synchronous durability before network submission. Retries retain the same observation idempotency key. The server treats an identical retry as a duplicate and rejects reuse of a key with different data.
+
+This initial executable performs one scan per invocation. It does not yet install itself as a Windows service, schedule periodic scans, or provide a tray interface. The local queue retains pending work when the server is unreachable; rejected records are retained with the server-provided reason for operator review.
+
+The agent requires a reachable SAI server for scan-run creation and completion. The durable queue is a local safety net for observations, not a substitute for enrollment or server-side scan lifecycle.
+
+## Security
+
+- Use a dedicated least-privilege Windows service account when service installation is added.
+- Restrict server access to the school LAN/VLAN and use HTTPS on untrusted networks.
+- Do not distribute one enrollment token across multiple computers.
+- Protect the SQLite state file and enrollment token with Windows ACLs.
