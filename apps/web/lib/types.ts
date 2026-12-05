@@ -185,3 +185,24 @@ export type DuplicateInvestigationEvent = {
   follow_up_at: string | null;
   recorded_at: string;
 };
+
+export type DuplicateCandidateEvidence = {
+  agent_id: string;
+  agent_name: string;
+  department: string;
+  location: string;
+  enrolled_at: string;
+  last_seen_at: string | null;
+  observed_at: string | null;
+  hostname: string | null;
+  manufacturer: string | null;
+  model: string | null;
+  os_name: string | null;
+  os_version: string | null;
+  cpu_name: string | null;
+  memory_bytes: number | null;
+  storage_bytes: number | null;
+  linked_asset_id: string | null;
+  linked_asset_code: string | null;
+  linked_asset_name: string | null;
+};
