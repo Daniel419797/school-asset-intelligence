@@ -7,16 +7,18 @@ use std::{net::SocketAddr, sync::Arc, time::Instant};
 use axum::{
     extract::State,
     http::StatusCode,
-    routing::get,
+    routing::{get, post},
     Json, Router,
 };
 use sai_contracts::{Capability, ModuleId, ModuleManifest};
+use sai_identity::{IssuedSession, PgIdentityRepository, StaffPrincipal};
 use sai_inventory::PgInventoryRepository;
 use sai_kernel::{
     module::{KernelModule, ModuleError, ModuleHealth, ModuleState},
     ModuleOrchestrator,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::env;
 use tokio::{net::TcpListener, sync::Mutex};
 use tracing::{info, warn};
 
@@ -106,6 +108,58 @@ impl KernelModule for InventoryModule {
 }
 
 
+
+struct IdentityModule {
+    manifest: ModuleManifest,
+    repository: PgIdentityRepository,
+}
+
+impl IdentityModule {
+    fn new(repository: PgIdentityRepository) -> Self {
+        Self {
+            manifest: ModuleManifest {
+                id: ModuleId("identity".into()),
+                name: "Staff Identity and Access".into(),
+                version: env!("CARGO_PKG_VERSION").into(),
+                core_api_version: sai_kernel::CORE_API_VERSION.into(),
+                required_capabilities: vec![
+                    Capability::ReadConfiguration,
+                    Capability::ManageIdentity,
+                ],
+                dependencies: vec![ModuleId("system".into())],
+            },
+            repository,
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl KernelModule for IdentityModule {
+    fn manifest(&self) -> &ModuleManifest {
+        &self.manifest
+    }
+
+    async fn initialize(&mut self) -> Result<(), ModuleError> {
+        let _ = &self.repository;
+        info!("staff identity repository initialized");
+        Ok(())
+    }
+
+    async fn start(&mut self) -> Result<(), ModuleError> {
+        info!("staff identity module started");
+        Ok(())
+    }
+
+    async fn health(&self) -> ModuleHealth {
+        ModuleHealth::new(ModuleState::Ready)
+    }
+
+    async fn shutdown(&mut self) -> Result<(), ModuleError> {
+        info!("staff identity module stopped");
+        Ok(())
+    }
+}
+
 #[async_trait::async_trait]
 impl KernelModule for SystemModule {
     fn manifest(&self) -> &ModuleManifest {
@@ -136,6 +190,7 @@ impl KernelModule for SystemModule {
 struct AppState {
     kernel: Arc<Mutex<ModuleOrchestrator>>,
     started_at: Instant,
+    identity: Option<PgIdentityRepository>,
 }
 
 #[derive(Debug, Serialize)]
@@ -231,8 +286,88 @@ async fn metrics(State(state): State<AppState>) -> (
     )
 }
 
+
+#[derive(Debug, Deserialize)]
+struct LoginRequest {
+    email: String,
+    password: String,
+}
+
+#[derive(Debug, Serialize)]
+struct LoginResponse {
+    access_token: String,
+    token_type: &'static str,
+    expires_at: chrono::DateTime<chrono::Utc>,
+    staff: StaffPrincipal,
+}
+
+impl From<IssuedSession> for LoginResponse {
+    fn from(session: IssuedSession) -> Self {
+        Self {
+            access_token: session.token,
+            token_type: "Bearer",
+            expires_at: session.expires_at,
+            staff: session.principal,
+        }
+    }
+}
+
+fn bearer_token(headers: &axum::http::HeaderMap) -> Option<&str> {
+    let value = headers.get(axum::http::header::AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, token) = value.split_once(' ')?;
+    if scheme.eq_ignore_ascii_case("bearer") && !token.trim().is_empty() {
+        Some(token.trim())
+    } else {
+        None
+    }
+}
+
+async fn login(
+    State(state): State<AppState>,
+    Json(request): Json<LoginRequest>,
+) -> Result<Json<LoginResponse>, StatusCode> {
+    let repository = state.identity.as_ref().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let session = repository
+        .login(&request.email, &request.password)
+        .await
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    Ok(Json(session.into()))
+}
+
+async fn logout(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> StatusCode {
+    let Some(repository) = state.identity.as_ref() else {
+        return StatusCode::SERVICE_UNAVAILABLE;
+    };
+    let Some(token) = bearer_token(&headers) else {
+        return StatusCode::UNAUTHORIZED;
+    };
+    match repository.revoke_session(token).await {
+        Ok(()) => StatusCode::NO_CONTENT,
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
+async fn current_staff(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<StaffPrincipal>, StatusCode> {
+    let repository = state.identity.as_ref().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let token = bearer_token(&headers).ok_or(StatusCode::UNAUTHORIZED)?;
+    let principal = repository
+        .authenticate_session(token)
+        .await
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    Ok(Json(principal))
+}
+
 fn build_router(state: AppState) -> Router {
     Router::new()
+        .route("/api/v1/auth/login", post(login))
+        .route("/api/v1/auth/logout", post(logout))
+        .route("/api/v1/auth/me", get(current_staff))
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
         .route("/metrics", get(metrics))
@@ -248,13 +383,37 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
         Capability::SubscribeEvents,
         Capability::RegisterHttpRoutes,
         Capability::WriteInventory,
+        Capability::ManageIdentity,
     ]
     .into_iter()
     .collect();
 
     let mut modules: Vec<Box<dyn KernelModule>> = vec![Box::new(SystemModule::new())];
+    let mut identity_repository = None;
     if let Some(database_url) = config.database_url.clone() {
-        modules.push(Box::new(InventoryModule::new(database_url)));
+        let inventory_repository = PgInventoryRepository::connect(&database_url).await?;
+        modules.push(Box::new(InventoryModule {
+            manifest: InventoryModule::new(database_url.clone()).manifest,
+            database_url: database_url.clone(),
+            repository: Some(inventory_repository),
+        }));
+
+        let identity = PgIdentityRepository::connect(&database_url).await?;
+        if let (Ok(email), Ok(password)) = (
+            env::var("SAI_BOOTSTRAP_ADMIN_EMAIL"),
+            env::var("SAI_BOOTSTRAP_ADMIN_PASSWORD"),
+        ) {
+            let display_name = env::var("SAI_BOOTSTRAP_ADMIN_NAME")
+                .unwrap_or_else(|_| "School Administrator".to_owned());
+            if identity
+                .bootstrap_first_administrator(&email, &display_name, &password)
+                .await?
+            {
+                info!("first administrator account bootstrapped");
+            }
+        }
+        modules.push(Box::new(IdentityModule::new(identity.clone())));
+        identity_repository = Some(identity);
     }
 
     let mut kernel = ModuleOrchestrator::new(modules, &granted)?;
@@ -263,6 +422,7 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
     let state = AppState {
         kernel: Arc::new(Mutex::new(kernel)),
         started_at: Instant::now(),
+        identity: identity_repository,
     };
     let app = build_router(state.clone());
 
@@ -311,6 +471,7 @@ mod tests {
         build_router(AppState {
             kernel: Arc::new(Mutex::new(kernel)),
             started_at: Instant::now(),
+            identity: None,
         })
     }
 
