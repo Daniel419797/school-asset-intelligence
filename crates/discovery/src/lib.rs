@@ -40,6 +40,8 @@ pub enum DiscoveryError {
 pub struct AgentSummary {
     pub id: Uuid,
     pub name: String,
+    pub department: String,
+    pub location: String,
     pub enrolled_by: Uuid,
     pub enrollment_reason: String,
     pub agent_version: Option<String>,
@@ -122,6 +124,24 @@ pub struct DeviceObservation {
     pub received_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct LatestAgentObservation {
+    pub agent_id: Uuid,
+    pub agent_name: String,
+    pub department: String,
+    pub location: String,
+    pub observed_at: DateTime<Utc>,
+    pub hostname: String,
+    pub manufacturer: Option<String>,
+    pub model: Option<String>,
+    pub os_name: Option<String>,
+    pub os_version: Option<String>,
+    pub cpu_name: Option<String>,
+    pub memory_bytes: i64,
+    pub storage_bytes: i64,
+    pub last_seen_at: Option<DateTime<Utc>>,
+}
+
 #[derive(Clone)]
 pub struct PgDiscoveryRepository {
     pool: PgPool,
@@ -145,10 +165,14 @@ impl PgDiscoveryRepository {
     pub async fn enroll_agent(
         &self,
         name: &str,
+        department: &str,
+        location: &str,
         actor_staff_id: Uuid,
         reason: &str,
     ) -> Result<AgentEnrollment, DiscoveryError> {
         validate_text("agent name", name, 120)?;
+        validate_text("department", department, 120)?;
+        validate_text("location", location, 120)?;
         validate_text("enrollment reason", reason, 500)?;
         let mut random = [0_u8; 32];
         OsRng.fill_bytes(&mut random);
@@ -159,15 +183,17 @@ impl PgDiscoveryRepository {
         let agent = sqlx::query_as::<_, AgentSummary>(
             r#"
             INSERT INTO discovery_agents (
-                id, name, token_hash, enrolled_by, enrollment_reason
+                id, name, department, location, token_hash, enrolled_by, enrollment_reason
             )
-            VALUES ($1, $2, $3, $4, $5)
-            RETURNING id, name, enrolled_by, enrollment_reason, agent_version,
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            RETURNING id, name, department, location, enrolled_by, enrollment_reason, agent_version,
                       created_at, last_seen_at, revoked_at, revoked_by, revocation_reason
             "#,
         )
         .bind(id)
         .bind(name.trim())
+        .bind(department.trim())
+        .bind(location.trim())
         .bind(token_hash.as_slice())
         .bind(actor_staff_id)
         .bind(reason.trim())
@@ -181,7 +207,7 @@ impl PgDiscoveryRepository {
     pub async fn list_agents(&self) -> Result<Vec<AgentSummary>, DiscoveryError> {
         Ok(sqlx::query_as::<_, AgentSummary>(
             r#"
-            SELECT id, name, enrolled_by, enrollment_reason, agent_version,
+            SELECT id, name, department, location, enrolled_by, enrollment_reason, agent_version,
                    created_at, last_seen_at, revoked_at, revoked_by, revocation_reason
             FROM discovery_agents
             ORDER BY name ASC
@@ -470,6 +496,45 @@ impl PgDiscoveryRepository {
         .fetch_optional(&self.pool)
         .await?
         .ok_or(DiscoveryError::ScanNotFound)
+    }
+
+    pub async fn latest_observations(
+        &self,
+    ) -> Result<Vec<LatestAgentObservation>, DiscoveryError> {
+        Ok(sqlx::query_as::<_, LatestAgentObservation>(
+            r#"
+            SELECT DISTINCT ON (a.id)
+                   a.id AS agent_id, a.name AS agent_name, a.department, a.location,
+                   o.observed_at, o.hostname, o.manufacturer, o.model,
+                   o.os_name, o.os_version, o.cpu_name, o.memory_bytes,
+                   o.storage_bytes, a.last_seen_at
+            FROM discovery_agents a
+            JOIN device_observations o ON o.agent_id = a.id
+            WHERE a.revoked_at IS NULL
+            ORDER BY a.id, o.observed_at DESC, o.received_at DESC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    pub async fn observations_for_agent(
+        &self,
+        agent_id: Uuid,
+    ) -> Result<Vec<DeviceObservation>, DiscoveryError> {
+        Ok(sqlx::query_as::<_, DeviceObservation>(
+            r#"
+            SELECT id, agent_id, scan_run_id, idempotency_key, observed_at,
+                   hostname, manufacturer, model, os_name, os_version, cpu_name,
+                   memory_bytes, storage_bytes, payload_hash, received_at
+            FROM device_observations
+            WHERE agent_id = $1
+            ORDER BY observed_at DESC, received_at DESC
+            "#,
+        )
+        .bind(agent_id)
+        .fetch_all(&self.pool)
+        .await?)
     }
 
     pub async fn observations_for_scan(
