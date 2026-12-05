@@ -1028,6 +1028,7 @@ components:
         interval_minutes: { type: integer }
         scheduled_for: { type: string, format: date-time }
         status: { type: string, enum: [succeeded, failed] }
+        error_message: { type: [string, "null"] }
         total_findings: { type: integer }
         high_findings: { type: integer }
         medium_findings: { type: integer }
