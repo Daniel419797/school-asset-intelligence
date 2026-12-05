@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-**Status:** Planned. Milestones are sequential unless a dependency is explicitly satisfied.
+**Status:** Active implementation. Milestones are sequential unless a dependency is explicitly satisfied.
 
 ## M0 — Architecture foundation
 
@@ -37,7 +37,7 @@
 - [x] Implement explicit active/in-repair/retired lifecycle transitions, with retired assets terminal in the ordinary workflow.
 - [x] Attribute asset API mutations to the authenticated staff identity; denied-action security event logging remains to be added.
 - [x] Add an authenticated Constellation read-model endpoint grouping persisted registered assets by department and location, with canonical IDs and condition/lifecycle state.
-- [ ] Build the staff dashboard and interactive visual Constellation; discovery candidates and audit states depend on later modules.
+- [x] Build the initial staff dashboard and interactive visual Constellation with searchable map/list views, asset detail/history, and reason-bearing condition/lifecycle updates. Discovery candidates are rendered by the first discovery integration; audit states depend on the Audit Intelligence module.
 
 **Exit gate:** Authorized staff can create, update, search, and review assets; unauthorized actions are rejected and audited. The Constellation groups persisted assets and opens canonical asset details.
 
@@ -48,7 +48,8 @@
 - [x] Implement authenticated scan-run creation, batch observation ingestion, idempotency, and completion APIs.
 - [x] Add the first Rust scanner executable with a durable SQLite observation queue and LAN submission.
 - [ ] Add Windows-specific SMBIOS/WMI enrichment for manufacturer and device model.
-- [x] Add initial Windows scheduled-task installation/removal scripts with a SYSTEM task principal and restrictive configuration/queue ACLs.
+- [x] Add a Windows scheduled-task installer with a SYSTEM task principal, machine-scoped DPAPI token protection, and restrictive configuration/queue ACLs.
+- [ ] Add an uninstall/removal script and signed agent distribution.
 - [ ] Add Windows service installation, managed upgrades, and signed agent distribution.
 - [ ] Add bounded retry/backoff scheduling and explicit operator visibility for rejected observations.
 - [ ] Add batch collection progress and scan-run history to the staff dashboard.
