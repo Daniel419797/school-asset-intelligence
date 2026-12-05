@@ -137,7 +137,8 @@ export default function HomePage() {
     event.preventDefault();
     setCreating(true);
     setCreateError("");
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const payload = {
       asset_code: String(form.get("asset_code") ?? ""),
       name: String(form.get("name") ?? ""),
@@ -159,7 +160,7 @@ export default function HomePage() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Asset registration failed.");
       setShowCreate(false);
-      event.currentTarget.reset();
+      formElement.reset();
       await loadWorkspace();
       await openAsset(result.id);
     } catch (caught) {
