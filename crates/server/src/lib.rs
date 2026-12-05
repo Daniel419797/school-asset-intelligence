@@ -735,7 +735,6 @@ impl From<InventoryError> for ApiError {
             InventoryError::Validation(_) => Self::new(StatusCode::BAD_REQUEST, "invalid asset data"),
             InventoryError::NotFound(_) => Self::new(StatusCode::NOT_FOUND, "asset not found"),
             InventoryError::Conflict => Self::new(StatusCode::CONFLICT, "asset changed since this update was prepared; refresh and review the latest record"),
-            InventoryError::Conflict => Self::new(StatusCode::CONFLICT, "asset changed since this update was prepared; refresh and review the latest record"),
             InventoryError::InvalidQrToken | InventoryError::QrTokenNotFound => Self::new(StatusCode::NOT_FOUND, "QR token not found or revoked"),
             InventoryError::DuplicateAssetCode(_) => Self::new(StatusCode::CONFLICT, "asset code already exists"),
             InventoryError::InvalidLifecycleTransition { .. } => Self::new(StatusCode::CONFLICT, "invalid lifecycle transition"),
