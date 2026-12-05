@@ -22,7 +22,7 @@ If the server is offline when a schedule becomes due, it executes after the serv
 Each successful archive contains:
 - Schema version and generation timestamp.
 - Inventory totals by condition and lifecycle.
-- The full point-in-time audit finding snapshot.
+- A newly persisted immutable audit run and its full point-in-time finding evidence. High/medium findings also enter the staff notification inbox through the existing deduplicated workflow.
 - Thirty-day lifecycle transition and audit trend data.
 
 Failed runs are recorded with an error message and no report payload. The scheduler never marks a failed run as successful.
