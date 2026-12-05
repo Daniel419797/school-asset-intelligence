@@ -542,6 +542,7 @@ impl PgDiscoveryRepository {
             }
 
             let payload_hash = Sha256::digest(serde_json::to_vec(&observation)?).to_vec();
+            let observation_id = Uuid::new_v4();
             let inserted = sqlx::query(
                 r#"
                 INSERT INTO device_observations (
@@ -553,7 +554,7 @@ impl PgDiscoveryRepository {
                 ON CONFLICT (agent_id, idempotency_key) DO NOTHING
                 "#,
             )
-            .bind(Uuid::new_v4())
+            .bind(observation_id)
             .bind(agent_id)
             .bind(scan_run_id)
             .bind(observation.idempotency_key)
@@ -572,6 +573,25 @@ impl PgDiscoveryRepository {
 
             if inserted.rows_affected() == 1 {
                 result.accepted += 1;
+                sai_sync::append_event(
+                    &mut transaction,
+                    sai_sync::NewDomainEvent {
+                        aggregate_type: "agent_observation".into(),
+                        aggregate_id: observation_id,
+                        event_type: "discovery.observation_recorded".into(),
+                        schema_version: 1,
+                        actor_kind: "agent".into(),
+                        actor_id: Some(agent_id),
+                        causation_id: Some(observation.idempotency_key),
+                        correlation_id: Some(scan_run_id),
+                        payload: serde_json::json!({
+                            "observation_id": observation_id,
+                            "agent_id": agent_id,
+                            "scan_run_id": scan_run_id,
+                            "observation": observation,
+                        }),
+                    },
+                ).await?;
             } else {
                 let existing_hash: Vec<u8> = sqlx::query_scalar(
                     "SELECT payload_hash FROM device_observations WHERE agent_id = $1 AND idempotency_key = $2",
