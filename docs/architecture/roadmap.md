@@ -107,9 +107,10 @@
 
 ## M7 — Reports and operational intelligence
 
-- [x] Add a print-ready inventory and audit management report that staff can save as PDF from the browser.
+- [x] Add a print-ready inventory and audit management report that staff can save as PDF from the browser, including recent scanner activity and accepted/duplicate/rejected counts.
 - [x] Add a controlled-field CSV export for the asset register.
-- [ ] Add export audit events and CSV exports for audit findings.
+- [x] Add CSV export for current audit findings with stable identifiers, severity, evidence fields, and timestamps.
+- [ ] Record export audit events for report and CSV access.
 - [x] Add immutable maintenance and repair records with work type, description, performer/vendor, date, optional cost, authenticated APIs, and asset-detail history.
 - [ ] Add actionable notifications.
 - [ ] Add asset lifecycle and audit trend views.
