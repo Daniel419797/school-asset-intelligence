@@ -544,6 +544,13 @@ mod tests {
     }
 
     #[test]
+    fn rejects_missing_or_overlong_audit_reasons() {
+        assert!(validate_reason("   ").is_err());
+        assert!(validate_reason(&"x".repeat(501)).is_err());
+        assert!(validate_reason("Initial registration").is_ok());
+    }
+
+    #[test]
     fn lifecycle_transitions_follow_the_domain_state_machine() {
         assert!(AssetLifecycle::Active.can_transition_to(AssetLifecycle::InRepair));
         assert!(AssetLifecycle::Active.can_transition_to(AssetLifecycle::Retired));
