@@ -123,7 +123,8 @@
 ## M8 — Hardening and school pilot
 
 - Perform LAN load and reliability tests.
-- Test backup restoration and upgrade/rollback.
+- [x] Add checksum-verified PostgreSQL custom-format backups, retention, overlap protection, daily systemd scheduling, and non-destructive restore into a new database.
+- [ ] Perform and record a restore rehearsal; test upgrade/rollback.
 - Review authentication, authorization, secrets, and agent update security.
 - Validate usability with school staff.
 - Document deployment, operations, and incident procedures.
