@@ -203,16 +203,30 @@ mod tests {
 
     #[async_trait]
     impl KernelModule for TestModule {
-        fn manifest(&self) -> &ModuleManifest { &self.manifest }
+        fn manifest(&self) -> &ModuleManifest {
+            &self.manifest
+        }
         async fn initialize(&mut self) -> Result<(), ModuleError> {
-            self.events.lock().unwrap().push(format!("init:{}", self.manifest.id.0));
+            self.events
+                .lock()
+                .unwrap()
+                .push(format!("init:{}", self.manifest.id.0));
             Ok(())
         }
         async fn start(&mut self) -> Result<(), ModuleError> {
-            self.events.lock().unwrap().push(format!("start:{}", self.manifest.id.0));
-            if self.fail_start { Err(ModuleError::Startup("simulated failure".into())) } else { Ok(()) }
+            self.events
+                .lock()
+                .unwrap()
+                .push(format!("start:{}", self.manifest.id.0));
+            if self.fail_start {
+                Err(ModuleError::Startup("simulated failure".into()))
+            } else {
+                Ok(())
+            }
         }
-        async fn health(&self) -> ModuleHealth { ModuleHealth::new(ModuleState::Ready) }
+        async fn health(&self) -> ModuleHealth {
+            ModuleHealth::new(ModuleState::Ready)
+        }
         async fn shutdown(&mut self) -> Result<(), ModuleError> {
             self.events
                 .lock()
