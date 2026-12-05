@@ -739,8 +739,8 @@ mod tests {
             location: location.into(),
             condition: AssetCondition::Good,
             lifecycle: AssetLifecycle::Active,
-            created_at: now,
-            updated_at: now,
+            created_at: now.clone(),
+            updated_at: now.clone(),
         };
 
         let snapshot = build_constellation(vec![
