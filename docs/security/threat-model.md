@@ -1,6 +1,6 @@
 # Initial threat model
 
-**Status:** Initial assessment updated for the first staff identity and inventory API implementation. Deployment controls remain incomplete.
+**Status:** Initial assessment updated for staff identity, inventory, scanner deployment, and controlled agent replacement. Production deployment controls remain incomplete.
 
 ## 1. Assets to protect
 
@@ -39,7 +39,7 @@ A school LAN is not automatically a trusted security boundary. Devices may be mi
 | Database exposure | Bind database to trusted interfaces, strong credentials, firewall rules, encrypted backups |
 | Internet outage | LAN-first workflows and durable queues |
 | Data loss during retry | Durable queue, acknowledgement only after persistence, retry and recovery tests |
-| Compromised scanner update | Authenticated release channel and signed update verification |
+| Compromised scanner update | Administrator-initiated updater requires a valid Authenticode signature, exact preconfigured publisher thumbprint, forward-only version, staged re-verification, and rollback; signed release pipeline and automated fleet rollout remain outstanding |
 | Sensitive data leakage in logs | Structured log allowlist, redaction, no credentials or full device identifiers |
 | Public repository disclosure | Synthetic examples only; secret scanning; no real school exports |
 | Remote endpoint compromise | Narrow sync scope, strong service identity, least privilege, revocation |
@@ -78,6 +78,9 @@ A QR label identifies an asset; it is not an authentication factor.
 - Collection scope must be explicit and visible.
 - Updates must be authenticated and integrity-checked.
 - The agent must not execute arbitrary commands received from the server.
+- The controlled Windows updater accepts a locally staged binary, pins the expected Authenticode signer thumbprint supplied independently by an administrator, rejects invalid signatures and non-forward versions, and retains the previous executable for rollback.
+- Never obtain the trusted signer thumbprint from the candidate binary or the same untrusted channel that supplied it.
+- The repository does not include a code-signing certificate, signed production executable, release manifest, or automatic update downloader. The updater has not yet been exercised on Windows.
 
 ## 7. Operational controls
 
@@ -92,10 +95,14 @@ Before a school pilot:
 - Document incident response and lost-device procedures.
 - Test access control and audit logging.
 - Review remote access configuration.
+- Provision and independently verify the code-signing publisher certificate and thumbprint before distributing signed updates.
+- Test agent upgrade, failed-upgrade rollback, and scheduled-task recovery on supported Windows versions.
 
 ## 8. Implemented controls and remaining gaps
 
 The current implementation includes Argon2id password hashes, random bearer tokens with only SHA-256 hashes stored, 12-hour expiry, session revocation, immediate account-deactivation enforcement, per-account lockout after five failed attempts, and role-checked inventory endpoints. Asset mutation history records the authenticated staff ID and a required reason.
+
+The Windows deployment includes machine-scope DPAPI protection for the enrollment token, restrictive filesystem ACLs, a SYSTEM scheduled task, and an administrator-initiated updater with Authenticode publisher pinning and executable rollback. These controls do not constitute a signed release pipeline or managed fleet rollout.
 
 The development server still lacks TLS termination, IP/network-level login rate limiting, password reset/recovery, administrator action history, and production secret-management integration. Do not expose it to untrusted networks until those controls and deployment review are complete.
 
@@ -108,3 +115,4 @@ The development server still lacks TLS termination, IP/network-level login rate 
 - Who may view full serial numbers and other device identifiers?
 - Will remote access use a school-approved VPN, identity-aware gateway, or another controlled method?
 - Who owns backups and incident response after deployment?
+- Which organization-controlled code-signing certificate and publisher thumbprint will be trusted for agent releases?
