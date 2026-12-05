@@ -249,6 +249,59 @@ impl PgDiscoveryRepository {
         Ok(AgentEnrollment { token, agent })
     }
 
+    pub async fn enroll_agents(
+        &self,
+        requests: &[AgentEnrollmentInput],
+        actor_staff_id: Uuid,
+    ) -> Result<Vec<AgentEnrollment>, DiscoveryError> {
+        if requests.is_empty() || requests.len() > 100 {
+            return Err(DiscoveryError::Validation(
+                "batch enrollment must contain between 1 and 100 agents".into(),
+            ));
+        }
+
+        for request in requests {
+            validate_text("agent name", &request.name, 120)?;
+            validate_text("department", &request.department, 120)?;
+            validate_text("location", &request.location, 120)?;
+            validate_text("enrollment reason", &request.reason, 500)?;
+        }
+
+        let mut transaction = self.pool.begin().await?;
+        let mut enrollments = Vec::with_capacity(requests.len());
+        for request in requests {
+            let mut random = [0_u8; 32];
+            OsRng.fill_bytes(&mut random);
+            let token = URL_SAFE_NO_PAD.encode(random);
+            let token_hash = hash_token(&token);
+            let agent = sqlx::query_as::<_, AgentSummary>(
+                r#"
+                INSERT INTO discovery_agents (
+                    id, name, department, location, token_hash, enrolled_by, enrollment_reason
+                )
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
+                RETURNING id, name, department, location, enrolled_by, enrollment_reason, agent_version,
+                          created_at, last_seen_at, revoked_at, revoked_by, revocation_reason
+                "#,
+            )
+            .bind(Uuid::new_v4())
+            .bind(request.name.trim())
+            .bind(request.department.trim())
+            .bind(request.location.trim())
+            .bind(token_hash.as_slice())
+            .bind(actor_staff_id)
+            .bind(request.reason.trim())
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(map_duplicate_agent_name)?;
+
+            enrollments.push(AgentEnrollment { token, agent });
+        }
+
+        transaction.commit().await?;
+        Ok(enrollments)
+    }
+
     pub async fn list_agents(&self) -> Result<Vec<AgentSummary>, DiscoveryError> {
         Ok(sqlx::query_as::<_, AgentSummary>(
             r#"
