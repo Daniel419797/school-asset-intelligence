@@ -11,7 +11,7 @@ The first release uses a UTC interval scheduler rather than local wall-clock tim
 - Weekly: 10,080 minutes.
 - The API accepts any interval from 60 to 10,080 minutes.
 
-The first run is due one full interval after schedule creation or re-enabling. Schedules are stored in PostgreSQL, so they survive server restarts.
+The first run is due on the next scheduler tick after schedule creation or re-enabling (normally within 30 seconds). Subsequent runs follow the selected interval from the previous execution. Schedules are stored in PostgreSQL, so they survive server restarts.
 
 ## Execution
 
