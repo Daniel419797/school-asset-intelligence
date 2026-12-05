@@ -1,0 +1,77 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$PackageSource,
+
+    [Parameter(Mandatory = $true)]
+    [string]$ServerUrl,
+
+    [string]$TaskName = "SchoolAssetIntelligenceScanner",
+
+    [switch]$AllowInsecureLan
+)
+
+$ErrorActionPreference = "Stop"
+
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = New-Object Security.Principal.WindowsPrincipal($identity)
+if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw "Run this installer from an elevated PowerShell session."
+}
+
+$installDirectory = Join-Path $env:ProgramFiles "SchoolAssetIntelligence"
+$dataDirectory = Join-Path $env:ProgramData "SchoolAssetIntelligence"
+$executable = Join-Path $installDirectory "sai-scanner.exe"
+$tokenFile = Join-Path $dataDirectory "agent-token.dpapi"
+$queueFile = Join-Path $dataDirectory "queue.sqlite"
+
+New-Item -ItemType Directory -Force -Path $installDirectory, $dataDirectory | Out-Null
+
+if ($PackageSource -match '^https://') {
+    Invoke-WebRequest -Uri $PackageSource -OutFile $executable
+} else {
+    Copy-Item -LiteralPath $PackageSource -Destination $executable -Force
+}
+
+if (-not (Test-Path -LiteralPath $executable)) {
+    throw "Scanner executable was not copied to $executable"
+}
+
+# Protect the data directory so only SYSTEM and local administrators can read
+# the machine-scoped DPAPI token and the local discovery outbox.
+$acl = New-Object System.Security.AccessControl.DirectorySecurity
+$acl.SetAccessRuleProtection($true, $false)
+$inheritance = [System.Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [System.Security.AccessControl.InheritanceFlags]::ObjectInherit
+$propagation = [System.Security.AccessControl.PropagationFlags]::None
+$allow = [System.Security.AccessControl.AccessControlType]::Allow
+$systemAccount = New-Object System.Security.Principal.NTAccount("NT AUTHORITY", "SYSTEM")
+$adminAccount = New-Object System.Security.Principal.NTAccount("BUILTIN", "Administrators")
+$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($systemAccount, "FullControl", $inheritance, $propagation, $allow)))
+$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($adminAccount, "FullControl", $inheritance, $propagation, $allow)))
+Set-Acl -LiteralPath $dataDirectory -AclObject $acl
+
+[Environment]::SetEnvironmentVariable("SAI_SERVER_URL", $ServerUrl, "Machine")
+[Environment]::SetEnvironmentVariable("SAI_AGENT_TOKEN_FILE", $tokenFile, "Machine")
+[Environment]::SetEnvironmentVariable("SAI_AGENT_QUEUE_PATH", $queueFile, "Machine")
+[Environment]::SetEnvironmentVariable("SAI_AGENT_TOKEN", $null, "Machine")
+if ($AllowInsecureLan) {
+    [Environment]::SetEnvironmentVariable("SAI_ALLOW_INSECURE_LAN", "true", "Machine")
+} else {
+    [Environment]::SetEnvironmentVariable("SAI_ALLOW_INSECURE_LAN", $null, "Machine")
+}
+
+Write-Host "Provisioning the scanner credential. The token input is hidden."
+& $executable provision
+if ($LASTEXITCODE -ne 0) {
+    throw "Token provisioning failed with exit code $LASTEXITCODE"
+}
+
+$action = New-ScheduledTaskAction -Execute $executable -Argument "scan"
+$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Hours 6) -RepetitionDuration (New-TimeSpan -Days 3650)
+$taskPrincipal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -MultipleInstances IgnoreNew
+Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $taskPrincipal -Settings $settings -Force | Out-Null
+Start-ScheduledTask -TaskName $TaskName
+
+Write-Host "Scanner installed. The scheduled task runs every six hours and queues observations locally if the server is unavailable."
+Write-Host "Agent token is machine-protected by Windows DPAPI and stored in $tokenFile."
