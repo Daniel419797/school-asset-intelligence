@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
   AuditFinding,
   DuplicateInvestigation,
+  DuplicateCandidateEvidence,
+  DuplicateInvestigationEvent,
   AuditFindingEvent,
   AuditFindingWorkflow,
   AuditRunDetail,
@@ -14,6 +16,8 @@ import type {
 
 type WorkflowMap = Record<string, AuditFindingWorkflow | null>;
 type HistoryMap = Record<string, AuditFindingEvent[]>;
+type DuplicateEvidenceMap = Record<string, DuplicateCandidateEvidence[]>;
+type DuplicateHistoryMap = Record<string, DuplicateInvestigationEvent[]>;
 
 export default function AuditPage() {
   const [staff, setStaff] = useState<Staff | null>(null);
@@ -28,6 +32,10 @@ export default function AuditPage() {
   const [duplicateReasons, setDuplicateReasons] = useState<Record<string, string>>({});
   const [duplicateFollowUps, setDuplicateFollowUps] = useState<Record<string, string>>({});
   const [busyDuplicate, setBusyDuplicate] = useState<string | null>(null);
+  const [duplicateEvidence, setDuplicateEvidence] = useState<DuplicateEvidenceMap>({});
+  const [duplicateHistory, setDuplicateHistory] = useState<DuplicateHistoryMap>({});
+  const [expandedDuplicate, setExpandedDuplicate] = useState<string | null>(null);
+  const [loadingDuplicate, setLoadingDuplicate] = useState<string | null>(null);
   const [expandedHistory, setExpandedHistory] = useState<string | null>(null);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -181,6 +189,43 @@ export default function AuditPage() {
     }
   }
 
+  async function toggleDuplicateEvidence(findingKey: string) {
+    if (expandedDuplicate === findingKey) {
+      setExpandedDuplicate(null);
+      return;
+    }
+    setExpandedDuplicate(findingKey);
+    if (duplicateEvidence[findingKey] && duplicateHistory[findingKey]) return;
+    setLoadingDuplicate(findingKey);
+    try {
+      const [evidenceResponse, historyResponse] = await Promise.all([
+        fetch("/api/audit/duplicates/" + encodeURIComponent(findingKey) + "/evidence", { cache: "no-store" }),
+        fetch("/api/audit/duplicates/" + encodeURIComponent(findingKey) + "/history", { cache: "no-store" }),
+      ]);
+      const [evidence, events] = await Promise.all([evidenceResponse.json(), historyResponse.json()]);
+      if (!evidenceResponse.ok) throw new Error(evidence.error ?? "Unable to load candidate evidence.");
+      if (!historyResponse.ok) throw new Error(events.error ?? "Unable to load investigation history.");
+      setDuplicateEvidence((current) => ({ ...current, [findingKey]: evidence as DuplicateCandidateEvidence[] }));
+      setDuplicateHistory((current) => ({ ...current, [findingKey]: events as DuplicateInvestigationEvent[] }));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to load duplicate evidence.");
+    } finally {
+      setLoadingDuplicate(null);
+    }
+  }
+
+  function formatCapacity(bytes: number | null) {
+    if (bytes === null || !Number.isFinite(bytes) || bytes <= 0) return "Unavailable";
+    const units = ["B", "KB", "GB", "TB"];
+    let value = bytes;
+    let unit = 0;
+    while (value >= 1024 && unit < units.length - 1) {
+      value /= 1024;
+      unit += 1;
+    }
+    return value.toFixed(1) + " " + units[unit];
+  }
+
   async function submitDuplicateReview(finding: AuditFinding) {
     const classification = duplicateClassifications[finding.id] ?? "physical_inspection_required";
     const reason = (duplicateReasons[finding.id] ?? "").trim();
@@ -325,6 +370,46 @@ export default function AuditPage() {
                 {(finding.finding_type === "possible_duplicate_hostname" || finding.finding_type === "similar_hardware_profile") && (
                   <section className="audit-duplicate-review">
                     <strong>Duplicate-device investigation</strong>
+                    <button className="audit-history-toggle" onClick={() => void toggleDuplicateEvidence(finding.id)}>
+                      {expandedDuplicate === finding.id ? "Hide candidate comparison" : "Compare candidate devices"}
+                    </button>
+                    {loadingDuplicate === finding.id && <p className="muted-copy">Loading latest device evidence…</p>}
+                    {expandedDuplicate === finding.id && duplicateEvidence[finding.id] && (
+                      <div className="duplicate-evidence-grid">
+                        {duplicateEvidence[finding.id].length === 0 ? <p>No current agent evidence is available for this finding.</p> : duplicateEvidence[finding.id].map((candidate) => (
+                          <article className="duplicate-evidence-card" key={candidate.agent_id}>
+                            <header><strong>{candidate.agent_name}</strong><small>{candidate.agent_id}</small></header>
+                            <dl>
+                              <div><dt>Hostname</dt><dd>{candidate.hostname ?? "Unavailable"}</dd></div>
+                              <div><dt>Department</dt><dd>{candidate.department || "Unavailable"}</dd></div>
+                              <div><dt>Location</dt><dd>{candidate.location || "Unavailable"}</dd></div>
+                              <div><dt>Last seen</dt><dd>{candidate.last_seen_at ? new Date(candidate.last_seen_at).toLocaleString() : "Unavailable"}</dd></div>
+                              <div><dt>Latest observation</dt><dd>{candidate.observed_at ? new Date(candidate.observed_at).toLocaleString() : "Unavailable"}</dd></div>
+                              <div><dt>Manufacturer / model</dt><dd>{[candidate.manufacturer, candidate.model].filter(Boolean).join(" / ") || "Unavailable"}</dd></div>
+                              <div><dt>Operating system</dt><dd>{[candidate.os_name, candidate.os_version].filter(Boolean).join(" ") || "Unavailable"}</dd></div>
+                              <div><dt>CPU</dt><dd>{candidate.cpu_name ?? "Unavailable"}</dd></div>
+                              <div><dt>Memory</dt><dd>{formatCapacity(candidate.memory_bytes)}</dd></div>
+                              <div><dt>Storage</dt><dd>{formatCapacity(candidate.storage_bytes)}</dd></div>
+                              <div><dt>Linked inventory asset</dt><dd>{candidate.linked_asset_code ? candidate.linked_asset_code + " — " + (candidate.linked_asset_name ?? "") : "Not linked"}</dd></div>
+                            </dl>
+                            <a href={"/?agentId=" + candidate.agent_id}>Open agent record</a>
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                    {expandedDuplicate === finding.id && duplicateHistory[finding.id] && (
+                      <div className="audit-history-list">
+                        <strong>Investigation history</strong>
+                        {duplicateHistory[finding.id].length === 0 ? <p>No investigation decisions recorded.</p> : duplicateHistory[finding.id].map((event) => (
+                          <div key={event.id}>
+                            <strong>{event.classification.replaceAll("_", " ")} · {event.status.replaceAll("_", " ")}</strong>
+                            <time>{new Date(event.recorded_at).toLocaleString()}</time>
+                            <p>{event.reason}</p>
+                            <small>Staff ID: {event.actor_staff_id}{event.follow_up_at ? " · Follow-up: " + new Date(event.follow_up_at).toLocaleString() : ""}</small>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     {duplicateReviews[finding.id] && (
                       <p className="audit-review-note">
                         Decision: {duplicateReviews[finding.id]?.classification.replaceAll("_", " ")} · {duplicateReviews[finding.id]?.status.replaceAll("_", " ")}
