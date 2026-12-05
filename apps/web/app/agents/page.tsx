@@ -10,6 +10,7 @@ export default function AgentsPage() {
   const [authLoading, setAuthLoading] = useState(true);
   const [agents, setAgents] = useState<DiscoveryAgent[]>([]);
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
+  const [batchEnrollments, setBatchEnrollments] = useState<Enrollment[]>([]);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -77,6 +78,76 @@ export default function AgentsPage() {
     }
   }
 
+  async function enrollBatch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const reason = String(form.get("batchReason") ?? "").trim();
+    const rows = String(form.get("devices") ?? "")
+      .split(/\r?\n/)
+      .map((line) => line.split("\t").map((value) => value.trim()))
+      .filter((columns) => columns.some(Boolean));
+
+    if (rows.length === 0 || rows.length > 100 || rows.some((columns) => columns.length !== 3 || columns.some((value) => !value))) {
+      setError("Paste 1–100 tab-separated rows with exactly: agent name, department, location.");
+      return;
+    }
+    if (!reason) {
+      setError("A batch enrollment reason is required.");
+      return;
+    }
+
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/agents/batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          agents: rows.map(([name, department, location]) => ({ name, department, location, reason })),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Batch enrollment failed.");
+      setBatchEnrollments(result as Enrollment[]);
+      setEnrollment(null);
+      setNotice(rows.length + " scanner agents enrolled. Copy or download these one-time credentials now.");
+      formElement.reset();
+      await loadAgents();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Batch enrollment failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyBatchTokens() {
+    const rows = [
+      ["ComputerName", "AgentName", "Department", "Location", "AgentToken"],
+      ...batchEnrollments.map(({ agent, token }) => [agent.name, agent.name, agent.department, agent.location, token]),
+    ];
+    await navigator.clipboard.writeText(rows.map((row) => row.join("\t")).join("\n"));
+    setCopied(true);
+  }
+
+  function downloadBatchTokens() {
+    const escapeCell = (value: string) => '"' + value.replaceAll('"', '""') + '"';
+    const rows = [
+      ["ComputerName", "AgentName", "Department", "Location", "AgentToken"],
+      ...batchEnrollments.map(({ agent, token }) => [agent.name, agent.name, agent.department, agent.location, token]),
+    ];
+    const csv = "\uFEFF" + rows.map((row) => row.map(escapeCell).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "sai-agent-enrollment-" + new Date().toISOString().slice(0, 10) + ".csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
   async function revoke(agent: DiscoveryAgent) {
     const reason = reasons[agent.id]?.trim();
     if (!reason) {
@@ -134,6 +205,24 @@ export default function AgentsPage() {
           <button className="primary-button" type="submit" disabled={busy}>{busy ? "Enrolling…" : "Enroll scanner agent"}</button>
         </form>
       </section>
+
+      <section className="staff-create batch-enrollment">
+        <div className="section-heading"><div><span className="eyebrow">FLEET PROVISIONING</span><h2>Enroll multiple devices</h2></div><span className="count-label">Up to 100</span></div>
+        <p>Paste tab-separated rows from a spreadsheet: <strong>Agent name · Department · Location</strong>. One token is generated for each device, in a single transaction.</p>
+        <form className="staff-create-form" onSubmit={enrollBatch}>
+          <label className="staff-reason">Device rows<textarea name="devices" required rows={6} placeholder={"CS-LAB-001\tComputer Science\tICT Laboratory\nCS-LAB-002\tComputer Science\tICT Laboratory"} /></label>
+          <label className="staff-reason">Batch enrollment reason<textarea name="batchReason" required maxLength={500} rows={2} placeholder="Reason for enrolling this device batch." /></label>
+          <button className="primary-button" type="submit" disabled={busy}>{busy ? "Enrolling fleet…" : "Enroll device batch"}</button>
+        </form>
+      </section>
+
+      {batchEnrollments.length > 0 && (
+        <section className="token-panel">
+          <div><span className="eyebrow">ONE-TIME FLEET CREDENTIALS</span><h2>{batchEnrollments.length} device tokens created</h2><p>Download this CSV for the LAN deployment script. It contains bearer credentials; store it securely and delete it after installation.</p></div>
+          <div className="token-actions"><button className="primary-button" onClick={() => void copyBatchTokens()}>{copied ? "Copied TSV" : "Copy TSV"}</button><button className="secondary-button" onClick={downloadBatchTokens}>Download deployment CSV</button><button className="secondary-button" onClick={() => setBatchEnrollments([])}>Hide tokens</button></div>
+          <div className="batch-token-list">{batchEnrollments.map(({ agent }) => <div key={agent.id}><strong>{agent.name}</strong><span>{agent.department} · {agent.location}</span></div>)}</div>
+        </section>
+      )}
 
       {enrollment && (
         <section className="token-panel">
