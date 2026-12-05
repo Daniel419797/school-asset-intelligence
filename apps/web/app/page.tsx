@@ -237,6 +237,8 @@ export default function HomePage() {
           <section className="metric-row" aria-label="Inventory summary">
             <div className="metric"><span>REGISTERED DEVICES</span><strong>{snapshot?.registered_assets ?? "—"}</strong><small>Canonical asset records</small></div>
             <div className="metric"><span>NEW DISCOVERIES</span><strong>{snapshot?.discovered_candidates ?? 0}</strong><small>Unmatched scanner observations</small></div>
+            <div className="metric"><span>MISSING DEVICES</span><strong>{snapshot?.missing_devices ?? 0}</strong><small>Not observed in 7 days</small></div>
+            <div className="metric"><span>STALE DEVICES</span><strong>{snapshot?.stale_devices ?? 0}</strong><small>Not observed in 24 hours</small></div>
             <div className="metric"><span>CONDITION ALERTS</span><strong className={damagedCount ? "metric-alert" : ""}>{damagedCount}</strong><small>Human-reported damaged devices</small></div>
             <div className="metric"><span>IN REPAIR</span><strong>{repairCount}</strong><small>Assets in repair lifecycle</small></div>
           </section>
@@ -278,6 +280,9 @@ export default function HomePage() {
                     <span><i className="legend-repair" />In repair</span>
                     <span><i className="legend-retired" />Retired</span>
                     <span><i className="legend-discovered" />New discovery</span>
+                    <span><i className="legend-missing" />Missing</span>
+                    <span><i className="legend-stale" />Stale</span>
+                    <span><i className="legend-online" />Online</span>
                   </div>
                   <ConstellationMap groups={filteredGroups} selectedId={selectedAsset?.id ?? selectedCandidate?.id ?? null} onSelect={openNode} />
                 </>
@@ -311,7 +316,7 @@ export default function HomePage() {
                   {visibleNodes.length === 0 && <div className="empty-state">No assets match the current filters.</div>}
                 </div>
               )}
-              <p className="data-note">Registered assets and latest scanner observations. Discovery candidates remain unmatched until a staff member reviews and registers them.</p>
+              <p className="data-note">Registered assets, unmatched discoveries, and scanner freshness. Linked devices become missing after seven days without a new observation and stale after 24 hours.</p>
             </section>
 
             {selectedCandidate ? (
