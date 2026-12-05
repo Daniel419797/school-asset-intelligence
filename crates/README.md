@@ -3,7 +3,7 @@
 The initial workspace contains:
 
 - **sai-contracts** — small shared types for module manifests, capabilities, and event envelopes.
-- **sai-kernel** — module manifest registry, deterministic dependency-first startup ordering, capability-policy validation, a bounded in-process event bus, and the built-in module lifecycle contract.
+- **sai-kernel** — module manifest registry, deterministic dependency-first startup ordering, capability-policy validation, a bounded in-process event bus, lifecycle contract, and sequential module orchestrator.
 
 ## Kernel boundaries
 
@@ -13,7 +13,7 @@ The host can enforce an explicit capability allowlist with `ModuleRegistry::regi
 
 The event bus is intentionally ephemeral. It does not guarantee replay or delivery across restarts. Durable delivery will be implemented with a database-backed outbox/inbox in a later milestone.
 
-The lifecycle trait defines the contract but the orchestrator that invokes initialization, startup, health checks, and shutdown is not yet implemented.
+The orchestrator validates the complete module set before executing code, initializes and starts modules in dependency order, exposes runtime status and health messages, and shuts modules down in reverse order. Startup is sequential in this release. A failed startup triggers best-effort cleanup of modules that completed initialization or startup. An orchestrator instance accepts only one startup attempt; create a fresh instance for a deliberate process-level restart.
 
 ## Checks
 
