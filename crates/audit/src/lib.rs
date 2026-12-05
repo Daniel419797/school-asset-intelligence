@@ -871,7 +871,7 @@ impl PgAuditRepository {
             WHERE a.id = ANY($1)
             ORDER BY a.department, a.location, a.name, a.id
             "#
-        ).bind(&finding.agent_ids).fetch_all(&self.pool).await?)
+        ).bind(finding.agent_ids).fetch_all(&self.pool).await?)
     }
 
     pub async fn duplicate_investigation_history(
