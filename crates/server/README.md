@@ -37,6 +37,7 @@ The initial host does not terminate TLS. For a school-LAN pilot, place it behind
 - `GET /api/v1/constellation` — authenticated data projection grouped by department and location; includes canonical asset nodes and unmatched latest scanner candidates.
 - `GET /api/v1/audit/findings` — compute live new/duplicate/stale/missing/never-observed/damaged findings.
 - `GET /api/v1/notifications` — list authenticated staff notifications generated from saved high/medium-severity audit findings.
+- `GET /api/v1/reports/trends?days=30` — read daily lifecycle transitions and the latest saved audit snapshot per day.
 - `POST /api/v1/notifications/{notification_id}/read` — persist a per-user read receipt.
 - `POST /api/v1/audit/findings/workflow` — acknowledge, resolve, or reopen a persisted finding with role checks and a required reason.
 - `GET /api/v1/audit/findings/{finding_key}/history` — read immutable acknowledgement/resolution history.
