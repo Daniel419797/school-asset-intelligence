@@ -80,7 +80,8 @@
 - [x] Keep absence as a freshness signal rather than proof of loss; stale begins at 24 hours and missing at seven days.
 - [x] Expose new, stale, missing, and damaged states in the Constellation and audit review page.
 - [ ] Add duplicate-device review, finding acknowledgement/resolution, exception workflows, and persisted audit runs.
-- [ ] Detect changed hardware profiles with an explicit evidence and confidence model.
+- [x] Flag shared hardware profiles across distinct scanner agents as low-severity human-review candidates; never auto-merge or label devices as duplicates from specifications alone.
+- [ ] Detect changed hardware profiles over time with an explicit evidence and confidence model.
 
 **Exit gate:** A test dataset containing new, missing, changed, duplicate, and unmatched devices produces correct, explainable findings and corresponding visual states.
 
