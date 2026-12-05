@@ -229,3 +229,17 @@ export type AuditFindingExceptionEvent = {
   expires_at: string | null;
   recorded_at: string;
 };
+
+export type ScanRunSummary = {
+  id: string;
+  agent_id: string;
+  agent_name: string;
+  department: string;
+  location: string;
+  status: "running" | "completed" | "partial" | "failed";
+  started_at: string;
+  completed_at: string | null;
+  accepted_count: number;
+  duplicate_count: number;
+  rejected_count: number;
+};
