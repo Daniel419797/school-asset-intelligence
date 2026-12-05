@@ -100,6 +100,10 @@ export default function HomePage() {
     window.history.replaceState(null, "", window.location.pathname);
   }, [staff, snapshot]);
 
+  useEffect(() => {
+    if (staff) void flushOfflineMutations().catch(() => undefined);
+  }, [staff]);
+
   const allGroups = snapshot?.groups ?? [];
   const departments = useMemo(
     () => Array.from(new Set(allGroups.map((group) => group.department))).sort(),
