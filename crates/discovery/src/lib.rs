@@ -115,7 +115,7 @@ pub struct AgentScanJob {
     pub scan_run_id: Option<Uuid>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, FromRow)]
 pub struct ClaimedScanJob {
     pub job_id: Uuid,
     pub batch_id: Uuid,
@@ -669,7 +669,7 @@ impl PgDiscoveryRepository {
         }
         let mut tx = self.pool.begin().await?;
         let active_count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM discovery_agents WHERE id = ANY($1) AND revoked_at IS NULL FOR SHARE"
+            "SELECT COUNT(*) FROM discovery_agents WHERE id = ANY($1) AND revoked_at IS NULL"
         ).bind(agent_ids).fetch_one(&mut *tx).await?;
         if active_count != agent_ids.len() as i64 {
             return Err(DiscoveryError::Validation("one or more selected agents are missing or revoked".into()));
