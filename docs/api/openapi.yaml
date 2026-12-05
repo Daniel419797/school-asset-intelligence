@@ -229,6 +229,85 @@ paths:
       responses:
         "200": { description: Agent revoked }
         "404": { description: Agent not found }
+  /api/v1/agents/{agent_id}/link:
+    post:
+      summary: Reconcile a scanner agent with a canonical asset
+      description: Administrator, inventory manager, or technician. Requires a reason; creates immutable link history.
+      parameters:
+        - in: path
+          name: agent_id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [asset_id, reason]
+              properties:
+                asset_id: { type: string, format: uuid }
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "200":
+          description: Active agent-to-asset link
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentAssetLink" }
+        "404": { description: Agent or asset not found }
+        "409": { description: Agent or asset is already linked }
+    delete:
+      summary: Remove an active agent-to-asset link
+      description: Administrator, inventory manager, or technician. Requires a reason; link history is retained.
+      parameters:
+        - in: path
+          name: agent_id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "204": { description: Link removed }
+        "404": { description: Active link not found }
+  /api/v1/agents/{agent_id}/link-history:
+    get:
+      summary: Read immutable scanner-to-asset reconciliation history
+      parameters:
+        - in: path
+          name: agent_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Link and unlink events
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AgentLinkEvent" }
+  /api/v1/agents/{agent_id}/observations:
+    get:
+      summary: Read historical observations for an enrolled agent
+      parameters:
+        - in: path
+          name: agent_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Historical device observations; internal payload hashes are not returned
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/DeviceObservation" }
   /api/v1/agent/scans:
     post:
       security:
@@ -521,6 +600,44 @@ components:
         revoked_at: { type: [string, "null"], format: date-time }
         revoked_by: { type: [string, "null"], format: uuid }
         revocation_reason: { type: [string, "null"] }
+    AgentAssetLink:
+      type: object
+      required: [agent_id, asset_id, linked_by, reason, linked_at]
+      properties:
+        agent_id: { type: string, format: uuid }
+        asset_id: { type: string, format: uuid }
+        linked_by: { type: string, format: uuid }
+        reason: { type: string }
+        linked_at: { type: string, format: date-time }
+    AgentLinkEvent:
+      type: object
+      required: [id, agent_id, asset_id, actor_staff_id, action, reason, recorded_at]
+      properties:
+        id: { type: string, format: uuid }
+        agent_id: { type: string, format: uuid }
+        asset_id: { type: string, format: uuid }
+        actor_staff_id: { type: string, format: uuid }
+        action: { type: string, enum: [agent.linked, agent.unlinked] }
+        reason: { type: string }
+        recorded_at: { type: string, format: date-time }
+    DeviceObservation:
+      type: object
+      required: [id, agent_id, scan_run_id, idempotency_key, observed_at, hostname, memory_bytes, storage_bytes, received_at]
+      properties:
+        id: { type: string, format: uuid }
+        agent_id: { type: string, format: uuid }
+        scan_run_id: { type: string, format: uuid }
+        idempotency_key: { type: string, format: uuid }
+        observed_at: { type: string, format: date-time }
+        hostname: { type: string }
+        manufacturer: { type: [string, "null"] }
+        model: { type: [string, "null"] }
+        os_name: { type: [string, "null"] }
+        os_version: { type: [string, "null"] }
+        cpu_name: { type: [string, "null"] }
+        memory_bytes: { type: integer }
+        storage_bytes: { type: integer }
+        received_at: { type: string, format: date-time }
     ObservationInput:
       type: object
       required: [idempotency_key, observed_at, hostname, memory_bytes, storage_bytes]
@@ -552,12 +669,14 @@ components:
               reason: { type: string }
     ConstellationSnapshot:
       type: object
-      required: [generated_at_unix_ms, total_assets, registered_assets, discovered_candidates, groups]
+      required: [generated_at_unix_ms, total_assets, registered_assets, discovered_candidates, missing_devices, stale_devices, groups]
       properties:
         generated_at_unix_ms: { type: integer }
         total_assets: { type: integer }
         registered_assets: { type: integer }
         discovered_candidates: { type: integer }
+        missing_devices: { type: integer }
+        stale_devices: { type: integer }
         groups:
           type: array
           items:
@@ -587,4 +706,8 @@ components:
                     memory_bytes: { type: [integer, "null"] }
                     storage_bytes: { type: [integer, "null"] }
                     source_agent_id: { type: [string, "null"], format: uuid }
+                    discovery_state:
+                      type: [string, "null"]
+                      enum: [new, online, stale, missing, never_seen, revoked, null]
+                    last_seen_at: { type: [string, "null"], format: date-time }
                     last_updated_at: { type: string, format: date-time }
