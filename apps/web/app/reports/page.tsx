@@ -267,9 +267,9 @@ export default function ReportsPage() {
                     const maximum = Math.max(1, ...trends!.lifecycle.map((row) => row.entered_active + row.entered_in_repair + row.entered_retired));
                     return <div className="trend-column" key={point.day} title={new Date(point.day).toLocaleDateString() + ": " + total + " transitions"}>
                       <div className="trend-bars">
-                        <span className="trend-bar trend-bar-active" style={{ height: Math.max(2, point.entered_active / maximum * 100) + "%" }} />
-                        <span className="trend-bar trend-bar-repair" style={{ height: Math.max(2, point.entered_in_repair / maximum * 100) + "%" }} />
-                        <span className="trend-bar trend-bar-retired" style={{ height: Math.max(2, point.entered_retired / maximum * 100) + "%" }} />
+                        <span className="trend-bar trend-bar-active" style={{ height: (point.entered_active === 0 ? 0 : Math.max(2, point.entered_active / maximum * 100)) + "%" }} />
+                        <span className="trend-bar trend-bar-repair" style={{ height: (point.entered_in_repair === 0 ? 0 : Math.max(2, point.entered_in_repair / maximum * 100)) + "%" }} />
+                        <span className="trend-bar trend-bar-retired" style={{ height: (point.entered_retired === 0 ? 0 : Math.max(2, point.entered_retired / maximum * 100)) + "%" }} />
                       </div>
                       <small>{new Date(point.day).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</small>
                     </div>;
@@ -286,9 +286,9 @@ export default function ReportsPage() {
                     const maximum = Math.max(1, ...trends!.audit.map((row) => row.total_findings));
                     return <div className="trend-column" key={point.day} title={new Date(point.day).toLocaleDateString() + ": " + point.total_findings + " findings"}>
                       <div className="trend-bars">
-                        <span className="trend-bar trend-bar-high" style={{ height: Math.max(2, point.high_findings / maximum * 100) + "%" }} />
-                        <span className="trend-bar trend-bar-medium" style={{ height: Math.max(2, point.medium_findings / maximum * 100) + "%" }} />
-                        <span className="trend-bar trend-bar-low" style={{ height: Math.max(2, point.low_findings / maximum * 100) + "%" }} />
+                        <span className="trend-bar trend-bar-high" style={{ height: (point.high_findings === 0 ? 0 : Math.max(2, point.high_findings / maximum * 100)) + "%" }} />
+                        <span className="trend-bar trend-bar-medium" style={{ height: (point.medium_findings === 0 ? 0 : Math.max(2, point.medium_findings / maximum * 100)) + "%" }} />
+                        <span className="trend-bar trend-bar-low" style={{ height: (point.low_findings === 0 ? 0 : Math.max(2, point.low_findings / maximum * 100)) + "%" }} />
                       </div>
                       <small>{new Date(point.day).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</small>
                     </div>;
