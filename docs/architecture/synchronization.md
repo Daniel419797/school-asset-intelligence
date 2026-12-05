@@ -64,6 +64,7 @@ The server now writes a versioned domain-event outbox in the same PostgreSQL tra
 - `asset.qr_issued` and `asset.qr_revoked` carry QR token identifiers and action metadata only; bearer token material and token hashes are never published.
 - `discovery.agent_enrolled`, `discovery.agent_revoked`, `discovery.agent_linked`, and `discovery.agent_unlinked` carry safe scanner registry/reconciliation metadata; agent credentials are never published.
 - `discovery.scan_started`, `discovery.scan_completed`, and `discovery.observation_recorded` carry scan lifecycle and accepted observation evidence.
+- `identity.staff_bootstrapped`, `identity.staff_created`, `identity.staff_role_changed`, and `identity.staff_deactivated` carry staff identity metadata only; password hashes and session tokens are never published.
 
 Each event has an immutable UUID, aggregate type/ID, per-aggregate monotonic version, event type, schema version, occurrence timestamp, actor, causation ID, correlation ID, and JSON payload. The aggregate version is allocated transactionally under the aggregate stream row lock. A rolled-back domain mutation therefore cannot leave a published event, and concurrent changes to one aggregate cannot publish versions out of order.
 
@@ -71,7 +72,7 @@ The server runs the `local_archive` consumer. For each aggregate it selects only
 
 Inventory managers and administrators can inspect the consumer backlog through `GET /api/v1/sync/status`. The archive consumer records durable processing receipts; it is not a remote transport and does not create a second writable asset database. Additional consumers can maintain independent inboxes and per-aggregate checkpoints.
 
-The domain-event log and consumer inbox are append-only and currently have no automated retention/compaction policy. Plan database growth, encrypted off-host backups, and a retention policy before long-term production operation. Event payloads can include hostnames, hardware details, staff reasons, and institutional locations; keep the database on the trusted server boundary and protect backups accordingly. Schema version 1 is emitted today; future consumers must reject or explicitly upcast unsupported versions.\n\nEvent coverage is not yet universal: staff administration, audit workflow decisions, audit exceptions/investigations, and report scheduling are not currently emitted as domain events. Add those event contracts before a remote replica is expected to reproduce those domains.
+The domain-event log and consumer inbox are append-only and currently have no automated retention/compaction policy. Plan database growth, encrypted off-host backups, and a retention policy before long-term production operation. Event payloads can include hostnames, hardware details, staff reasons, and institutional locations; keep the database on the trusted server boundary and protect backups accordingly. Schema version 1 is emitted today; future consumers must reject or explicitly upcast unsupported versions.\n\nEvent coverage is not yet universal: audit workflow decisions, audit exceptions/investigations, and report scheduling are not currently emitted as domain events. Add those event contracts before a remote replica is expected to reproduce those domains.
 
 ## 7. Future remote synchronization boundary
 
