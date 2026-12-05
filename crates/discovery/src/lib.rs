@@ -32,6 +32,8 @@ pub enum DiscoveryError {
     Database(#[from] sqlx::Error),
     #[error("database migration failed: {0}")]
     Migration(#[from] sqlx::migrate::MigrateError),
+    #[error("observation serialization failed: {0}")]
+    Serialization(#[from] serde_json::Error),
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]
@@ -73,7 +75,7 @@ pub struct ScanRun {
     pub rejected_count: i32,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ObservationInput {
     pub idempotency_key: Uuid,
     pub observed_at: DateTime<Utc>,
@@ -116,6 +118,7 @@ pub struct DeviceObservation {
     pub cpu_name: Option<String>,
     pub memory_bytes: i64,
     pub storage_bytes: i64,
+    pub payload_hash: Vec<u8>,
     pub received_at: DateTime<Utc>,
 }
 
@@ -344,14 +347,15 @@ impl PgDiscoveryRepository {
                 continue;
             }
 
+            let payload_hash = Sha256::digest(serde_json::to_vec(&observation)?).to_vec();
             let inserted = sqlx::query(
                 r#"
                 INSERT INTO device_observations (
                     id, agent_id, scan_run_id, idempotency_key, observed_at,
                     hostname, manufacturer, model, os_name, os_version, cpu_name,
-                    memory_bytes, storage_bytes
+                    memory_bytes, storage_bytes, payload_hash
                 )
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
                 ON CONFLICT (agent_id, idempotency_key) DO NOTHING
                 "#,
             )
@@ -368,13 +372,29 @@ impl PgDiscoveryRepository {
             .bind(trim_optional(observation.cpu_name.as_deref()))
             .bind(observation.memory_bytes)
             .bind(observation.storage_bytes)
+            .bind(&payload_hash)
             .execute(&mut *transaction)
             .await?;
 
             if inserted.rows_affected() == 1 {
                 result.accepted += 1;
             } else {
-                result.duplicates += 1;
+                let existing_hash: Vec<u8> = sqlx::query_scalar(
+                    "SELECT payload_hash FROM device_observations WHERE agent_id = $1 AND idempotency_key = $2",
+                )
+                .bind(agent_id)
+                .bind(observation.idempotency_key)
+                .fetch_one(&mut *transaction)
+                .await?;
+                if existing_hash == payload_hash {
+                    result.duplicates += 1;
+                } else {
+                    result.rejected += 1;
+                    result.rejections.push(ObservationRejection {
+                        idempotency_key: observation.idempotency_key,
+                        reason: "idempotency key was reused with different observation data".into(),
+                    });
+                }
             }
         }
 
@@ -445,7 +465,7 @@ impl PgDiscoveryRepository {
             r#"
             SELECT id, agent_id, scan_run_id, idempotency_key, observed_at,
                    hostname, manufacturer, model, os_name, os_version, cpu_name,
-                   memory_bytes, storage_bytes, received_at
+                   memory_bytes, storage_bytes, payload_hash, received_at
             FROM device_observations
             WHERE scan_run_id = $1
             ORDER BY observed_at ASC, id ASC
