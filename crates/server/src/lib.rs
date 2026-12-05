@@ -24,6 +24,7 @@ use serde_json::json;
 use std::{collections::BTreeMap, env, time::{SystemTime, UNIX_EPOCH}};
 use tokio::{net::TcpListener, sync::Mutex};
 use tracing::{info, warn};
+use uuid::Uuid;
 
 use crate::config::ServerConfig;
 
@@ -275,7 +276,7 @@ async fn metrics(State(state): State<AppState>) -> (
 }
 
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 struct LoginRequest {
     email: String,
     password: String,
@@ -313,13 +314,13 @@ fn bearer_token(headers: &axum::http::HeaderMap) -> Option<&str> {
 async fn login(
     State(state): State<AppState>,
     Json(request): Json<LoginRequest>,
-) -> Result<Json<LoginResponse>, StatusCode> {
+) -> Result<([(axum::http::HeaderName, &'static str); 1], Json<LoginResponse>), StatusCode> {
     let repository = state.identity.as_ref().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
     let session = repository
         .login(&request.email, &request.password)
         .await
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
-    Ok(Json(session.into()))
+    Ok(([(axum::http::header::CACHE_CONTROL, "no-store")], Json(session.into())))
 }
 
 async fn logout(
