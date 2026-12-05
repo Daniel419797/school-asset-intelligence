@@ -703,9 +703,9 @@ async fn insert_qr_event(
     sqlx::query(
         r#"
         INSERT INTO inventory_asset_qr_events (
-            id, qr_token_id, asset_id, actor_staff_id, action, reason
+            id, qr_token_id, asset_id, actor_staff_id, action, reason, recorded_at
         )
-        VALUES ($1, $2, $3, $4, $5, $6)
+        VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp())
         "#,
     )
     .bind(Uuid::new_v4())
