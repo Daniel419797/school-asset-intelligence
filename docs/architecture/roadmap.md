@@ -68,8 +68,8 @@
 - [x] Resolve QR scans through a URL fragment and authenticated POST body so the bearer token is not sent in the URL or access logs.
 - [x] Publish an installable PWA manifest, app icon, service-worker shell cache, and fragment-based QR resolution compatible with the phone camera.
 - [x] Add an in-app camera QR scanner with authenticated token resolution and manual-entry fallback.
-- [ ] Add a durable offline mobile edit queue.
-- [ ] Support controlled mobile edits, condition reports, and location updates.
+- [x] Add a durable IndexedDB offline mobile edit queue for condition, lifecycle, and location changes, with ordered synchronization and optimistic-concurrency conflict preservation.
+- [x] Support controlled mobile edits, condition reports, and location updates with required reasons and role checks.
 - [x] Record QR issuance and revocation actors, reasons, and timestamps.
 - [x] Refresh canonical asset and Constellation state after authorized condition/location changes.
 
