@@ -710,6 +710,7 @@ impl From<AuditError> for ApiError {
         match error {
             AuditError::InvalidWorkflowInput => Self::new(StatusCode::BAD_REQUEST, "invalid audit finding review input"),
             AuditError::InvalidWorkflowTransition => Self::new(StatusCode::CONFLICT, "audit finding review transition is not allowed"),
+            AuditError::FindingNotFound => Self::new(StatusCode::NOT_FOUND, "finding does not exist in a persisted audit run"),
             AuditError::Database(_) | AuditError::Serialization(_) => {
                 error!(%error, "audit request failed");
                 Self::new(StatusCode::INTERNAL_SERVER_ERROR, "audit request failed")
