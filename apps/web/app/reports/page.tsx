@@ -88,9 +88,32 @@ export default function ReportsPage() {
     return assets.map((asset) => ({ ...asset, networkState: network.get(asset.id) ?? "unmonitored" }));
   }, [assets, snapshot]);
 
-  function downloadAuditCsv() {
+  async function recordExport(exportType: "asset_csv" | "audit_csv" | "management_pdf", recordCount: number) {
+    const response = await fetch("/api/reports/exports", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        export_type: exportType,
+        record_count: recordCount,
+        filters: { scope: "current_report_snapshot", generated_at: generatedAt },
+      }),
+    });
+    if (!response.ok) throw new Error("The export could not be audited. No file was generated.");
+  }
+
+  async function handleExport(action: () => Promise<void>) {
+    try {
+      setError("");
+      await action();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to record report export.");
+    }
+  }
+
+  async function downloadAuditCsv() {
     const findings = audit?.findings ?? [];
     if (findings.length === 0) return;
+    await recordExport("audit_csv", findings.length);
     const headers = ["finding_id", "finding_type", "severity", "title", "description", "asset_id", "asset_code", "agent_ids", "hostname", "detected_at"];
     const escapeCell = (value: unknown) => '"' + String(value ?? "").replaceAll('"', '""') + '"';
     const data = [
@@ -119,7 +142,8 @@ export default function ReportsPage() {
     URL.revokeObjectURL(url);
   }
 
-  function downloadCsv() {
+  async function downloadCsv() {
+    await recordExport("asset_csv", rowsForExport.length);
     const headers = ["asset_code", "name", "category", "department", "location", "condition", "lifecycle", "network_state", "updated_at"];
     const escapeCell = (value: unknown) => '"' + String(value ?? "").replaceAll('"', '""') + '"';
     const rows = [
@@ -180,7 +204,7 @@ export default function ReportsPage() {
     <main className="staff-page report-page">
       <header className="staff-page-header no-print">
         <div><a href="/">← Back to inventory</a><p className="eyebrow">INVENTORY CONTROL / REPORTING</p><h1>Inventory report</h1><p>Print-ready snapshot of registered devices, network freshness, and current audit findings.</p></div>
-        <div className="report-actions"><button className="secondary-button" onClick={downloadCsv} disabled={loading || rows.length === 0}>Asset CSV</button><button className="secondary-button" onClick={downloadAuditCsv} disabled={loading || (audit?.findings.length ?? 0) === 0}>Audit CSV</button><button className="primary-button" onClick={() => window.print()} disabled={loading || rows.length === 0}>Print / Save as PDF</button></div>
+        <div className="report-actions"><button className="secondary-button" onClick={() => void handleExport(downloadCsv)} disabled={loading || rows.length === 0}>Asset CSV</button><button className="secondary-button" onClick={() => void handleExport(downloadAuditCsv)} disabled={loading || (audit?.findings.length ?? 0) === 0}>Audit CSV</button><button className="primary-button" onClick={() => void handleExport(async () => { await recordExport("management_pdf", rows.length); window.print(); })} disabled={loading || rows.length === 0}>Print / Save as PDF</button></div>
       </header>
 
       {error && <p className="form-error no-print" role="alert">{error}</p>}
