@@ -54,6 +54,7 @@ These are initial choices, subject to validation with working prototypes and dep
 ## Repository map
 
 - `docs/architecture/` — system structure and architecture decisions.
+- `docs/api/openapi.yaml` — current versioned HTTP API contract.
 - `docs/engineering/` — module contracts and engineering rules.
 - `docs/security/` — threat model and security requirements.
 - `apps/web/` — Next.js staff dashboard with authenticated Device Constellation and inventory workflows.
