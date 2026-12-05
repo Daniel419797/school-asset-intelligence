@@ -15,14 +15,16 @@
 
 ## M1 — Core kernel and workspace
 
-- Establish Rust workspace and crate boundaries.
-- Implement configuration loading and validation.
-- Implement module manifests, registration, and health reporting.
-- Implement typed command/query interfaces and versioned event envelope.
-- Add structured logging, health endpoints, and basic metrics.
-- Establish CI checks, formatting, linting, and test conventions.
+- [x] Establish the Rust workspace and shared contracts/kernel crate boundaries.
+- [x] Implement environment-backed server configuration with validation and a loopback-only default.
+- [x] Implement module manifests, capability-policy validation, dependency ordering, lifecycle, and health reporting.
+- [x] Implement a versioned event envelope and bounded in-process event notification bus.
+- [x] Add structured tracing, liveness/readiness endpoints, and module-status endpoint.
+- [x] Establish CircleCI formatting, workspace test, and Clippy jobs.
+- [ ] Add basic metrics and operational counters.
+- [ ] Verify the executable service and all workspace checks in CircleCI.
 
-**Exit gate:** A minimal service starts reproducibly, registers built-in modules, exposes health, and passes automated tests.
+**Exit gate:** A minimal service starts reproducibly, registers built-in modules, exposes health, and passes automated tests. The exit gate remains open until CircleCI evidence is reviewed.
 
 ## M2 — Identity, access, and inventory
 
