@@ -48,7 +48,6 @@ impl SystemModule {
 
 struct InventoryModule {
     manifest: ModuleManifest,
-    database_url: String,
     repository: PgInventoryRepository,
 }
 
