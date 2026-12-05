@@ -1234,6 +1234,38 @@ async fn asset_history(
     Ok(Json(inventory_repository(&state)?.history(asset_id).await?))
 }
 
+#[derive(Debug, Deserialize)]
+struct UpdateLocationRequest {
+    location: String,
+    reason: String,
+}
+
+async fn update_location(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(asset_id): Path<Uuid>,
+    Json(request): Json<UpdateLocationRequest>,
+) -> Result<Json<Asset>, ApiError> {
+    let actor = require_staff(&state, &headers).await?;
+    if !actor.role.can_update_condition() {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "asset update permission required"));
+    }
+    let repository = state.inventory.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "inventory service is unavailable",
+    ))?;
+    Ok(Json(
+        repository
+            .change_location(
+                asset_id,
+                &request.location,
+                AuditActor::staff(actor.id),
+                &request.reason,
+            )
+            .await?,
+    ))
+}
+
 async fn update_condition(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
@@ -1289,6 +1321,7 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/inventory/assets/{asset_id}", get(get_asset))
         .route("/api/v1/inventory/assets/{asset_id}/history", get(asset_history))
         .route("/api/v1/inventory/assets/{asset_id}/condition", patch(update_condition))
+        .route("/api/v1/inventory/assets/{asset_id}/location", patch(update_location))
         .route("/api/v1/inventory/assets/{asset_id}/lifecycle", patch(update_lifecycle))
         .route("/api/v1/inventory/assets/{asset_id}/qr", post(issue_asset_qr).delete(revoke_asset_qr))
         .route("/api/v1/inventory/assets/{asset_id}/qr/history", get(asset_qr_history))
