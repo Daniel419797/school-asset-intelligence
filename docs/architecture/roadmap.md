@@ -28,11 +28,13 @@
 
 ## M2 — Identity, access, and inventory
 
-- [ ] Implement staff identity and role-based permissions.
+- [x] Implement local staff identities, Argon2id password hashing, first-admin bootstrap, 12-hour hashed bearer sessions, revocation, account deactivation, and per-account failed-login lockout.
+- [x] Define administrator, inventory manager, technician, and viewer roles; enforce role checks on inventory API commands.
+- [ ] Add staff administration endpoints, password changes/recovery, and auditable administrative actions.
 - [x] Establish PostgreSQL asset records, unique institutional asset codes, condition/lifecycle types, validation, lookup, and paginated search.
-- [x] Record asset creation and condition changes in the same transaction as the asset mutation; enforce append-only history at the database layer.
+- [x] Record asset creation, condition changes, and lifecycle changes in the same transaction as the asset mutation; history captures actor, reason, before/after state, and timestamp and is append-only at the database layer.
 - [x] Implement explicit active/in-repair/retired lifecycle transitions, with retired assets terminal in the ordinary workflow.
-- [ ] Complete audit actor attribution through authenticated staff identities.
+- [x] Attribute asset API mutations to the authenticated staff identity; denied-action security event logging remains to be added.
 - [ ] Build the first staff dashboard views and the Constellation's static, data-backed read model.
 
 **Exit gate:** Authorized staff can create, update, search, and review assets; unauthorized actions are rejected and audited. The Constellation groups persisted assets and opens canonical asset details.
