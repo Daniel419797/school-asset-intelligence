@@ -1,69 +1,241 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import type { AuditSummary, Staff } from "@/lib/types";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type {
+  AuditFinding,
+  AuditFindingEvent,
+  AuditFindingWorkflow,
+  AuditRunDetail,
+  AuditRunSummary,
+  AuditSummary,
+  Staff,
+} from "@/lib/types";
+
+type WorkflowMap = Record<string, AuditFindingWorkflow | null>;
+type HistoryMap = Record<string, AuditFindingEvent[]>;
 
 export default function AuditPage() {
   const [staff, setStaff] = useState<Staff | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [summary, setSummary] = useState<AuditSummary | null>(null);
+  const [runs, setRuns] = useState<AuditRunSummary[]>([]);
+  const [selectedRun, setSelectedRun] = useState<AuditRunDetail | null>(null);
+  const [workflows, setWorkflows] = useState<WorkflowMap>({});
+  const [history, setHistory] = useState<HistoryMap>({});
+  const [expandedHistory, setExpandedHistory] = useState<string | null>(null);
+  const [reasons, setReasons] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
+  const [savingRun, setSavingRun] = useState(false);
+  const [busyFinding, setBusyFinding] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [filter, setFilter] = useState("all");
+
+  const canManage = staff?.role === "administrator" || staff?.role === "inventory_manager";
+  const canAcknowledge = staff?.role !== "viewer";
+
+  const loadRuns = useCallback(async () => {
+    const response = await fetch("/api/audit/runs?limit=50", { cache: "no-store" });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error ?? "Unable to load saved audit runs.");
+    setRuns(result as AuditRunSummary[]);
+  }, []);
+
+  const loadWorkflowStates = useCallback(async (findings: AuditFinding[]) => {
+    const entries = await Promise.all(findings.map(async (finding) => {
+      try {
+        const response = await fetch("/api/audit/findings/" + encodeURIComponent(finding.id) + "/workflow", { cache: "no-store" });
+        if (!response.ok) return [finding.id, null] as const;
+        return [finding.id, await response.json() as AuditFindingWorkflow | null] as const;
+      } catch {
+        return [finding.id, null] as const;
+      }
+    }));
+    setWorkflows(Object.fromEntries(entries));
+  }, []);
+
+  const loadLive = useCallback(async () => {
+    const response = await fetch("/api/audit/findings", { cache: "no-store" });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error ?? "Unable to load live audit findings.");
+    setSummary(result as AuditSummary);
+    setSelectedRun(null);
+    await loadWorkflowStates((result as AuditSummary).findings);
+  }, [loadWorkflowStates]);
+
+  const refreshWorkspace = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      await Promise.all([loadLive(), loadRuns()]);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to load audit workspace.");
+    } finally {
+      setLoading(false);
+    }
+  }, [loadLive, loadRuns]);
 
   useEffect(() => {
     fetch("/api/session/me", { cache: "no-store" })
-      .then(async (response) => response.ok ? (await response.json()) as Staff : null)
+      .then(async (response) => response.ok ? await response.json() as Staff : null)
       .then(setStaff)
       .catch(() => setStaff(null))
       .finally(() => setAuthLoading(false));
   }, []);
 
   useEffect(() => {
-    if (!staff) {
+    if (staff) void refreshWorkspace();
+    else setLoading(false);
+  }, [staff, refreshWorkspace]);
+
+  const findings = useMemo(() => {
+    const source = selectedRun?.findings ?? summary?.findings ?? [];
+    return source.filter((finding) =>
+      filter === "all" ||
+      finding.severity === filter ||
+      finding.finding_type === filter
+    );
+  }, [selectedRun, summary, filter]);
+
+  async function openRun(runId: string) {
+    setLoading(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/audit/runs/" + encodeURIComponent(runId), { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Unable to open audit snapshot.");
+      const detail = result as AuditRunDetail;
+      setSelectedRun(detail);
+      await loadWorkflowStates(detail.findings);
+      setExpandedHistory(null);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to open audit snapshot.");
+    } finally {
       setLoading(false);
+    }
+  }
+
+  async function createRun() {
+    setSavingRun(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/audit/runs", { method: "POST" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Unable to save audit snapshot.");
+      const detail = result as AuditRunDetail;
+      setSelectedRun(detail);
+      await loadWorkflowStates(detail.findings);
+      await loadRuns();
+      setNotice("Audit snapshot saved. Findings in this run can now be reviewed.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to save audit snapshot.");
+    } finally {
+      setSavingRun(false);
+    }
+  }
+
+  async function updateFinding(finding: AuditFinding, status: "acknowledged" | "resolved" | "open") {
+    const reason = (reasons[finding.id] ?? "").trim();
+    if (!reason) {
+      setError("Enter a review reason before changing a finding.");
       return;
     }
-    let active = true;
-    fetch("/api/audit/findings", { cache: "no-store" })
-      .then(async (response) => {
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error ?? "Unable to load audit findings.");
-        return result as AuditSummary;
-      })
-      .then((result) => { if (active) setSummary(result); })
-      .catch((caught) => {
-        if (active) setError(caught instanceof Error ? caught.message : "Unable to load audit findings.");
-      })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [staff]);
+    setBusyFinding(finding.id);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/audit/findings/workflow", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ finding_key: finding.id, status, reason }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Unable to update finding review.");
+      setWorkflows((current) => ({ ...current, [finding.id]: result as AuditFindingWorkflow }));
+      setReasons((current) => ({ ...current, [finding.id]: "" }));
+      await loadHistory(finding.id);
+      setNotice("Finding review updated.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to update finding review.");
+    } finally {
+      setBusyFinding(null);
+    }
+  }
+
+  async function loadHistory(findingKey: string) {
+    const response = await fetch("/api/audit/findings/" + encodeURIComponent(findingKey) + "/history", { cache: "no-store" });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error ?? "Unable to load review history.");
+    setHistory((current) => ({ ...current, [findingKey]: result as AuditFindingEvent[] }));
+  }
+
+  async function toggleHistory(findingKey: string) {
+    if (expandedHistory === findingKey) {
+      setExpandedHistory(null);
+      return;
+    }
+    setExpandedHistory(findingKey);
+    try {
+      await loadHistory(findingKey);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to load review history.");
+    }
+  }
 
   if (authLoading) return <main className="staff-page"><p>Checking session…</p></main>;
   if (!staff) return <main className="staff-page"><a href="/">← Return to sign in</a><p>Sign in to review audit findings.</p></main>;
 
-  const findings = (summary?.findings ?? []).filter((finding) =>
-    filter === "all" || finding.severity === filter || finding.finding_type === filter
-  );
+  const currentRun = selectedRun?.run ?? null;
+  const currentCounts = currentRun
+    ? { total: currentRun.total_findings, high: currentRun.high_findings, medium: currentRun.medium_findings, low: currentRun.low_findings }
+    : { total: summary?.total_findings ?? 0, high: summary?.high ?? 0, medium: summary?.medium ?? 0, low: summary?.low ?? 0 };
 
   return (
     <main className="staff-page audit-page">
       <header className="staff-page-header">
-        <div><a href="/">← Back to inventory</a><p className="eyebrow">INVENTORY CONTROL / AUDIT INTELLIGENCE</p><h1>Audit findings</h1><p>Live findings computed from registered assets, scanner observations, and reconciliation links. Findings are review signals; no records are automatically merged or deleted.</p></div>
-        <span className="admin-tag">LIVE SNAPSHOT</span>
+        <div>
+          <a href="/">← Back to inventory</a>
+          <p className="eyebrow">INVENTORY CONTROL / AUDIT INTELLIGENCE</p>
+          <h1>Audit findings</h1>
+          <p>Inspect live signals, preserve point-in-time evidence, and record accountable staff decisions. Findings never trigger automatic asset merges or deletions.</p>
+        </div>
+        <span className="admin-tag">{currentRun ? "SAVED SNAPSHOT" : "LIVE REVIEW"}</span>
       </header>
 
       {error && <p className="form-error" role="alert">{error}</p>}
+      {notice && <p className="audit-notice" role="status">{notice}</p>}
+
+      <section className="audit-run-toolbar">
+        <div>
+          <span className="eyebrow">AUDIT HISTORY</span>
+          <strong>{runs.length} saved run{runs.length === 1 ? "" : "s"}</strong>
+          <small>{currentRun ? "Viewing " + new Date(currentRun.generated_at).toLocaleString() : "Live findings are recalculated from current inventory evidence."}</small>
+        </div>
+        <div className="audit-run-controls">
+          <select aria-label="Open saved audit run" value={currentRun?.id ?? "live"} onChange={(event) => {
+            if (event.target.value === "live") void loadLive().catch((caught) => setError(caught instanceof Error ? caught.message : "Unable to load live findings."));
+            else void openRun(event.target.value);
+          }}>
+            <option value="live">Current live findings</option>
+            {runs.map((run) => <option key={run.id} value={run.id}>{new Date(run.generated_at).toLocaleString()} · {run.total_findings} findings</option>)}
+          </select>
+          {canManage && <button className="primary-button" onClick={() => void createRun()} disabled={savingRun}>{savingRun ? "Saving snapshot…" : "Save audit snapshot"}</button>}
+          <button className="secondary-button" onClick={() => void refreshWorkspace()} disabled={loading}>Refresh</button>
+        </div>
+      </section>
+
       <section className="audit-summary">
-        <div><span>ALL FINDINGS</span><strong>{summary?.total_findings ?? "—"}</strong></div>
-        <div><span>HIGH</span><strong className="severity-high">{summary?.high ?? "—"}</strong></div>
-        <div><span>MEDIUM</span><strong className="severity-medium">{summary?.medium ?? "—"}</strong></div>
-        <div><span>LOW</span><strong className="severity-low">{summary?.low ?? "—"}</strong></div>
+        <div><span>ALL FINDINGS</span><strong>{loading ? "…" : currentCounts.total}</strong></div>
+        <div><span>HIGH</span><strong className="severity-high">{currentCounts.high}</strong></div>
+        <div><span>MEDIUM</span><strong className="severity-medium">{currentCounts.medium}</strong></div>
+        <div><span>LOW</span><strong className="severity-low">{currentCounts.low}</strong></div>
       </section>
 
       <section className="audit-findings">
         <div className="section-heading">
-          <div><span className="eyebrow">CURRENT REVIEW QUEUE</span><h2>Findings</h2></div>
+          <div><span className="eyebrow">{currentRun ? "PERSISTED EVIDENCE" : "CURRENT REVIEW QUEUE"}</span><h2>{currentRun ? "Snapshot findings" : "Live findings"}</h2></div>
           <select value={filter} onChange={(event) => setFilter(event.target.value)} aria-label="Filter audit findings">
             <option value="all">All findings</option>
             <option value="high">High severity</option>
@@ -77,29 +249,69 @@ export default function AuditPage() {
             <option value="never_observed">Never observed</option>
           </select>
         </div>
-        {loading ? <p className="muted-copy">Computing current findings…</p> : findings.map((finding) => (
-          <article className="audit-finding" key={finding.id}>
-            <div className={"severity-mark severity-mark-" + finding.severity} />
-            <div className="audit-finding-main">
-              <div className="audit-finding-meta"><span className={"severity-label severity-" + finding.severity}>{finding.severity}</span><span>{finding.finding_type.replaceAll("_", " ")}</span><time>{new Date(finding.detected_at).toLocaleString()}</time></div>
-              <h3>{finding.title}</h3>
-              <p>{finding.description}</p>
-              <div className="audit-identifiers">
-                {finding.asset_code && <span>Asset: {finding.asset_code}</span>}
-                {finding.hostname && <span>Host: {finding.hostname}</span>}
-                {finding.agent_ids.length > 0 && <span>{finding.agent_ids.length} scanner agent{finding.agent_ids.length === 1 ? "" : "s"}</span>}
+        {loading ? <p className="muted-copy">Loading audit evidence…</p> : findings.map((finding) => {
+          const workflow = workflows[finding.id] ?? null;
+          const status = workflow?.status ?? "open";
+          const canChange = Boolean(currentRun) && (canAcknowledge || canManage);
+          const isBusy = busyFinding === finding.id;
+          return (
+            <article className="audit-finding" key={finding.id}>
+              <div className={"severity-mark severity-mark-" + finding.severity} />
+              <div className="audit-finding-main">
+                <div className="audit-finding-meta">
+                  <span className={"severity-label severity-" + finding.severity}>{finding.severity}</span>
+                  <span>{finding.finding_type.replaceAll("_", " ")}</span>
+                  <span className={"audit-status audit-status-" + status}>{status.replaceAll("_", " ")}</span>
+                  <time>{new Date(finding.detected_at).toLocaleString()}</time>
+                </div>
+                <h3>{finding.title}</h3>
+                <p>{finding.description}</p>
+                <div className="audit-identifiers">
+                  {finding.asset_code && <span>Asset: {finding.asset_code}</span>}
+                  {finding.hostname && <span>Host: {finding.hostname}</span>}
+                  {finding.agent_ids.length > 0 && <span>{finding.agent_ids.length} scanner agent{finding.agent_ids.length === 1 ? "" : "s"}</span>}
+                </div>
+                {workflow && <p className="audit-review-note">Last review: {workflow.latest_reason} · {new Date(workflow.updated_at).toLocaleString()}</p>}
+                {canChange ? (
+                  <div className="audit-review-controls">
+                    <label className="audit-reason-label">
+                      <span>Review reason</span>
+                      <textarea value={reasons[finding.id] ?? ""} maxLength={500} rows={2} placeholder="Record what was checked, assigned, or corrected…" onChange={(event) => setReasons((current) => ({ ...current, [finding.id]: event.target.value }))} />
+                    </label>
+                    <div className="audit-review-buttons">
+                      {status === "open" && canAcknowledge && <button className="secondary-button" disabled={isBusy} onClick={() => void updateFinding(finding, "acknowledged")}>Acknowledge</button>}
+                      {status !== "resolved" && canManage && <button className="primary-button" disabled={isBusy} onClick={() => void updateFinding(finding, "resolved")}>Resolve finding</button>}
+                      {status === "resolved" && canManage && <button className="secondary-button" disabled={isBusy} onClick={() => void updateFinding(finding, "open")}>Reopen</button>}
+                      {isBusy && <span className="muted-copy">Saving…</span>}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="audit-review-note">{currentRun ? "Your role can view this finding but cannot change its review state." : "Save an audit snapshot before recording a review decision."}</p>
+                )}
+                <button className="audit-history-toggle" onClick={() => void toggleHistory(finding.id)}>{expandedHistory === finding.id ? "Hide review history" : "View review history"}</button>
+                {expandedHistory === finding.id && (
+                  <div className="audit-history-list">
+                    {(history[finding.id] ?? []).length === 0 ? <p>No review events recorded.</p> : (history[finding.id] ?? []).map((event) => (
+                      <div key={event.id}><strong>{event.action.replaceAll("_", " ")}</strong><time>{new Date(event.recorded_at).toLocaleString()}</time><p>{event.reason}</p><small>Staff ID: {event.actor_staff_id}</small></div>
+                    ))}
+                  </div>
+                )}
               </div>
-            </div>
-            <div className="audit-finding-actions">
-              {finding.asset_id && <a className="secondary-button" href={"/?assetId=" + finding.asset_id}>Open asset</a>}
-              {finding.agent_ids.map((agentId) => <a className="secondary-button" key={agentId} href={"/?agentId=" + agentId}>Review agent</a>)}
-            </div>
-          </article>
-        ))}
+              <div className="audit-finding-actions">
+                {finding.asset_id && <a className="secondary-button" href={"/?assetId=" + finding.asset_id}>Open asset</a>}
+                {finding.agent_ids.map((agentId) => <a className="secondary-button" key={agentId} href={"/?agentId=" + agentId}>Review agent</a>)}
+              </div>
+            </article>
+          );
+        })}
         {!loading && findings.length === 0 && <div className="empty-state">No findings match this filter.</div>}
       </section>
 
-      <p className="audit-footnote">Snapshot generated {summary ? new Date(summary.generated_at).toLocaleString() : "—"}. Duplicate-hostname findings are review signals, not proof of duplicate physical hardware. Freshness thresholds are currently fixed at 24 hours and seven days.</p>
+      <p className="audit-footnote">
+        {currentRun ? "This is an immutable historical snapshot. " : "Live findings may change as devices report in. "}
+        {summary ? "Live snapshot generated " + new Date(summary.generated_at).toLocaleString() + ". " : ""}
+        Duplicate hardware-profile and hostname matches are human-review signals, not proof of duplicate physical devices.
+      </p>
     </main>
   );
 }
