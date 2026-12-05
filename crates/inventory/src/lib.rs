@@ -950,7 +950,7 @@ async fn prepare_mutation(
     let lock_key = i64::from_be_bytes(lock_material[..8].try_into().expect("SHA-256 prefix"));
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(lock_key)
-        .execute(&mut **transaction)
+        .fetch_one(&mut **transaction)
         .await?;
 
     let existing = sqlx::query_as::<_, (Vec<u8>, serde_json::Value)>(
