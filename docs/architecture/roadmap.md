@@ -97,12 +97,13 @@
 
 ## M7 — Reports and operational intelligence
 
-- Generate PDF and CSV reports.
-- Add maintenance and repair records.
-- Add actionable notifications.
-- Add asset lifecycle and audit trend views.
-- Add export controls and report access auditing.
-- Add Constellation overview summaries and links to evidence-based reports.
+- [x] Add a print-ready inventory and audit management report that staff can save as PDF from the browser.
+- [ ] Add machine-readable CSV export with controlled fields and export audit events.
+- [ ] Add maintenance and repair records.
+- [ ] Add actionable notifications.
+- [ ] Add asset lifecycle and audit trend views.
+- [ ] Add scheduled report generation, archival, and report access auditing.
+- [ ] Add Constellation overview summaries and links to evidence-based reports.
 
 **Exit gate:** Management can generate reproducible reports whose figures can be traced to source records and audit scopes.
 
