@@ -112,6 +112,7 @@ export default function AgentsPage() {
       if (!response.ok) throw new Error(result.error ?? "Batch enrollment failed.");
       setBatchEnrollments(result as Enrollment[]);
       setEnrollment(null);
+      setCopied(false);
       setNotice(rows.length + " scanner agents enrolled. Copy or download these one-time credentials now.");
       formElement.reset();
       await loadAgents();
