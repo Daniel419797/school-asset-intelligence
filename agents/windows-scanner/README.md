@@ -52,3 +52,5 @@ The agent reports observations as untrusted discovery evidence. It never creates
 4. Paste the one-time token when the hidden prompt appears. The installer creates a six-hour Windows Scheduled Task and starts the first scan.
 
 For a temporary isolated test LAN without TLS, pass `-AllowInsecureLan`. This permits bearer tokens to traverse the network in clear text and is not suitable for production. The installer does not require a USB drive; the executable can be read from a school LAN share. A managed remote deployment mechanism (Group Policy or authenticated PowerShell Remoting) is still needed to install on many laptops without visiting each machine.
+
+To remove the scanner, run `scripts\\Uninstall-SaiScanner.ps1` from an elevated PowerShell session. It removes the scheduled task, executable, and local DPAPI credential. The local outbox is preserved unless `-PurgeLocalData` is explicitly supplied. Revoke the agent in the server administrator console as a separate step.
