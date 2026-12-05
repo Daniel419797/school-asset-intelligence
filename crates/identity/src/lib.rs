@@ -387,7 +387,7 @@ impl PgIdentityRepository {
             target_staff_id,
             "staff.role_changed",
             reason.trim(),
-            Some(serde_json::to_value(previous)?),
+            Some(serde_json::to_value(&previous)?),
             serde_json::to_value(&updated)?,
         )
         .await?;
@@ -471,7 +471,7 @@ impl PgIdentityRepository {
             target_staff_id,
             "staff.deactivated",
             reason.trim(),
-            Some(serde_json::to_value(previous)?),
+            Some(serde_json::to_value(&previous)?),
             serde_json::to_value(&updated)?,
         )
         .await?;
