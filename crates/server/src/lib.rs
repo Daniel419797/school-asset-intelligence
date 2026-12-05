@@ -14,7 +14,7 @@ use axum::{
 };
 use sai_contracts::{Capability, ModuleId, ModuleManifest};
 use sai_identity::{IdentityError, IssuedSession, PgIdentityRepository, StaffAdminEvent, StaffPrincipal, StaffRole, StaffUserSummary};
-use sai_audit::{AuditError, AuditFindingEvent, AuditFindingWorkflow, AuditRunDetail, AuditRunSummary, AuditSummary, AuditFindingException, AuditFindingExceptionEvent, ReportExportEvent, StaffNotification, DuplicateCandidateEvidence, DuplicateInvestigation, DuplicateInvestigationEvent, PgAuditRepository};
+use sai_audit::{AuditError, AuditFindingEvent, AuditFindingWorkflow, AuditRunDetail, AuditRunSummary, AuditSummary, AuditFindingException, AuditFindingExceptionEvent, ReportExportEvent, StaffNotification, OperationalTrends, DuplicateCandidateEvidence, DuplicateInvestigation, DuplicateInvestigationEvent, PgAuditRepository};
 use sai_discovery::{AgentAssetLink, AgentEnrollment, AgentEnrollmentInput, AgentLinkEvent, AgentPrincipal, AgentSummary, BatchResult, ClaimedScanJob, CreateScanBatchInput, DeviceObservation, DiscoveryError, LatestAgentObservation, LinkedAgentObservation, ObservationInput, PgDiscoveryRepository, ScanBatchSummary, ScanRun, ScanRunSummary};
 use sai_inventory::{ActorKind, Asset, AssetCondition, AssetHistoryEntry, AssetLifecycle, AssetPage, AssetQrEvent, AuditActor, CreateAsset, InventoryError, IssuedQrLabel, PgInventoryRepository, AssetMaintenanceRecord, CreateMaintenanceRecord};
 use sai_kernel::{
@@ -1249,6 +1249,24 @@ async fn list_report_exports(
     Ok(Json(repository.list_report_exports(query.limit.unwrap_or(50)).await?))
 }
 
+#[derive(Debug, Deserialize)]
+struct TrendsQuery {
+    days: Option<i64>,
+}
+
+async fn operational_trends(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Query(query): Query<TrendsQuery>,
+) -> Result<Json<OperationalTrends>, ApiError> {
+    let _staff = require_staff(&state, &headers).await?;
+    let repository = state.audit.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "audit service is unavailable",
+    ))?;
+    Ok(Json(repository.operational_trends(query.days.unwrap_or(30)).await?))
+}
+
 async fn list_notifications(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
@@ -1758,6 +1776,7 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/staff/{staff_id}/deactivate", post(deactivate_staff))
         .route("/api/v1/staff/{staff_id}/history", get(staff_history))
         .route("/api/v1/reports/exports", get(list_report_exports).post(record_report_export))
+        .route("/api/v1/reports/trends", get(operational_trends))
         .route("/api/v1/notifications", get(list_notifications))
         .route("/api/v1/notifications/{notification_id}/read", post(mark_notification_read))
         .route("/api/v1/audit/findings", get(audit_findings))
