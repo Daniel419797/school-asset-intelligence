@@ -74,7 +74,7 @@ The server runs the `local_archive` consumer. For each aggregate it selects only
 
 Inventory managers and administrators can inspect the consumer backlog through `GET /api/v1/sync/status`. The archive consumer records durable processing receipts; it is not a remote transport and does not create a second writable asset database. Additional consumers can maintain independent inboxes and per-aggregate checkpoints.
 
-The domain-event log and consumer inbox are append-only and currently have no automated retention/compaction policy. Plan database growth, encrypted off-host backups, and a retention policy before long-term production operation. Event payloads can include hostnames, hardware details, staff reasons, and institutional locations; keep the database on the trusted server boundary and protect backups accordingly. Schema version 1 is emitted today; future consumers must reject or explicitly upcast unsupported versions.\n\nEvent coverage is not yet universal: per-user notification read receipts and report-export/archive-access events are not currently emitted as domain events. Add those event contracts before a remote replica is expected to reproduce those domains.
+The domain-event log and consumer inbox are append-only and currently have no automated retention/compaction policy. Plan database growth, encrypted off-host backups, and a retention policy before long-term production operation. Event payloads can include hostnames, hardware details, staff reasons, and institutional locations; keep the database on the trusted server boundary and protect backups accordingly. Schema version 1 is emitted today; future consumers must reject or explicitly upcast unsupported versions.\n\nThe currently implemented application write paths now emit events for inventory, discovery, staff identity, audit decisions, notifications, and reporting. Before adding another synchronized domain, its mutation must append a versioned event in the same transaction; direct SQL writes outside these paths are not automatically captured.
 
 ## 7. Future remote synchronization boundary
 
@@ -99,7 +99,7 @@ Implemented:
 - Authenticated synchronization backlog/status endpoint.
 
 Not yet implemented:
-- Event coverage for notification read receipts and report-export/archive-access records.
+- No remote transport, outage/reconnect integration suite, or Constellation projection rebuild consumer yet.
 - Remote synchronization endpoint or multi-site replication.
 - Automated outage/reconnect, duplicate-delivery, and partial-failure integration tests.
 
