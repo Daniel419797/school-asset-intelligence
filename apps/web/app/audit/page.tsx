@@ -90,7 +90,10 @@ export default function AuditPage() {
                 {finding.agent_ids.length > 0 && <span>{finding.agent_ids.length} scanner agent{finding.agent_ids.length === 1 ? "" : "s"}</span>}
               </div>
             </div>
-            {finding.asset_id && <a className="secondary-button" href={"/?assetId=" + finding.asset_id}>Open asset</a>}
+            <div className="audit-finding-actions">
+              {finding.asset_id && <a className="secondary-button" href={"/?assetId=" + finding.asset_id}>Open asset</a>}
+              {finding.agent_ids.map((agentId) => <a className="secondary-button" key={agentId} href={"/?agentId=" + agentId}>Review agent</a>)}
+            </div>
           </article>
         ))}
         {!loading && findings.length === 0 && <div className="empty-state">No findings match this filter.</div>}
