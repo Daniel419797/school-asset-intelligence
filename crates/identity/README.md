@@ -17,7 +17,7 @@ This crate owns local staff identities, password verification, session issuance/
 
 The server may create the first administrator only when the staff table is empty and both `SAI_BOOTSTRAP_ADMIN_EMAIL` and `SAI_BOOTSTRAP_ADMIN_PASSWORD` are configured. The bootstrap password must be replaced through a controlled account-management workflow before production. Never commit these values or place them in public issue comments.
 
-## Session handling
+## Staff administration\n\nAdministrators can list accounts, create accounts, change roles, deactivate accounts, and inspect the immutable administration history. Each create, role change, and deactivation requires a reason and records the acting administrator, target account, before/after state, and timestamp in the same database transaction. An administrator cannot deactivate their own account.\n\n## Session handling
 
 The API layer must accept session tokens only through the Authorization Bearer header, avoid logging them, and call `authenticate_session` for each protected request. Logout revokes the current session. The raw token is returned only at login and is never retrievable afterward.
 
