@@ -426,11 +426,13 @@ struct AssetListQuery {
 #[derive(Debug, Deserialize)]
 struct UpdateConditionRequest {
     condition: AssetCondition,
+    reason: String,
 }
 
 #[derive(Debug, Deserialize)]
 struct UpdateLifecycleRequest {
     lifecycle: AssetLifecycle,
+    reason: String,
 }
 
 async fn list_assets(
@@ -492,7 +494,7 @@ async fn update_condition(
         return Err(ApiError::new(StatusCode::FORBIDDEN, "condition update permission required"));
     }
     let asset = inventory_repository(&state)?
-        .change_condition(asset_id, request.condition, staff_actor(&principal))
+        .change_condition(asset_id, request.condition, &request.reason, staff_actor(&principal))
         .await?;
     Ok(Json(asset))
 }
@@ -508,7 +510,7 @@ async fn update_lifecycle(
         return Err(ApiError::new(StatusCode::FORBIDDEN, "lifecycle update permission required"));
     }
     let asset = inventory_repository(&state)?
-        .change_lifecycle(asset_id, request.lifecycle, staff_actor(&principal))
+        .change_lifecycle(asset_id, request.lifecycle, &request.reason, staff_actor(&principal))
         .await?;
     Ok(Json(asset))
 }
