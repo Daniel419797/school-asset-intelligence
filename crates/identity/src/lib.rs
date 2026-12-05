@@ -217,6 +217,33 @@ impl PgIdentityRepository {
         .execute(&mut *transaction)
         .await
         .map_err(map_duplicate_email)?;
+
+        let staff_id = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM staff_users WHERE email = $1"
+        )
+        .bind(&email)
+        .fetch_one(&mut *transaction)
+        .await?;
+        sai_sync::append_event(
+            &mut transaction,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "staff_user".into(),
+                aggregate_id: staff_id,
+                event_type: "identity.staff_bootstrapped".into(),
+                schema_version: 1,
+                actor_kind: "system".into(),
+                actor_id: None,
+                causation_id: None,
+                correlation_id: Some(staff_id),
+                payload: serde_json::json!({
+                    "id": staff_id,
+                    "email": email,
+                    "display_name": display_name.trim(),
+                    "role": "administrator",
+                    "active": true,
+                }),
+            },
+        ).await?;
         transaction.commit().await?;
         Ok(true)
     }
@@ -276,6 +303,21 @@ impl PgIdentityRepository {
             serde_json::to_value(&created)?,
         )
         .await?;
+
+        sai_sync::append_event(
+            &mut transaction,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "staff_user".into(),
+                aggregate_id: created.id,
+                event_type: "identity.staff_created".into(),
+                schema_version: 1,
+                actor_kind: "staff".into(),
+                actor_id: Some(actor_staff_id),
+                causation_id: None,
+                correlation_id: Some(created.id),
+                payload: serde_json::to_value(&created)?,
+            },
+        ).await?;
 
         transaction.commit().await?;
         Ok(created)
@@ -350,6 +392,21 @@ impl PgIdentityRepository {
         )
         .await?;
 
+        sai_sync::append_event(
+            &mut transaction,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "staff_user".into(),
+                aggregate_id: target_staff_id,
+                event_type: "identity.staff_role_changed".into(),
+                schema_version: 1,
+                actor_kind: "staff".into(),
+                actor_id: Some(actor_staff_id),
+                causation_id: None,
+                correlation_id: Some(target_staff_id),
+                payload: serde_json::json!({ "previous": previous, "current": updated }),
+            },
+        ).await?;
+
         transaction.commit().await?;
         Ok(updated)
     }
@@ -418,6 +475,21 @@ impl PgIdentityRepository {
             serde_json::to_value(&updated)?,
         )
         .await?;
+
+        sai_sync::append_event(
+            &mut transaction,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "staff_user".into(),
+                aggregate_id: target_staff_id,
+                event_type: "identity.staff_deactivated".into(),
+                schema_version: 1,
+                actor_kind: "staff".into(),
+                actor_id: Some(actor_staff_id),
+                causation_id: None,
+                correlation_id: Some(target_staff_id),
+                payload: serde_json::json!({ "previous": previous, "current": updated }),
+            },
+        ).await?;
 
         transaction.commit().await?;
         Ok(updated)
