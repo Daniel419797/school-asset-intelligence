@@ -253,8 +253,8 @@ export default function AgentsPage() {
   return (
     <main className="staff-page">
       <header className="staff-page-header">
-        <div><a href="/">← Back to inventory</a><p className="eyebrow">DEVICE DISCOVERY / AGENT FLEET</p><h1>Scanner agents</h1><p>Enroll one scanner identity per managed device. Agent tokens are shown once and stored only as hashes by the server.</p></div>
-        <span className="admin-tag">ADMINISTRATOR</span>
+        <div><a href="/">← Back to inventory</a><p className="eyebrow">DEVICE DISCOVERY / AGENT FLEET</p><h1>Scanner agents</h1><p>Coordinate enrolled scanners over the school LAN. Administrator-only controls are available for agent enrollment and revocation.</p></div>
+        <span className="admin-tag">{canManageAgents ? "ADMINISTRATOR" : "INVENTORY MANAGER"}</span>
       </header>
 
       {error && <p className="form-error" role="alert">{error}</p>}
