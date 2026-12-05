@@ -43,13 +43,16 @@
 
 ## M3 — Windows discovery agent
 
-- Define an allowlist of collected hardware attributes.
-- Implement agent enrollment and revocation.
-- Implement a Rust Windows scanner with minimal permissions.
-- Implement authenticated LAN submission.
-- Add durable local queue, acknowledgement, retry, and backoff.
-- Add batch collection and progress reporting.
-- Stream or poll persisted scan progress into the Constellation, showing newly discovered candidates as provisional nodes.
+- [x] Define an initial allowlist of collected hardware attributes (hostname, OS, CPU model, memory, and disk capacity).
+- [x] Implement agent enrollment and revocation APIs with hashed per-agent credentials.
+- [x] Implement authenticated scan-run creation, batch observation ingestion, idempotency, and completion APIs.
+- [x] Add the first Rust scanner executable with a durable SQLite observation queue and LAN submission.
+- [ ] Add Windows-specific SMBIOS/WMI enrichment for manufacturer and device model.
+- [ ] Add Windows service installation, scheduled execution, and managed upgrades.
+- [ ] Add bounded retry/backoff scheduling and explicit operator visibility for rejected observations.
+- [ ] Add batch collection progress and scan-run history to the staff dashboard.
+- [x] Expose the latest persisted agent observations as provisional Device Constellation nodes.
+- [ ] Stream or poll scan progress into the Constellation while a batch is running.
 
 **Exit gate:** A disconnected agent safely queues observations and submits them with exactly-once effect despite at-least-once delivery. A running batch scan visibly updates the Constellation and exposes partial failures.
 
