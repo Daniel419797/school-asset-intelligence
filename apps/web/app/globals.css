@@ -69,6 +69,7 @@ textarea { resize: vertical; }
 .sidebar { padding: 28px 14px 20px; display: flex; flex-direction: column; justify-content: space-between; border-right: 1px solid var(--line); background: #0e151e; }
 .sidebar-section { display: grid; gap: 8px; }
 .sidebar-label { display: block; padding: 0 12px 10px; color: var(--faint); font-size: 9px; font-weight: 800; letter-spacing: .15em; }
+.nav-count { margin-left: auto; min-width: 19px; padding: 2px 6px; border-radius: 999px; background: #a63e3e; color: #fff; font-size: 10px; line-height: 1.3; text-align: center; font-weight: 700; }
 .nav-item { width: 100%; display: flex; align-items: center; gap: 12px; border: 1px solid transparent; border-radius: 4px; padding: 12px; text-align: left; color: #aab7c2; background: transparent; font-size: 12px; }
 .nav-item:hover { background: #151f2a; color: var(--text); }
 .nav-item.active { border-color: #263d42; color: var(--accent-strong); background: #14232a; }
