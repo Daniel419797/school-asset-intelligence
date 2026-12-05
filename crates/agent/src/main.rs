@@ -47,7 +47,13 @@ fn state_path() -> PathBuf {
 }
 
 fn open_queue() -> Result<Connection> {
-    let connection = Connection::open(state_path())?;
+    let path = state_path();
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+    let connection = Connection::open(path)?;
     connection.execute_batch(
         "PRAGMA journal_mode = WAL;
          PRAGMA synchronous = FULL;
