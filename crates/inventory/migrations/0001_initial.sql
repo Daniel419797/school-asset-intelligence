@@ -44,3 +44,18 @@ CREATE TABLE inventory_asset_history (
 
 CREATE INDEX inventory_asset_history_asset_time_idx
     ON inventory_asset_history (asset_id, recorded_at DESC);
+
+-- Application code only appends history. This trigger prevents accidental
+-- mutation of historical evidence by ordinary database operations.
+CREATE FUNCTION reject_inventory_history_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    RAISE EXCEPTION 'inventory asset history is append-only';
+END;
+$$;
+
+CREATE TRIGGER inventory_asset_history_immutable
+BEFORE UPDATE OR DELETE ON inventory_asset_history
+FOR EACH ROW EXECUTE FUNCTION reject_inventory_history_mutation();
