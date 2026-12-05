@@ -86,7 +86,7 @@ To activate CI, connect this GitHub repository to CircleCI and enable the projec
 
 **M1 — Core kernel and workspace (in progress)**
 
-The workspace now contains shared contracts, module registration and capability validation, lifecycle orchestration, a bounded in-process event bus, and an executable Axum host with liveness, readiness, and module-status endpoints. The server binds to loopback by default. See [Architecture overview](docs/architecture/overview.md), the [implementation roadmap](docs/architecture/roadmap.md), and [server instructions](crates/server/README.md).
+The workspace now contains shared contracts, module registration and capability validation, lifecycle orchestration, a bounded in-process event bus, an executable Axum host with liveness/readiness endpoints, and a PostgreSQL inventory crate with transactional asset history. The server binds to loopback by default. See [Architecture overview](docs/architecture/overview.md), the [implementation roadmap](docs/architecture/roadmap.md), and [server instructions](crates/server/README.md).
 
 ## Data and privacy
 
