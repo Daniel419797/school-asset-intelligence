@@ -66,7 +66,7 @@ Some planned directories and modules remain intentionally absent until their fir
 
 ## Continuous integration
 
-CircleCI is the project's CI provider. The pipeline is defined in `.circleci/config.yml` and runs Rust formatting checks, the full workspace test suite, and Clippy with warnings treated as errors.
+CircleCI is the project's CI provider. The pipeline is defined in `.circleci/config.yml` and validates the Rust server workspace, Windows scanner workspace, Windows GNU cross-compilation of the DPAPI implementation, and Next.js type-check/build. Rust formatting and Clippy warnings are treated as failures.
 
 To activate CI, connect this GitHub repository to CircleCI and enable the project. GitHub Actions is not used by this repository.
 
