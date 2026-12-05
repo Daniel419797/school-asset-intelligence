@@ -37,6 +37,20 @@ export type AssetHistory = {
   recorded_at: string;
 };
 
+export type AssetMaintenanceRecord = {
+  id: string;
+  asset_id: string;
+  maintenance_type: "inspection" | "preventive" | "repair" | "replacement" | "other";
+  description: string;
+  performed_by: string | null;
+  vendor: string | null;
+  cost_minor_units: number | null;
+  currency: string;
+  occurred_at: string;
+  recorded_by_staff_id: string;
+  recorded_at: string;
+};
+
 export type ConstellationNode = {
   id: string;
   node_kind: "registered_asset" | "discovered_candidate";
