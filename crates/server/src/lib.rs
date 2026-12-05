@@ -115,10 +115,6 @@ impl IdentityModule {
                 required_capabilities: vec![
                     Capability::ReadConfiguration,
                     Capability::ManageIdentity,
-                    Capability::ManageDiscoveryAgents,
-        Capability::RunAudits,
-        Capability::RunAudits,
-        Capability::RunAudits,
                 ],
                 dependencies: vec![ModuleId("system".into())],
             },
