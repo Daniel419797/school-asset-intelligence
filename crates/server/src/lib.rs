@@ -1228,7 +1228,7 @@ async fn list_agents(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
 ) -> Result<Json<Vec<AgentSummary>>, ApiError> {
-    let _administrator = require_administrator(&state, &headers).await?;
+    let _manager = require_inventory_manager(&state, &headers).await?;
     Ok(Json(discovery_repository(&state)?.list_agents().await?))
 }
 
