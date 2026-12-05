@@ -1,0 +1,271 @@
+//! Transactional domain-event outbox and durable consumer inbox.
+//!
+//! Events are appended in the same PostgreSQL transaction as their domain
+//! changes. Consumers process each aggregate in version order. The inbox and
+//! checkpoint commit atomically, providing exactly-once database effects for
+//! a consumer while transport remains at-least-once.
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use sqlx::{postgres::PgPoolOptions, FromRow, PgPool, Postgres, Transaction};
+use uuid::Uuid;
+
+#[derive(Debug, thiserror::Error)]
+pub enum SyncError {
+    #[error("invalid synchronization input: {0}")]
+    Validation(String),
+    #[error("database operation failed: {0}")]
+    Database(#[from] sqlx::Error),
+    #[error("database migration failed: {0}")]
+    Migration(#[from] sqlx::migrate::MigrateError),
+    #[error("event serialization failed: {0}")]
+    Serialization(#[from] serde_json::Error),
+}
+
+#[derive(Debug, Clone)]
+pub struct NewDomainEvent {
+    pub aggregate_type: String,
+    pub aggregate_id: Uuid,
+    pub event_type: String,
+    pub schema_version: i32,
+    pub actor_kind: String,
+    pub actor_id: Option<Uuid>,
+    pub causation_id: Option<Uuid>,
+    pub correlation_id: Option<Uuid>,
+    pub payload: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+pub struct DomainEvent {
+    pub event_id: Uuid,
+    pub aggregate_type: String,
+    pub aggregate_id: Uuid,
+    pub aggregate_version: i64,
+    pub event_type: String,
+    pub schema_version: i32,
+    pub occurred_at: DateTime<Utc>,
+    pub actor_kind: String,
+    pub actor_id: Option<Uuid>,
+    pub causation_id: Option<Uuid>,
+    pub correlation_id: Option<Uuid>,
+    pub payload: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct SyncStatus {
+    pub pending_events: i64,
+    pub archived_events: i64,
+    pub aggregate_streams: i64,
+    pub consumer_checkpoints: i64,
+    pub last_processed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone)]
+pub struct PgSyncRepository {
+    pool: PgPool,
+}
+
+impl PgSyncRepository {
+    pub async fn connect(database_url: &str) -> Result<Self, SyncError> {
+        let pool = PgPoolOptions::new()
+            .max_connections(5)
+            .connect(database_url)
+            .await?;
+        sqlx::migrate!("../migrations").run(&pool).await?;
+        Ok(Self { pool })
+    }
+
+    pub fn from_pool(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    /// Process one event for a named consumer. The consumer-wide advisory lock
+    /// serializes checkpoint advancement; aggregate versions preserve ordering.
+    /// The inbox receipt and checkpoint update share one transaction.
+    pub async fn process_next(
+        &self,
+        consumer_name: &str,
+    ) -> Result<Option<DomainEvent>, SyncError> {
+        validate_consumer_name(consumer_name)?;
+        let mut tx = self.pool.begin().await?;
+        let lock_key = advisory_key(consumer_name);
+        let acquired: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1)")
+            .bind(lock_key)
+            .fetch_one(&mut *tx)
+            .await?;
+        if !acquired {
+            tx.rollback().await?;
+            return Ok(None);
+        }
+
+        let event = sqlx::query_as::<_, DomainEvent>(
+            r#"SELECT e.event_id, e.aggregate_type, e.aggregate_id,
+                      e.aggregate_version, e.event_type, e.schema_version,
+                      e.occurred_at, e.actor_kind, e.actor_id, e.causation_id,
+                      e.correlation_id, e.payload
+               FROM domain_events e
+               LEFT JOIN sync_consumer_checkpoints c
+                 ON c.consumer_name = $1
+                AND c.aggregate_type = e.aggregate_type
+                AND c.aggregate_id = e.aggregate_id
+               WHERE e.aggregate_version = COALESCE(c.last_version, 0) + 1
+               ORDER BY e.occurred_at, e.event_id
+               LIMIT 1
+               FOR UPDATE OF e SKIP LOCKED"#
+        )
+        .bind(consumer_name)
+        .fetch_optional(&mut *tx)
+        .await?;
+
+        let Some(event) = event else {
+            tx.commit().await?;
+            return Ok(None);
+        };
+
+        let payload_hash = Sha256::digest(serde_json::to_vec(&event)?).to_vec();
+        sqlx::query(
+            r#"INSERT INTO sync_consumer_inbox
+               (consumer_name, event_id, aggregate_type, aggregate_id,
+                aggregate_version, payload_hash)
+               VALUES ($1, $2, $3, $4, $5, $6)"#
+        )
+        .bind(consumer_name)
+        .bind(event.event_id)
+        .bind(&event.aggregate_type)
+        .bind(event.aggregate_id)
+        .bind(event.aggregate_version)
+        .bind(payload_hash)
+        .execute(&mut *tx)
+        .await?;
+
+        sqlx::query(
+            r#"INSERT INTO sync_consumer_checkpoints
+               (consumer_name, aggregate_type, aggregate_id, last_version, last_event_id, updated_at)
+               VALUES ($1, $2, $3, $4, $5, clock_timestamp())
+               ON CONFLICT (consumer_name, aggregate_type, aggregate_id)
+               DO UPDATE SET last_version = EXCLUDED.last_version,
+                             last_event_id = EXCLUDED.last_event_id,
+                             updated_at = EXCLUDED.updated_at
+               WHERE sync_consumer_checkpoints.last_version + 1 = EXCLUDED.last_version"#
+        )
+        .bind(consumer_name)
+        .bind(&event.aggregate_type)
+        .bind(event.aggregate_id)
+        .bind(event.aggregate_version)
+        .bind(event.event_id)
+        .execute(&mut *tx)
+        .await?;
+
+        tx.commit().await?;
+        Ok(Some(event))
+    }
+
+    pub async fn status(&self, consumer_name: &str) -> Result<SyncStatus, SyncError> {
+        validate_consumer_name(consumer_name)?;
+        Ok(sqlx::query_as::<_, SyncStatus>(
+            r#"SELECT
+                 (SELECT COUNT(*) FROM domain_events e
+                   LEFT JOIN sync_consumer_inbox i
+                     ON i.event_id = e.event_id AND i.consumer_name = $1
+                   WHERE i.event_id IS NULL)::bigint AS pending_events,
+                 (SELECT COUNT(*) FROM sync_consumer_inbox WHERE consumer_name = $1)::bigint AS archived_events,
+                 (SELECT COUNT(*) FROM domain_event_streams)::bigint AS aggregate_streams,
+                 (SELECT COUNT(*) FROM sync_consumer_checkpoints WHERE consumer_name = $1)::bigint AS consumer_checkpoints,
+                 (SELECT MAX(processed_at) FROM sync_consumer_inbox WHERE consumer_name = $1) AS last_processed_at"#
+        )
+        .bind(consumer_name)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+}
+
+/// Append an event inside the caller's domain transaction. Aggregate versions
+/// are allocated under a row lock, so concurrent writes to one aggregate cannot
+/// publish out-of-order versions.
+pub async fn append_event(
+    tx: &mut Transaction<'_, Postgres>,
+    event: NewDomainEvent,
+) -> Result<DomainEvent, SyncError> {
+    if event.aggregate_type.trim().is_empty()
+        || event.aggregate_type.len() > 80
+        || event.event_type.trim().is_empty()
+        || event.event_type.len() > 120
+        || event.schema_version < 1
+        || !matches!(event.actor_kind.as_str(), "system" | "staff" | "agent")
+    {
+        return Err(SyncError::Validation("invalid event envelope".into()));
+    }
+
+    let version: i64 = sqlx::query_scalar(
+        r#"INSERT INTO domain_event_streams (aggregate_type, aggregate_id, current_version)
+           VALUES ($1, $2, 1)
+           ON CONFLICT (aggregate_type, aggregate_id)
+           DO UPDATE SET current_version = domain_event_streams.current_version + 1
+           RETURNING current_version"#
+    )
+    .bind(event.aggregate_type.trim())
+    .bind(event.aggregate_id)
+    .fetch_one(&mut **tx)
+    .await?;
+
+    let stored = sqlx::query_as::<_, DomainEvent>(
+        r#"INSERT INTO domain_events
+           (event_id, aggregate_type, aggregate_id, aggregate_version,
+            event_type, schema_version, actor_kind, actor_id,
+            causation_id, correlation_id, payload)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+           RETURNING event_id, aggregate_type, aggregate_id, aggregate_version,
+                     event_type, schema_version, occurred_at, actor_kind, actor_id,
+                     causation_id, correlation_id, payload"#
+    )
+    .bind(Uuid::new_v4())
+    .bind(event.aggregate_type.trim())
+    .bind(event.aggregate_id)
+    .bind(version)
+    .bind(event.event_type.trim())
+    .bind(event.schema_version)
+    .bind(event.actor_kind)
+    .bind(event.actor_id)
+    .bind(event.causation_id)
+    .bind(event.correlation_id)
+    .bind(event.payload)
+    .fetch_one(&mut **tx)
+    .await?;
+
+    Ok(stored)
+}
+
+fn validate_consumer_name(name: &str) -> Result<(), SyncError> {
+    if name.trim().is_empty()
+        || name.len() > 100
+        || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
+    {
+        return Err(SyncError::Validation("consumer name must be 1-100 ASCII letters, digits, '.', '_' or '-'".into()));
+    }
+    Ok(())
+}
+
+fn advisory_key(name: &str) -> i64 {
+    let digest = Sha256::digest(name.as_bytes());
+    i64::from_be_bytes(digest[..8].try_into().expect("SHA-256 prefix"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_consumer_names() {
+        assert!(validate_consumer_name("local_archive-v1").is_ok());
+        assert!(validate_consumer_name("").is_err());
+        assert!(validate_consumer_name("remote consumer").is_err());
+        assert!(validate_consumer_name(&"x".repeat(101)).is_err());
+    }
+
+    #[test]
+    fn advisory_key_is_stable() {
+        assert_eq!(advisory_key("local_archive"), advisory_key("local_archive"));
+        assert_ne!(advisory_key("local_archive"), advisory_key("replica"));
+    }
+}
