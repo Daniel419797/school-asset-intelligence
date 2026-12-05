@@ -30,7 +30,8 @@
 
 - [x] Implement local staff identities, Argon2id password hashing, first-admin bootstrap, 12-hour hashed bearer sessions, revocation, account deactivation, and per-account failed-login lockout.
 - [x] Define administrator, inventory manager, technician, and viewer roles; enforce role checks on inventory API commands.
-- [ ] Add staff administration endpoints, password changes/recovery, and auditable administrative actions.
+- [x] Add administrator-only staff list/create/role-change/deactivation/history endpoints with immutable reason-bearing audit events.
+- [ ] Add password changes/recovery and account invitation/reset workflows.
 - [x] Establish PostgreSQL asset records, unique institutional asset codes, condition/lifecycle types, validation, lookup, and paginated search.
 - [x] Record asset creation, condition changes, and lifecycle changes in the same transaction as the asset mutation; history captures actor, reason, before/after state, and timestamp and is append-only at the database layer.
 - [x] Implement explicit active/in-repair/retired lifecycle transitions, with retired assets terminal in the ordinary workflow.
