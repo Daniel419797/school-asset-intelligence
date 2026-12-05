@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { Asset, AuditSummary, ConstellationSnapshot, Staff } from "@/lib/types";
+import type { Asset, AuditSummary, ConstellationSnapshot, ScanRunSummary, Staff } from "@/lib/types";
 
 type ReportRow = Asset & { networkState: string };
 
@@ -25,6 +25,7 @@ export default function ReportsPage() {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [snapshot, setSnapshot] = useState<ConstellationSnapshot | null>(null);
   const [audit, setAudit] = useState<AuditSummary | null>(null);
+  const [scanRuns, setScanRuns] = useState<ScanRunSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [generatedAt, setGeneratedAt] = useState("");
@@ -47,22 +48,25 @@ export default function ReportsPage() {
       setLoading(true);
       setError("");
       try {
-        const [assetRows, constellationResponse, auditResponse] = await Promise.all([
+        const [assetRows, constellationResponse, auditResponse, scanResponse] = await Promise.all([
           fetchAllAssets(),
           fetch("/api/constellation", { cache: "no-store" }),
           fetch("/api/audit/findings", { cache: "no-store" }),
+          fetch("/api/scans?limit=10", { cache: "no-store" }),
         ]);
-        if (!constellationResponse.ok || !auditResponse.ok) {
-          throw new Error("Unable to load the current Constellation or audit snapshot.");
+        if (!constellationResponse.ok || !auditResponse.ok || !scanResponse.ok) {
+          throw new Error("Unable to load the current Constellation, audit snapshot, or scan history.");
         }
-        const [constellation, auditSnapshot] = await Promise.all([
+        const [constellation, auditSnapshot, recentScans] = await Promise.all([
           constellationResponse.json() as Promise<ConstellationSnapshot>,
           auditResponse.json() as Promise<AuditSummary>,
+          scanResponse.json() as Promise<ScanRunSummary[]>,
         ]);
         if (!active) return;
         setAssets(assetRows);
         setSnapshot(constellation);
         setAudit(auditSnapshot);
+        setScanRuns(recentScans);
         setGeneratedAt(new Date().toLocaleString());
       } catch (caught) {
         if (active) setError(caught instanceof Error ? caught.message : "Unable to generate report.");
@@ -199,6 +203,15 @@ export default function ReportsPage() {
               <thead><tr><th>Department</th><th>Registered devices</th></tr></thead>
               <tbody>{departments.map(([department, count]) => <tr key={department}><td>{department}</td><td>{count}</td></tr>)}</tbody>
             </table>
+          </section>
+
+          <section className="report-section">
+            <h2>Recent scanner activity</h2>
+            <table className="report-table">
+              <thead><tr><th>Agent</th><th>Department / location</th><th>Status</th><th>Accepted</th><th>Duplicates</th><th>Rejected</th><th>Started</th></tr></thead>
+              <tbody>{scanRuns.map((run) => <tr key={run.id}><td>{run.agent_name}</td><td>{run.department} / {run.location}</td><td>{run.status}</td><td>{run.accepted_count}</td><td>{run.duplicate_count}</td><td>{run.rejected_count}</td><td>{new Date(run.started_at).toLocaleString()}</td></tr>)}</tbody>
+            </table>
+            {scanRuns.length === 0 && <p>No scanner runs have been recorded yet.</p>}
           </section>
 
           <section className="report-section">
