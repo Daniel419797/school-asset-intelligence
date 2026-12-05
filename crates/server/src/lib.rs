@@ -21,7 +21,7 @@ use sai_kernel::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::env;
+use std::{collections::BTreeMap, env, time::{SystemTime, UNIX_EPOCH}};
 use tokio::{net::TcpListener, sync::Mutex};
 use tracing::{info, warn};
 
@@ -352,6 +352,98 @@ async fn current_staff(
 }
 
 
+
+#[derive(Debug, Serialize)]
+struct ConstellationNode {
+    id: Uuid,
+    node_kind: &'static str,
+    asset_code: String,
+    name: String,
+    category: String,
+    condition: AssetCondition,
+    lifecycle: AssetLifecycle,
+    last_updated_at: String,
+}
+
+#[derive(Debug, Serialize)]
+struct ConstellationGroup {
+    department: String,
+    location: String,
+    nodes: Vec<ConstellationNode>,
+}
+
+#[derive(Debug, Serialize)]
+struct ConstellationSnapshot {
+    generated_at_unix_ms: u128,
+    total_assets: usize,
+    groups: Vec<ConstellationGroup>,
+}
+
+fn build_constellation(assets: Vec<Asset>) -> ConstellationSnapshot {
+    let total_assets = assets.len();
+    let mut grouped: BTreeMap<(String, String), Vec<ConstellationNode>> = BTreeMap::new();
+
+    for asset in assets {
+        grouped
+            .entry((asset.department.clone(), asset.location.clone()))
+            .or_default()
+            .push(ConstellationNode {
+                id: asset.id,
+                node_kind: "registered_asset",
+                asset_code: asset.asset_code,
+                name: asset.name,
+                category: asset.category,
+                condition: asset.condition,
+                lifecycle: asset.lifecycle,
+                last_updated_at: asset.updated_at.to_rfc3339(),
+            });
+    }
+
+    let groups = grouped
+        .into_iter()
+        .map(|((department, location), nodes)| ConstellationGroup {
+            department,
+            location,
+            nodes,
+        })
+        .collect();
+
+    let generated_at_unix_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+
+    ConstellationSnapshot {
+        generated_at_unix_ms,
+        total_assets,
+        groups,
+    }
+}
+
+async fn constellation(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<ConstellationSnapshot>, ApiError> {
+    let _principal = require_staff(&state, &headers).await?;
+    let repository = inventory_repository(&state)?;
+    let mut assets = Vec::new();
+    let mut offset = 0_i64;
+
+    loop {
+        let page = repository
+            .list_assets(None, AssetPage { limit: 200, offset })
+            .await?;
+        let page_len = page.len();
+        assets.extend(page);
+        if page_len < 200 {
+            break;
+        }
+        offset = offset.saturating_add(page_len as i64);
+    }
+
+    Ok(Json(build_constellation(assets)))
+}
+
 #[derive(Debug)]
 struct ApiError {
     status: StatusCode,
@@ -520,6 +612,7 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/auth/login", post(login))
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/auth/me", get(current_staff))
+        .route("/api/v1/constellation", get(constellation))
         .route("/api/v1/inventory/assets", get(list_assets).post(create_asset))
         .route("/api/v1/inventory/assets/{asset_id}", get(get_asset))
         .route("/api/v1/inventory/assets/{asset_id}/history", get(asset_history))
@@ -630,6 +723,36 @@ mod tests {
             identity: None,
             inventory: None,
         })
+    }
+
+    #[test]
+    fn constellation_groups_registered_assets_by_department_and_location() {
+        let now = chrono::Utc::now();
+        let make_asset = |id, code: &str, department: &str, location: &str| Asset {
+            id,
+            asset_code: code.into(),
+            name: format!("Laptop {code}"),
+            category: "Laptop".into(),
+            manufacturer: None,
+            model: None,
+            department: department.into(),
+            location: location.into(),
+            condition: AssetCondition::Good,
+            lifecycle: AssetLifecycle::Active,
+            created_at: now,
+            updated_at: now,
+        };
+
+        let snapshot = build_constellation(vec![
+            make_asset(Uuid::new_v4(), "LAB-001", "Computer Science", "Lab A"),
+            make_asset(Uuid::new_v4(), "LAB-002", "Computer Science", "Lab A"),
+            make_asset(Uuid::new_v4(), "LAB-003", "Electrical Engineering", "Lab B"),
+        ]);
+
+        assert_eq!(snapshot.total_assets, 3);
+        assert_eq!(snapshot.groups.len(), 2);
+        assert_eq!(snapshot.groups[0].nodes.len(), 2);
+        assert_eq!(snapshot.groups[0].nodes[0].node_kind, "registered_asset");
     }
 
     #[tokio::test]
