@@ -1,6 +1,6 @@
 # Synchronization architecture and trust boundaries
 
-**Status:** Protocol decision recorded; cross-site replication is not implemented.
+**Status:** Single-authority synchronization infrastructure implemented; cross-site transport and multi-master replication are intentionally not enabled.
 
 ## 1. Deployment topology
 
@@ -55,7 +55,23 @@ The canonical database wins over stale local state; the server must not silently
 6. A conflict is retained for review. Network, server, and authentication failures pause the queue without deleting entries.
 7. The Constellation is refreshed from canonical server read models after successful synchronization; local pending items must never be displayed as centrally committed state.
 
-## 6. Future remote synchronization boundary
+## 6. Transactional event delivery
+
+The server now writes a versioned domain-event outbox in the same PostgreSQL transaction as the originating domain change. The current event coverage is deliberately focused on canonical inventory and device-discovery facts:
+
+- `asset.created`, `asset.condition_changed`, `asset.location_changed`, and `asset.lifecycle_changed` carry the resulting canonical asset snapshot.
+- `asset.maintenance_recorded` carries the asset snapshot and immutable maintenance record.
+- `discovery.observation_recorded` carries the accepted observation, scanner identity, and scan-run correlation.
+
+Each event has an immutable UUID, aggregate type/ID, per-aggregate monotonic version, event type, schema version, occurrence timestamp, actor, causation ID, correlation ID, and JSON payload. The aggregate version is allocated transactionally under the aggregate stream row lock. A rolled-back domain mutation therefore cannot leave a published event, and concurrent changes to one aggregate cannot publish versions out of order.
+
+The server runs the `local_archive` consumer. For each aggregate it selects only the next version, writes an immutable inbox receipt with a payload hash, and advances that consumer's checkpoint in the same transaction. A consumer-wide PostgreSQL advisory lock serializes checkpoint advancement across server instances; row locks and the unique inbox constraints provide additional protection. If processing fails or the process stops before commit, the receipt and checkpoint both roll back and the event remains pending. Delivery is at least once; the inbox gives each consumer exactly-once database acknowledgement semantics.
+
+Inventory managers and administrators can inspect the consumer backlog through `GET /api/v1/sync/status`. The archive consumer records durable processing receipts; it is not a remote transport and does not create a second writable asset database. Additional consumers can maintain independent inboxes and per-aggregate checkpoints.
+
+Event coverage is not yet universal: staff administration, QR credential changes, agent enrollment/revocation, agent-to-asset link changes, audit workflow decisions, and report scheduling are not currently emitted as domain events. Add those event contracts before a remote replica is expected to reproduce those domains.
+
+## 7. Future remote synchronization boundary
 
 Cross-campus or cloud synchronization is intentionally not enabled yet. It requires a separately approved deployment decision covering network ownership, data residency, identity, TLS termination, firewall/VPN policy, key rotation, recovery objectives, and who operates the remote endpoint.
 
@@ -63,7 +79,7 @@ If a remote replica is later required, use a transactional server-side outbox wi
 
 Do not replicate browser IndexedDB or agent SQLite databases directly. Do not allow two sites to independently edit the same canonical asset without an explicit conflict-resolution and ownership model. A remote read replica must be read-only until that model exists.
 
-## 7. Implementation status
+## 8. Implementation status
 
 Implemented:
 - Server-enforced, immutable idempotency receipts for PWA condition, lifecycle, and location mutations, committed atomically with the canonical asset result.
@@ -71,9 +87,16 @@ Implemented:
 - PWA IndexedDB queue for condition, lifecycle, and location edits, ordered replay, optimistic concurrency, and conflict preservation.
 - Authenticated server APIs, role checks, reason-bearing mutation history, and server-side canonical read models.
 
+Implemented:
+- Transactional event outbox for asset creation/condition/location/lifecycle/maintenance and accepted device observations.
+- Immutable per-aggregate event versions and schema-versioned event envelopes.
+- Durable consumer inbox receipts, payload hashes, per-aggregate checkpoints, and a multi-instance-safe local archive worker.
+- Authenticated synchronization backlog/status endpoint.
+
 Not yet implemented:
-- Transactional domain-event outbox, consumer inbox, and replication checkpoints.
-- Transactional domain-event outbox, consumer inbox, and replication checkpoints.
+- Event coverage for identity administration, QR credentials, agent administration/linking, audit decisions, and report scheduling.
+- Remote synchronization endpoint or multi-site replication.
+- Automated outage/reconnect, duplicate-delivery, and partial-failure integration tests.
 - Remote synchronization endpoint or multi-site replication.
 - Automated outage/reconnect, duplicate-delivery, and partial-failure integration tests.
 
