@@ -87,7 +87,7 @@
 - [x] Persist immutable audit run snapshots and expose authenticated create/list/retrieve APIs.
 - [x] Add dashboard access to saved runs, snapshot evidence, finding review state, reason-bearing transitions, and append-only review history.
 - [x] Flag shared hardware profiles across distinct scanner agents as low-severity human-review candidates; never auto-merge or label devices as duplicates from specifications alone.
-- [ ] Detect changed hardware profiles over time with an explicit evidence and confidence model.
+- [x] Detect changed hardware profiles between the two latest observations, compare only fields known in both, and assign an explainable heuristic confidence/severity.
 
 **Exit gate:** A test dataset containing new, missing, changed, duplicate, and unmatched devices produces correct, explainable findings and corresponding visual states.
 
