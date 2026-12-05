@@ -348,6 +348,23 @@ impl PgAuditRepository {
             .bind(serde_json::to_value(finding)?)
             .execute(&mut *transaction)
             .await?;
+
+            // Promote high/medium findings into the staff inbox once per stable
+            // finding key. The immutable audit snapshot remains the evidence source.
+            if matches!(finding.severity.as_str(), "high" | "medium") {
+                sqlx::query(
+                    r#"INSERT INTO staff_notifications (id, finding_key, run_id, severity, finding)
+                       VALUES ($1, $2, $3, $4, $5)
+                       ON CONFLICT (finding_key) DO NOTHING"#,
+                )
+                .bind(Uuid::new_v4())
+                .bind(&finding.id)
+                .bind(run_id)
+                .bind(&finding.severity)
+                .bind(serde_json::to_value(finding)?)
+                .execute(&mut *transaction)
+                .await?;
+            }
         }
 
         transaction.commit().await?;
@@ -1157,6 +1174,92 @@ impl PgAuditRepository {
     }
 }
 
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StaffNotification {
+    pub id: Uuid,
+    pub finding_key: String,
+    pub run_id: Uuid,
+    pub severity: String,
+    pub finding: AuditFinding,
+    pub created_at: DateTime<Utc>,
+    pub read_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, FromRow)]
+struct StaffNotificationRow {
+    id: Uuid,
+    finding_key: String,
+    run_id: Uuid,
+    severity: String,
+    finding: serde_json::Value,
+    created_at: DateTime<Utc>,
+    read_at: Option<DateTime<Utc>>,
+}
+
+impl TryFrom<StaffNotificationRow> for StaffNotification {
+    type Error = serde_json::Error;
+
+    fn try_from(row: StaffNotificationRow) -> Result<Self, Self::Error> {
+        Ok(Self {
+            id: row.id,
+            finding_key: row.finding_key,
+            run_id: row.run_id,
+            severity: row.severity,
+            finding: serde_json::from_value(row.finding)?,
+            created_at: row.created_at,
+            read_at: row.read_at,
+        })
+    }
+}
+
+impl PgAuditRepository {
+    /// List actionable high/medium findings for the authenticated staff member.
+    pub async fn list_notifications(
+        &self,
+        staff_id: Uuid,
+        limit: i64,
+    ) -> Result<Vec<StaffNotification>, AuditError> {
+        let rows = sqlx::query_as::<_, StaffNotificationRow>(
+            r#"SELECT n.id, n.finding_key, n.run_id, n.severity, n.finding,
+                      n.created_at, r.read_at
+               FROM staff_notifications n
+               LEFT JOIN staff_notification_receipts r
+                 ON r.notification_id = n.id AND r.staff_id = $1
+               ORDER BY CASE n.severity WHEN 'high' THEN 0 ELSE 1 END,
+                        n.created_at DESC, n.id DESC
+               LIMIT $2"#,
+        )
+        .bind(staff_id)
+        .bind(limit.clamp(1, 100))
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(StaffNotification::try_from)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(AuditError::Serialization)
+    }
+
+    /// Persist a per-user read receipt. Repeated requests are idempotent.
+    pub async fn mark_notification_read(
+        &self,
+        staff_id: Uuid,
+        notification_id: Uuid,
+    ) -> Result<bool, AuditError> {
+        let result = sqlx::query(
+            r#"INSERT INTO staff_notification_receipts (notification_id, staff_id, read_at)
+               SELECT id, $2, NOW()
+               FROM staff_notifications WHERE id = $1
+               ON CONFLICT (notification_id, staff_id)
+               DO UPDATE SET read_at = COALESCE(staff_notification_receipts.read_at, NOW())"#,
+        )
+        .bind(notification_id)
+        .bind(staff_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected() > 0)
+    }
+}
 
 #[derive(Debug, Clone, Serialize, FromRow)]
 pub struct ReportExportEvent {
