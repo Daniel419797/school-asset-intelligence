@@ -587,11 +587,7 @@ impl PgAuditRepository {
         .await?;
 
         for change in hardware_changes {
-            let confidence = match change.changed_fields.len() {
-                1 => "low",
-                2 => "medium",
-                _ => "high",
-            };
+            let confidence = hardware_change_severity(change.changed_fields.len());
             let changed = change.changed_fields.join(", ");
             findings.push(AuditFinding {
                 id: format!(
@@ -802,6 +798,14 @@ fn freshness_finding(observed_at: DateTime<Utc>, now: DateTime<Utc>) -> Option<&
     }
 }
 
+fn hardware_change_severity(changed_field_count: usize) -> &'static str {
+    match changed_field_count {
+        0 | 1 => "low",
+        2 => "medium",
+        _ => "high",
+    }
+}
+
 fn severity_rank(severity: &str) -> u8 {
     match severity {
         "high" => 0,
@@ -826,6 +830,15 @@ mod tests {
             Some("stale")
         );
         assert_eq!(freshness_finding(now - ChronoDuration::hours(2), now), None);
+    }
+
+    #[test]
+    fn hardware_change_confidence_scales_with_changed_fields() {
+        assert_eq!(hardware_change_severity(0), "low");
+        assert_eq!(hardware_change_severity(1), "low");
+        assert_eq!(hardware_change_severity(2), "medium");
+        assert_eq!(hardware_change_severity(3), "high");
+        assert_eq!(hardware_change_severity(5), "high");
     }
 
     #[test]
