@@ -27,6 +27,7 @@ $configPath = Join-Path $installRoot "agent-config.json"
 $runnerPath = Join-Path $installRoot "Run-SaiAgent.ps1"
 Copy-Item -LiteralPath $AgentExecutable -Destination $executablePath -Force
 
+Add-Type -AssemblyName System.Security
 $tokenBytes = [Text.Encoding]::UTF8.GetBytes($AgentToken)
 $protectedToken = [Security.Cryptography.ProtectedData]::Protect(
     $tokenBytes,
@@ -46,6 +47,7 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $config = Get-Content -LiteralPath (Join-Path $root "agent-config.json") -Raw | ConvertFrom-Json
 $env:SAI_SERVER_URL = [string]$config.serverUrl
+Add-Type -AssemblyName System.Security
 $protectedToken = [Convert]::FromBase64String([string]$config.agentTokenProtected)
 $tokenBytes = [Security.Cryptography.ProtectedData]::Unprotect(
     $protectedToken,
