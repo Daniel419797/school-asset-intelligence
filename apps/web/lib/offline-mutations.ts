@@ -138,6 +138,7 @@ export async function flushOfflineMutations(): Promise<{ synced: number; conflic
           headers: { "Content-Type": "application/json" },
           credentials: "same-origin",
           body: JSON.stringify({
+            mutation_id: entry.id,
             [entry.kind]: entry.value,
             reason: entry.reason,
             expected_updated_at: entry.expected_updated_at,
