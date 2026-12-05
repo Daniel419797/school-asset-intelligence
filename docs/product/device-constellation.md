@@ -41,7 +41,7 @@ A single asset may carry more than one state (for example, stale and condition-f
 - The UI must show when data is stale or when a live scan is incomplete.
 - Visual state changes must be traceable to persisted events or records.
 
-## Acceptance criteria
+## Current implementation boundary\n\nThe API now exposes an authenticated `GET /api/v1/constellation` projection. It pages through persisted assets, groups registered nodes by department and location, and includes canonical asset IDs, condition, lifecycle, and last-updated timestamps. The endpoint is a data contract for the visual client; it is not yet the visual dashboard. Discovery candidates, scan progress, audit findings, stale-observation states, and interactive filtering require the later Discovery and Audit Intelligence modules.\n\n## Acceptance criteria
 
 - A synthetic dataset groups devices correctly by department, laboratory, and location.
 - A completed audit makes not-observed assets visually distinguishable and exposes last-seen context.
