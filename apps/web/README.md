@@ -36,5 +36,6 @@ The browser never receives the Rust bearer token. The Next.js route handlers kee
 - Asset registration for administrators and inventory managers.
 - Condition and lifecycle updates for authorized staff, each requiring an audit reason.
 - Asset history timeline showing actor, action, reason, and timestamp.
+- Administrator staff access page for account creation, role changes, deactivation, and immutable administration history.
 
 The current Constellation displays registered assets only. New discovery candidates, live scan progress, audit findings, QR workflows, and mobile field operations depend on later backend modules.
