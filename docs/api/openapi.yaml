@@ -169,6 +169,128 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/StaffAdminEvent" }
         "403": { description: Administrator permission required }
+  /api/v1/agents:
+    get:
+      summary: List enrolled scanner agents
+      description: Administrator only.
+      responses:
+        "200":
+          description: Agent registry
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AgentSummary" }
+        "403": { description: Administrator permission required }
+    post:
+      summary: Enroll a scanner agent
+      description: Administrator only. The random bearer token is returned once and must be stored securely by the installer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, department, location, reason]
+              properties:
+                name: { type: string, maxLength: 120 }
+                department: { type: string, maxLength: 120 }
+                location: { type: string, maxLength: 120 }
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "201":
+          description: Agent enrolled; response must not be cached
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, agent]
+                properties:
+                  token: { type: string }
+                  agent: { $ref: "#/components/schemas/AgentSummary" }
+        "409": { description: Agent name already exists }
+  /api/v1/agents/{agent_id}/revoke:
+    post:
+      summary: Revoke a scanner agent
+      parameters:
+        - in: path
+          name: agent_id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500 }
+      responses:
+        "200": { description: Agent revoked }
+        "404": { description: Agent not found }
+  /api/v1/agent/scans:
+    post:
+      security:
+        - AgentBearer: []
+      summary: Start or resume an idempotent scan run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [external_run_id, started_at]
+              properties:
+                external_run_id: { type: string, format: uuid }
+                started_at: { type: string, format: date-time }
+      responses:
+        "200": { description: Existing or newly created scan run }
+        "401": { description: Invalid or revoked agent token }
+  /api/v1/agent/scans/{scan_run_id}/observations:
+    post:
+      security:
+        - AgentBearer: []
+      summary: Submit a batch of hardware observations
+      parameters:
+        - in: path
+          name: scan_run_id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [observations]
+              properties:
+                observations:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: { $ref: "#/components/schemas/ObservationInput" }
+      responses:
+        "200":
+          description: Accepted, duplicate, and rejected counts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BatchResult" }
+        "401": { description: Invalid or revoked agent token }
+        "409": { description: Scan run is already closed }
+  /api/v1/agent/scans/{scan_run_id}/complete:
+    post:
+      security:
+        - AgentBearer: []
+      summary: Complete a scan run
+      parameters:
+        - in: path
+          name: scan_run_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Completed or partial scan run }
+        "401": { description: Invalid or revoked agent token }
   /api/v1/constellation:
     get:
       summary: Read grouped Device Constellation projection
@@ -294,6 +416,10 @@ paths:
         "409": { description: Invalid lifecycle transition }
 components:
   securitySchemes:
+    AgentBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: Opaque random scanner token
     StaffBearer:
       type: http
       scheme: bearer
@@ -379,12 +505,59 @@ components:
         previous_state: {}
         new_state: {}
         recorded_at: { type: string, format: date-time }
+    AgentSummary:
+      type: object
+      required: [id, name, department, location, enrolled_by, enrollment_reason, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        department: { type: string }
+        location: { type: string }
+        enrolled_by: { type: string, format: uuid }
+        enrollment_reason: { type: string }
+        agent_version: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        last_seen_at: { type: [string, "null"], format: date-time }
+        revoked_at: { type: [string, "null"], format: date-time }
+        revoked_by: { type: [string, "null"], format: uuid }
+        revocation_reason: { type: [string, "null"] }
+    ObservationInput:
+      type: object
+      required: [idempotency_key, observed_at, hostname, memory_bytes, storage_bytes]
+      properties:
+        idempotency_key: { type: string, format: uuid }
+        observed_at: { type: string, format: date-time }
+        hostname: { type: string, maxLength: 255 }
+        manufacturer: { type: [string, "null"], maxLength: 120 }
+        model: { type: [string, "null"], maxLength: 120 }
+        os_name: { type: [string, "null"], maxLength: 120 }
+        os_version: { type: [string, "null"], maxLength: 120 }
+        cpu_name: { type: [string, "null"], maxLength: 180 }
+        memory_bytes: { type: integer, minimum: 1 }
+        storage_bytes: { type: integer, minimum: 0 }
+    BatchResult:
+      type: object
+      required: [accepted, duplicates, rejected, rejections]
+      properties:
+        accepted: { type: integer }
+        duplicates: { type: integer }
+        rejected: { type: integer }
+        rejections:
+          type: array
+          items:
+            type: object
+            required: [idempotency_key, reason]
+            properties:
+              idempotency_key: { type: string, format: uuid }
+              reason: { type: string }
     ConstellationSnapshot:
       type: object
-      required: [generated_at_unix_ms, total_assets, groups]
+      required: [generated_at_unix_ms, total_assets, registered_assets, discovered_candidates, groups]
       properties:
         generated_at_unix_ms: { type: integer }
         total_assets: { type: integer }
+        registered_assets: { type: integer }
+        discovered_candidates: { type: integer }
         groups:
           type: array
           items:
@@ -397,13 +570,21 @@ components:
                 type: array
                 items:
                   type: object
-                  required: [id, node_kind, asset_code, name, category, condition, lifecycle, last_updated_at]
+                  required: [id, node_kind, name, category, last_updated_at]
                   properties:
                     id: { type: string, format: uuid }
-                    node_kind: { type: string, const: registered_asset }
-                    asset_code: { type: string }
+                    node_kind: { type: string, enum: [registered_asset, discovered_candidate] }
+                    asset_code: { type: [string, "null"] }
                     name: { type: string }
                     category: { type: string }
-                    condition: { $ref: "#/components/schemas/AssetCondition" }
-                    lifecycle: { $ref: "#/components/schemas/AssetLifecycle" }
+                    condition: { oneOf: [{ $ref: "#/components/schemas/AssetCondition" }, { type: "null" }] }
+                    lifecycle: { oneOf: [{ $ref: "#/components/schemas/AssetLifecycle" }, { type: "null" }] }
+                    manufacturer: { type: [string, "null"] }
+                    model: { type: [string, "null"] }
+                    os_name: { type: [string, "null"] }
+                    os_version: { type: [string, "null"] }
+                    cpu_name: { type: [string, "null"] }
+                    memory_bytes: { type: [integer, "null"] }
+                    storage_bytes: { type: [integer, "null"] }
+                    source_agent_id: { type: [string, "null"], format: uuid }
                     last_updated_at: { type: string, format: date-time }
