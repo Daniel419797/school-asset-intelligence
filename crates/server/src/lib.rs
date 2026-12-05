@@ -1837,7 +1837,7 @@ async fn update_lifecycle(
         return Err(ApiError::new(StatusCode::FORBIDDEN, "lifecycle update permission required"));
     }
     let asset = inventory_repository(&state)?
-        .change_lifecycle(asset_id, request.lifecycle, &request.reason, staff_actor(&principal), request.expected_updated_at)
+        .change_lifecycle(asset_id, request.lifecycle, &request.reason, staff_actor(&principal), request.expected_updated_at, request.mutation_id)
         .await?;
     Ok(Json(asset))
 }
