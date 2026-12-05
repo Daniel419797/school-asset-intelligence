@@ -7,6 +7,7 @@ const roles: StaffRole[] = ["administrator", "inventory_manager", "technician", 
 
 export default function StaffPage() {
   const [current, setCurrent] = useState<Staff | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const [users, setUsers] = useState<StaffUser[]>([]);
   const [events, setEvents] = useState<Record<string, StaffAdminEvent[]>>({});
   const [reasons, setReasons] = useState<Record<string, string>>({});
@@ -34,7 +35,8 @@ export default function StaffPage() {
     fetch("/api/session/me", { cache: "no-store" })
       .then(async (response) => response.ok ? (await response.json()) as Staff : null)
       .then((staff) => setCurrent(staff))
-      .catch(() => setCurrent(null));
+      .catch(() => setCurrent(null))
+      .finally(() => setAuthLoading(false));
   }, []);
 
   useEffect(() => {
@@ -146,6 +148,9 @@ export default function StaffPage() {
     setEvents((previous) => ({ ...previous, [userId]: result as StaffAdminEvent[] }));
   }
 
+  if (authLoading) {
+    return <main className="staff-page"><p>Checking administrator access…</p></main>;
+  }
   if (!current) {
     return <main className="staff-page"><a href="/">← Return to sign in</a><p>Sign in with an administrator account to manage staff access.</p></main>;
   }
