@@ -14,7 +14,7 @@ use axum::{
 };
 use sai_contracts::{Capability, ModuleId, ModuleManifest};
 use sai_identity::{IdentityError, IssuedSession, PgIdentityRepository, StaffAdminEvent, StaffPrincipal, StaffRole, StaffUserSummary};
-use sai_discovery::{AgentEnrollment, AgentPrincipal, AgentSummary, BatchResult, DiscoveryError, ObservationInput, PgDiscoveryRepository, ScanRun};
+use sai_discovery::{AgentEnrollment, AgentPrincipal, AgentSummary, BatchResult, DiscoveryError, LatestAgentObservation, ObservationInput, PgDiscoveryRepository, ScanRun};
 use sai_inventory::{ActorKind, Asset, AssetCondition, AssetHistoryEntry, AssetLifecycle, AssetPage, AuditActor, CreateAsset, InventoryError, PgInventoryRepository};
 use sai_kernel::{
     module::{KernelModule, ModuleError, ModuleHealth, ModuleState},
@@ -418,11 +418,19 @@ async fn current_staff(
 struct ConstellationNode {
     id: Uuid,
     node_kind: &'static str,
-    asset_code: String,
+    asset_code: Option<String>,
     name: String,
     category: String,
-    condition: AssetCondition,
-    lifecycle: AssetLifecycle,
+    condition: Option<AssetCondition>,
+    lifecycle: Option<AssetLifecycle>,
+    manufacturer: Option<String>,
+    model: Option<String>,
+    os_name: Option<String>,
+    os_version: Option<String>,
+    cpu_name: Option<String>,
+    memory_bytes: Option<i64>,
+    storage_bytes: Option<i64>,
+    source_agent_id: Option<Uuid>,
     last_updated_at: String,
 }
 
@@ -437,11 +445,17 @@ struct ConstellationGroup {
 struct ConstellationSnapshot {
     generated_at_unix_ms: u128,
     total_assets: usize,
+    registered_assets: usize,
+    discovered_candidates: usize,
     groups: Vec<ConstellationGroup>,
 }
 
-fn build_constellation(assets: Vec<Asset>) -> ConstellationSnapshot {
-    let total_assets = assets.len();
+fn build_constellation(
+    assets: Vec<Asset>,
+    candidates: Vec<LatestAgentObservation>,
+) -> ConstellationSnapshot {
+    let registered_assets = assets.len();
+    let discovered_candidates = candidates.len();
     let mut grouped: BTreeMap<(String, String), Vec<ConstellationNode>> = BTreeMap::new();
 
     for asset in assets {
@@ -451,12 +465,44 @@ fn build_constellation(assets: Vec<Asset>) -> ConstellationSnapshot {
             .push(ConstellationNode {
                 id: asset.id,
                 node_kind: "registered_asset",
-                asset_code: asset.asset_code,
+                asset_code: Some(asset.asset_code),
                 name: asset.name,
                 category: asset.category,
-                condition: asset.condition,
-                lifecycle: asset.lifecycle,
+                condition: Some(asset.condition),
+                lifecycle: Some(asset.lifecycle),
+                manufacturer: asset.manufacturer,
+                model: asset.model,
+                os_name: None,
+                os_version: None,
+                cpu_name: None,
+                memory_bytes: None,
+                storage_bytes: None,
+                source_agent_id: None,
                 last_updated_at: asset.updated_at.to_rfc3339(),
+            });
+    }
+
+    for candidate in candidates {
+        grouped
+            .entry((candidate.department.clone(), candidate.location.clone()))
+            .or_default()
+            .push(ConstellationNode {
+                id: candidate.agent_id,
+                node_kind: "discovered_candidate",
+                asset_code: None,
+                name: candidate.hostname,
+                category: "Discovered candidate".into(),
+                condition: None,
+                lifecycle: None,
+                manufacturer: candidate.manufacturer,
+                model: candidate.model,
+                os_name: candidate.os_name,
+                os_version: candidate.os_version,
+                cpu_name: candidate.cpu_name,
+                memory_bytes: Some(candidate.memory_bytes),
+                storage_bytes: Some(candidate.storage_bytes),
+                source_agent_id: Some(candidate.agent_id),
+                last_updated_at: candidate.observed_at.to_rfc3339(),
             });
     }
 
@@ -476,7 +522,9 @@ fn build_constellation(assets: Vec<Asset>) -> ConstellationSnapshot {
 
     ConstellationSnapshot {
         generated_at_unix_ms,
-        total_assets,
+        total_assets: registered_assets,
+        registered_assets,
+        discovered_candidates,
         groups,
     }
 }
@@ -502,7 +550,12 @@ async fn constellation(
         offset = offset.saturating_add(page_len as i64);
     }
 
-    Ok(Json(build_constellation(assets)))
+    let candidates = match state.discovery.as_ref() {
+        Some(discovery) => discovery.latest_observations().await?,
+        None => Vec::new(),
+    };
+
+    Ok(Json(build_constellation(assets, candidates)))
 }
 
 #[derive(Debug)]
@@ -749,6 +802,8 @@ async fn require_agent(
 #[derive(Debug, Deserialize)]
 struct EnrollAgentRequest {
     name: String,
+    department: String,
+    location: String,
     reason: String,
 }
 
@@ -798,7 +853,7 @@ async fn enroll_agent(
 ) -> Result<(StatusCode, [(axum::http::HeaderName, &'static str); 1], Json<AgentEnrollmentResponse>), ApiError> {
     let administrator = require_administrator(&state, &headers).await?;
     let enrollment = discovery_repository(&state)?
-        .enroll_agent(&request.name, administrator.id, &request.reason)
+        .enroll_agent(&request.name, &request.department, &request.location, administrator.id, &request.reason)
         .await?;
     Ok((
         StatusCode::CREATED,
@@ -1097,7 +1152,7 @@ mod tests {
             make_asset(Uuid::new_v4(), "LAB-001", "Computer Science", "Lab A"),
             make_asset(Uuid::new_v4(), "LAB-002", "Computer Science", "Lab A"),
             make_asset(Uuid::new_v4(), "LAB-003", "Electrical Engineering", "Lab B"),
-        ]);
+        ], Vec::new());
 
         assert_eq!(snapshot.total_assets, 3);
         assert_eq!(snapshot.groups.len(), 2);
