@@ -24,7 +24,7 @@ type Props = {
   location: string;
   canLink: boolean;
   onClose: () => void;
-  onLinked: () => void;
+  onLinked: (assetId: string) => void;
 };
 
 function formatBytes(value: number | null) {
@@ -60,12 +60,12 @@ export function DiscoveryDetailPanel({
     let active = true;
     async function load() {
       setLoading(true);
-      const responses = await Promise.all([
-        fetch("/api/inventory/assets?limit=200&offset=0", { cache: "no-store" }),
-        fetch("/api/agents/" + candidate.source_agent_id + "/observations", { cache: "no-store" }),
-        fetch("/api/agents/" + candidate.source_agent_id + "/link-history", { cache: "no-store" }),
-      ]);
       try {
+        const responses = await Promise.all([
+          fetch("/api/inventory/assets?limit=200&offset=0", { cache: "no-store" }),
+          fetch("/api/agents/" + candidate.source_agent_id + "/observations", { cache: "no-store" }),
+          fetch("/api/agents/" + candidate.source_agent_id + "/link-history", { cache: "no-store" }),
+        ]);
         const [assetResponse, observationResponse, historyResponse] = responses;
         const [assetData, observationData, historyData] = await Promise.all([
           assetResponse.json(),
@@ -103,7 +103,7 @@ export function DiscoveryDetailPanel({
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Unable to link the discovered device.");
-      onLinked();
+      onLinked(result.asset_id as string);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to link the discovered device.");
     } finally {
