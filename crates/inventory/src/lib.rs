@@ -18,6 +18,8 @@ pub enum InventoryError {
     Validation(String),
     #[error("asset {0} was not found")]
     NotFound(Uuid),
+    #[error("asset changed since this update was prepared")]
+    Conflict,
     #[error("invalid asset lifecycle transition from {from:?} to {to:?}")]
     InvalidLifecycleTransition { from: AssetLifecycle, to: AssetLifecycle },
     #[error("asset code already exists: {0}")]
@@ -370,6 +372,9 @@ impl PgInventoryRepository {
         .await?
         .ok_or(InventoryError::NotFound(id))?;
 
+        if previous.updated_at != expected_updated_at {
+            return Err(InventoryError::Conflict);
+        }
         if previous.condition == condition {
             transaction.commit().await?;
             return Ok(previous);
@@ -410,6 +415,7 @@ impl PgInventoryRepository {
         location: &str,
         actor: AuditActor,
         reason: &str,
+        expected_updated_at: DateTime<Utc>,
     ) -> Result<Asset, InventoryError> {
         validate_required("location", location, 120)?;
         validate_required("reason", reason, 500)?;
@@ -428,6 +434,9 @@ impl PgInventoryRepository {
         .await?
         .ok_or(InventoryError::NotFound(id))?;
 
+        if previous.updated_at != expected_updated_at {
+            return Err(InventoryError::Conflict);
+        }
         if previous.location == location.trim() {
             transaction.commit().await?;
             return Ok(previous);
@@ -485,6 +494,9 @@ impl PgInventoryRepository {
         .await?
         .ok_or(InventoryError::NotFound(id))?;
 
+        if previous.updated_at != expected_updated_at {
+            return Err(InventoryError::Conflict);
+        }
         if previous.lifecycle == lifecycle {
             transaction.commit().await?;
             return Ok(previous);
