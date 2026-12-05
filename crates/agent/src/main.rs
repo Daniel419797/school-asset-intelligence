@@ -6,6 +6,8 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use sysinfo::{Disks, System};
 use uuid::Uuid;
+#[cfg(windows)]
+use std::process::Command;
 
 type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 
@@ -70,6 +72,45 @@ fn open_queue() -> Result<Connection> {
     Ok(connection)
 }
 
+#[derive(Debug, Deserialize)]
+struct WindowsSystemIdentity {
+    manufacturer: Option<String>,
+    model: Option<String>,
+}
+
+#[cfg(windows)]
+fn collect_device_identity() -> (Option<String>, Option<String>) {
+    // Static PowerShell command: no user-controlled input is interpolated.
+    // CIM provides SMBIOS-backed manufacturer/model values on supported Windows hosts.
+    let output = Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "$ErrorActionPreference='Stop'; Get-CimInstance -ClassName Win32_ComputerSystem | Select-Object Manufacturer,Model | ConvertTo-Json -Compress",
+        ])
+        .output();
+
+    let Ok(output) = output else { return (None, None) };
+    if !output.status.success() { return (None, None); }
+    let Ok(identity) = serde_json::from_slice::<WindowsSystemIdentity>(&output.stdout) else {
+        return (None, None);
+    };
+    let clean = |value: Option<String>| value.and_then(|item| {
+        let item = item.trim().to_owned();
+        if item.is_empty() || item.eq_ignore_ascii_case("system manufacturer")
+            || item.eq_ignore_ascii_case("system product name") {
+            None
+        } else { Some(item) }
+    });
+    (clean(identity.manufacturer), clean(identity.model))
+}
+
+#[cfg(not(windows))]
+fn collect_device_identity() -> (Option<String>, Option<String>) {
+    (None, None)
+}
+
 fn collect_observation() -> Result<Observation> {
     let mut system = System::new_all();
     system.refresh_all();
@@ -85,13 +126,14 @@ fn collect_observation() -> Result<Observation> {
 
     let hostname = System::host_name().unwrap_or_else(|| "unknown-host".to_owned());
     let cpu_name = system.cpus().first().map(|cpu| cpu.brand().trim().to_owned());
+    let (manufacturer, model) = collect_device_identity();
 
     Ok(Observation {
         idempotency_key: Uuid::new_v4(),
         observed_at: Utc::now(),
         hostname,
-        manufacturer: None,
-        model: None,
+        manufacturer,
+        model,
         os_name: System::name(),
         os_version: System::long_os_version().or_else(System::os_version),
         cpu_name,
