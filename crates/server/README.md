@@ -18,7 +18,7 @@ For a controlled school-LAN development session, explicitly bind to the host int
 SAI_BIND_ADDRESS=0.0.0.0:8080 cargo run --manifest-path crates/Cargo.toml -p sai-server
 ```
 
-Do not expose this initial host to an untrusted network. Scanner authentication, inventory HTTP commands, TLS termination, and role enforcement on inventory routes are not implemented yet. Staff login, session resolution, and logout are available when PostgreSQL is configured. The inventory persistence layer is not exposed as an unauthenticated write API.
+Do not expose this initial host to an untrusted network. Scanner enrollment, TLS termination, staff account administration, and full deployment hardening are not implemented yet. Staff login/session endpoints and role-protected inventory operations are available when PostgreSQL is configured. Do not expose this development host to an untrusted network.
 
 ## Runtime endpoints
 
@@ -26,6 +26,15 @@ Do not expose this initial host to an untrusted network. Scanner authentication,
 - `GET /health/ready` — readiness and registered module health.
 - `GET /metrics` — Prometheus text metrics for process uptime and module readiness.
 - `GET /api/v1/system/modules` — current module lifecycle states.
+- `POST /api/v1/auth/login` — verify staff credentials and issue a 12-hour bearer session.
+- `GET /api/v1/auth/me` — resolve the current authenticated staff principal.
+- `POST /api/v1/auth/logout` — revoke the presented bearer session.
+- `GET /api/v1/inventory/assets` — authenticated, searchable and paginated asset list.
+- `POST /api/v1/inventory/assets` — create an asset (administrator or inventory manager).
+- `GET /api/v1/inventory/assets/{asset_id}` — read one asset.
+- `GET /api/v1/inventory/assets/{asset_id}/history` — read append-only asset history.
+- `PATCH /api/v1/inventory/assets/{asset_id}/condition` — update condition (administrator, manager or technician).
+- `PATCH /api/v1/inventory/assets/{asset_id}/lifecycle` — update lifecycle (administrator, manager or technician).
 
 Configuration:
 
