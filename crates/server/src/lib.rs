@@ -15,7 +15,7 @@ use axum::{
 use sai_contracts::{Capability, ModuleId, ModuleManifest};
 use sai_identity::{IdentityError, IssuedSession, PgIdentityRepository, StaffAdminEvent, StaffPrincipal, StaffRole, StaffUserSummary};
 use sai_audit::{AuditError, AuditFindingEvent, AuditFindingWorkflow, AuditRunDetail, AuditRunSummary, AuditSummary, AuditFindingException, AuditFindingExceptionEvent, DuplicateCandidateEvidence, DuplicateInvestigation, DuplicateInvestigationEvent, PgAuditRepository};
-use sai_discovery::{AgentAssetLink, AgentEnrollment, AgentEnrollmentInput, AgentLinkEvent, AgentPrincipal, AgentSummary, BatchResult, DeviceObservation, DiscoveryError, LatestAgentObservation, LinkedAgentObservation, ObservationInput, PgDiscoveryRepository, ScanRun};
+use sai_discovery::{AgentAssetLink, AgentEnrollment, AgentEnrollmentInput, AgentLinkEvent, AgentPrincipal, AgentSummary, BatchResult, DeviceObservation, DiscoveryError, LatestAgentObservation, LinkedAgentObservation, ObservationInput, PgDiscoveryRepository, ScanRun, ScanRunSummary};
 use sai_inventory::{ActorKind, Asset, AssetCondition, AssetHistoryEntry, AssetLifecycle, AssetPage, AssetQrEvent, AuditActor, CreateAsset, InventoryError, IssuedQrLabel, PgInventoryRepository};
 use sai_kernel::{
     module::{KernelModule, ModuleError, ModuleHealth, ModuleState},
@@ -1341,6 +1341,20 @@ async fn agent_link_history(
     Ok(Json(discovery_repository(&state)?.agent_link_history(agent_id).await?))
 }
 
+#[derive(Debug, Deserialize)]
+struct ScanRunsQuery {
+    limit: Option<i64>,
+}
+
+async fn list_scan_runs(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Query(query): Query<ScanRunsQuery>,
+) -> Result<Json<Vec<ScanRunSummary>>, ApiError> {
+    let _staff = require_staff(&state, &headers).await?;
+    Ok(Json(discovery_repository(&state)?.list_scan_runs(query.limit.unwrap_or(50)).await?))
+}
+
 async fn agent_observations(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
@@ -1607,6 +1621,7 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/agents/{agent_id}/link", post(link_agent).delete(unlink_agent))
         .route("/api/v1/agents/{agent_id}/link-history", get(agent_link_history))
         .route("/api/v1/agents/{agent_id}/observations", get(agent_observations))
+        .route("/api/v1/scans", get(list_scan_runs))
         .route("/api/v1/agent/scans", post(start_agent_scan))
         .route("/api/v1/agent/scans/{scan_run_id}/observations", post(submit_agent_observations))
         .route("/api/v1/agent/scans/{scan_run_id}/complete", post(complete_agent_scan))
