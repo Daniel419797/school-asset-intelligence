@@ -1619,7 +1619,7 @@ impl PgAuditRepository {
                                 });
                                 ("succeeded", Some(payload), None, total, high, medium, low)
                             }
-                            Err(error) => ("failed", None, Some(error.to_string()), 0, 0, 0, 0),
+                            Err(error) => ("failed", None, Some(error.to_string().chars().take(1000).collect()), 0, 0, 0, 0),
                         }
                     }
                     Err(error) => ("failed", None, Some(error.to_string()), 0, 0, 0, 0),
