@@ -84,6 +84,36 @@ export default function ReportsPage() {
     return assets.map((asset) => ({ ...asset, networkState: network.get(asset.id) ?? "unmonitored" }));
   }, [assets, snapshot]);
 
+  function downloadCsv() {
+    const headers = ["asset_code", "name", "category", "department", "location", "condition", "lifecycle", "network_state", "updated_at"];
+    const escapeCell = (value: unknown) => '"' + String(value ?? "").replaceAll('"', '""') + '"';
+    const rows = [
+      headers,
+      ...rowsForExport.map((asset) => [
+        asset.asset_code,
+        asset.name,
+        asset.category,
+        asset.department,
+        asset.location,
+        asset.condition,
+        asset.lifecycle,
+        asset.networkState,
+        asset.updated_at,
+      ]),
+    ];
+    const csv = "\uFEFF" + rows.map((row) => row.map(escapeCell).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "school-asset-inventory-" + new Date().toISOString().slice(0, 10) + ".csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  const rowsForExport = useMemo(() => rows, [rows]);
+
   const departments = useMemo(() => {
     const counts = new Map<string, number>();
     for (const asset of assets) counts.set(asset.department, (counts.get(asset.department) ?? 0) + 1);
@@ -103,7 +133,7 @@ export default function ReportsPage() {
     <main className="staff-page report-page">
       <header className="staff-page-header no-print">
         <div><a href="/">← Back to inventory</a><p className="eyebrow">INVENTORY CONTROL / REPORTING</p><h1>Inventory report</h1><p>Print-ready snapshot of registered devices, network freshness, and current audit findings.</p></div>
-        <button className="primary-button" onClick={() => window.print()} disabled={loading || rows.length === 0}>Print / Save as PDF</button>
+        <div className="report-actions"><button className="secondary-button" onClick={downloadCsv} disabled={loading || rows.length === 0}>Download CSV</button><button className="primary-button" onClick={() => window.print()} disabled={loading || rows.length === 0}>Print / Save as PDF</button></div>
       </header>
 
       {error && <p className="form-error no-print" role="alert">{error}</p>}
