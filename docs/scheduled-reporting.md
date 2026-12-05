@@ -44,7 +44,7 @@ Downloading a JSON archive from the dashboard also records a report export event
 - `GET /api/v1/reports/scheduled-runs/{run_id}` (retrieval is audited)
 - `GET /api/v1/reports/archive-access?limit=50` (manager/admin)
 
-The dashboard exposes schedule creation, pause/resume, run history, JSON archive downloads, and manager-only access history.
+Migrations `0019_scheduled_report_archives.sql`, `0020_scheduled_archive_export_type.sql`, and `0021_scheduled_report_access_events.sql` add schedule definitions, immutable run archives, audited archive export classification, and immutable retrieval history. The dashboard exposes schedule creation, pause/resume, run history, JSON archive downloads, and manager-only access history.
 
 ## Format boundary
 
