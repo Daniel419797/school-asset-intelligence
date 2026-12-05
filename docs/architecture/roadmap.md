@@ -53,7 +53,8 @@
 - [ ] Add signed agent distribution and managed fleet upgrades.
 - [ ] Add Windows service installation, managed upgrades, and signed agent distribution.
 - [ ] Add bounded retry/backoff scheduling and explicit operator visibility for rejected observations.
-- [ ] Add batch collection progress and scan-run history to the staff dashboard.
+- [x] Add scan-run history with live polling of running statuses and accepted/duplicate/rejected observation counts.
+- [ ] Add batch collection progress with expected device counts, partial-failure rollups, and agent-level batch state.
 - [x] Expose the latest persisted agent observations as provisional Device Constellation nodes.
 - [ ] Stream or poll scan progress into the Constellation while a batch is running.
 
