@@ -39,12 +39,20 @@ export type AssetHistory = {
 
 export type ConstellationNode = {
   id: string;
-  node_kind: "registered_asset";
-  asset_code: string;
+  node_kind: "registered_asset" | "discovered_candidate";
+  asset_code: string | null;
   name: string;
   category: string;
-  condition: AssetCondition;
-  lifecycle: AssetLifecycle;
+  condition: AssetCondition | null;
+  lifecycle: AssetLifecycle | null;
+  manufacturer: string | null;
+  model: string | null;
+  os_name: string | null;
+  os_version: string | null;
+  cpu_name: string | null;
+  memory_bytes: number | null;
+  storage_bytes: number | null;
+  source_agent_id: string | null;
   last_updated_at: string;
 };
 
@@ -57,6 +65,8 @@ export type ConstellationGroup = {
 export type ConstellationSnapshot = {
   generated_at_unix_ms: number;
   total_assets: number;
+  registered_assets: number;
+  discovered_candidates: number;
   groups: ConstellationGroup[];
 };
 
