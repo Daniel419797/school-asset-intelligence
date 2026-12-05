@@ -5,7 +5,7 @@ import { AssetDetailPanel } from "./components/asset-detail-panel";
 import { ConstellationMap } from "./components/constellation-map";
 import { DiscoveryDetailPanel } from "./components/discovery-detail-panel";
 import { LoginScreen } from "./components/login-screen";
-import type { Asset, AssetCondition, ConstellationGroup, ConstellationNode, ConstellationSnapshot, Staff, AssetHistory } from "@/lib/types";
+import type { Asset, AssetCondition, ConstellationGroup, ConstellationNode, ConstellationSnapshot, Staff, AssetHistory, ScanRunSummary } from "@/lib/types";
 
 type ViewMode = "constellation" | "list";
 
@@ -25,6 +25,7 @@ export default function HomePage() {
   const [showCreate, setShowCreate] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
+  const [activeScanRuns, setActiveScanRuns] = useState<ScanRunSummary[]>([]);
 
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
@@ -58,6 +59,25 @@ export default function HomePage() {
   useEffect(() => {
     if (staff) void loadWorkspace();
   }, [staff, loadWorkspace]);
+
+  useEffect(() => {
+    if (!staff) return;
+    let active = true;
+    const refreshScanStatus = async () => {
+      try {
+        const response = await fetch("/api/scans?limit=25", { cache: "no-store" });
+        if (!response.ok) return;
+        const result = await response.json() as ScanRunSummary[];
+        if (active) setActiveScanRuns(result.filter((run) => run.status === "running"));
+      } catch {
+        // Inventory remains usable if scan telemetry is temporarily unavailable.
+      }
+    };
+    void refreshScanStatus();
+    const interval = window.setInterval(() => void refreshScanStatus(), 5000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [staff]);
+
 
   useEffect(() => {
     if (!staff) return;
@@ -290,6 +310,14 @@ export default function HomePage() {
             </div>
             {canCreate && <button className="primary-button add-button" onClick={() => setShowCreate(true)}>＋ Register asset</button>}
           </div>
+
+          {activeScanRuns.length > 0 && (
+            <section className="active-scan-banner" aria-live="polite">
+              <div><strong>{activeScanRuns.length} scanner run{activeScanRuns.length === 1 ? "" : "s"} active</strong><span>New observations are arriving from the school network.</span></div>
+              <div className="active-scan-agents">{activeScanRuns.slice(0, 3).map((run) => <span key={run.id}>{run.agent_name}: {run.accepted_count} accepted</span>)}{activeScanRuns.length > 3 && <span>+{activeScanRuns.length - 3} more</span>}</div>
+              <a href="/scans">View scan activity →</a>
+            </section>
+          )}
 
           <section className="metric-row" aria-label="Inventory summary">
             <div className="metric"><span>REGISTERED DEVICES</span><strong>{snapshot?.registered_assets ?? "—"}</strong><small>Canonical asset records</small></div>
