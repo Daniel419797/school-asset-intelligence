@@ -1,0 +1,109 @@
+# Implementation roadmap
+
+**Status:** Planned. Milestones are sequential unless a dependency is explicitly satisfied.
+
+## M0 — Architecture foundation
+
+- [x] Confirm Rust-first, microkernel-inspired modular monolith direction.
+- [x] Define local-first and offline behaviour.
+- [x] Define initial module boundaries and data ownership.
+- [x] Define security principles and threat areas.
+- [x] Establish repository safety rules.
+- [ ] Review and approve open architecture decisions.
+
+**Exit gate:** Core design decisions are recorded, unresolved decisions are visible, and module contracts are stable enough to prototype.
+
+## M1 — Core kernel and workspace
+
+- Establish Rust workspace and crate boundaries.
+- Implement configuration loading and validation.
+- Implement module manifests, registration, and health reporting.
+- Implement typed command/query interfaces and versioned event envelope.
+- Add structured logging, health endpoints, and basic metrics.
+- Establish CI checks, formatting, linting, and test conventions.
+
+**Exit gate:** A minimal service starts reproducibly, registers built-in modules, exposes health, and passes automated tests.
+
+## M2 — Identity, access, and inventory
+
+- Implement staff identity and role-based permissions.
+- Implement asset records and lifecycle transitions.
+- Implement identifiers and asset history.
+- Implement audit logging and database migrations.
+- Build the first staff dashboard views.
+
+**Exit gate:** Authorized staff can create, update, search, and review assets; unauthorized actions are rejected and audited.
+
+## M3 — Windows discovery agent
+
+- Define an allowlist of collected hardware attributes.
+- Implement agent enrollment and revocation.
+- Implement a Rust Windows scanner with minimal permissions.
+- Implement authenticated LAN submission.
+- Add durable local queue, acknowledgement, retry, and backoff.
+- Add batch collection and progress reporting.
+
+**Exit gate:** A disconnected agent safely queues observations and submits them exactly-once in effect when connectivity returns, despite at-least-once delivery.
+
+## M4 — QR and mobile field operations
+
+- Generate opaque QR identifiers and printable labels.
+- Build a mobile-friendly PWA workflow.
+- Resolve QR scans to authorized asset views.
+- Support controlled edits, condition reports, and location updates.
+- Record who changed what and when.
+
+**Exit gate:** An authorized staff member can scan a label on a phone, view the correct asset, and submit an auditable update.
+
+## M5 — Audit intelligence
+
+- Define audit scope and expected inventory snapshot.
+- Compare scan observations with canonical asset records.
+- Implement explainable findings and confidence levels.
+- Add review, resolution, and exception workflows.
+- Prevent absence from being interpreted as proof of loss.
+
+**Exit gate:** A test dataset containing new, missing, changed, duplicate, and unmatched devices produces correct, explainable findings.
+
+## M6 — Synchronization and remote access
+
+- Define sync protocol and trust boundaries.
+- Implement idempotency keys, outbox/inbox, and checkpoints.
+- Define conflict policies for concurrent edits.
+- Add authenticated remote access or optional remote sync endpoint.
+- Test internet outages, reconnects, duplicate delivery, and partial failures.
+
+**Exit gate:** LAN workflows remain available during internet loss and queued changes synchronize without silent data loss.
+
+## M7 — Reports and operational intelligence
+
+- Generate PDF and CSV reports.
+- Add maintenance and repair records.
+- Add actionable notifications.
+- Add asset lifecycle and audit trend views.
+- Add export controls and report access auditing.
+
+**Exit gate:** Management can generate reproducible reports whose figures can be traced to source records and audit scopes.
+
+## M8 — Hardening and school pilot
+
+- Perform LAN load and reliability tests.
+- Test backup restoration and upgrade/rollback.
+- Review authentication, authorization, secrets, and agent update security.
+- Validate usability with school staff.
+- Document deployment, operations, and incident procedures.
+- Run a controlled pilot before broad rollout.
+
+**Exit gate:** A documented pilot passes security, reliability, recovery, and user-acceptance checks.
+
+## Cross-cutting quality gates
+
+Every milestone must include:
+
+- Unit tests for domain rules.
+- Integration tests for persistence and module boundaries.
+- Negative tests for invalid or unauthorized requests.
+- Structured diagnostics without leaking secrets or personal data.
+- Migration and rollback considerations where persistence changes.
+- Documentation updated alongside behaviour.
+- Evidence from tests; no feature is marked complete solely because code compiles.
