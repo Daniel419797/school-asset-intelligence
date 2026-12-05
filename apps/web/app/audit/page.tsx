@@ -372,6 +372,7 @@ export default function AuditPage() {
           <p className="eyebrow">INVENTORY CONTROL / AUDIT INTELLIGENCE</p>
           <h1>Audit findings</h1>
           <p>Inspect live signals, preserve point-in-time evidence, and record accountable staff decisions. Findings never trigger automatic asset merges or deletions.</p>
+          <p><a href="/notifications">Open actionable notification inbox</a></p>
         </div>
         <span className="admin-tag">{currentRun ? "SAVED SNAPSHOT" : "LIVE REVIEW"}</span>
       </header>
