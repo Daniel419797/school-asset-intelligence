@@ -26,7 +26,7 @@ struct Observation {
 }
 
 #[derive(Debug, Deserialize)]
-struct ScanRun { id: Uuid }
+struct ScanRun { id: Uuid, status: String }
 
 #[derive(Debug, Deserialize)]
 struct ClaimedScanJob {
@@ -245,25 +245,31 @@ async fn run_scan() -> Result<()> {
     }
     let scan: ScanRun = start.json().await?;
 
-    let batch = pending(&connection)?;
-    if !batch.is_empty() {
-        let response = client.post(format!("{base_url}/api/v1/agent/scans/{}/observations", scan.id))
-            .bearer_auth(&token)
-            .json(&serde_json::json!({ "observations": &batch }))
-            .send().await?;
-        if !response.status().is_success() {
-            return Err(format!("observation upload failed: HTTP {}", response.status()).into());
+    if scan.status == "running" {
+        let batch = pending(&connection)?;
+        if !batch.is_empty() {
+            let response = client.post(format!("{base_url}/api/v1/agent/scans/{}/observations", scan.id))
+                .bearer_auth(&token)
+                .json(&serde_json::json!({ "observations": &batch }))
+                .send().await?;
+            if !response.status().is_success() {
+                return Err(format!("observation upload failed: HTTP {}", response.status()).into());
+            }
+            let result: BatchResult = response.json().await?;
+            acknowledge(&connection, &batch, &result)?;
+            println!("Upload complete: {} accepted, {} duplicates, {} rejected",
+                result.accepted, result.duplicates, result.rejected);
         }
-        let result: BatchResult = response.json().await?;
-        acknowledge(&connection, &batch, &result)?;
-        println!("Upload complete: {} accepted, {} duplicates, {} rejected",
-            result.accepted, result.duplicates, result.rejected);
-    }
 
-    let completed = client.post(format!("{base_url}/api/v1/agent/scans/{}/complete", scan.id))
-        .bearer_auth(&token).send().await?;
-    if !completed.status().is_success() {
-        return Err(format!("scan completion failed: HTTP {}", completed.status()).into());
+        let completed = client.post(format!("{base_url}/api/v1/agent/scans/{}/complete", scan.id))
+            .bearer_auth(&token).send().await?;
+        if !completed.status().is_success() {
+            return Err(format!("scan completion failed: HTTP {}", completed.status()).into());
+        }
+    } else {
+        // A prior attempt may have completed the scan but crashed before acknowledging
+        // its batch job. Reuse the closed run and finish the job without resubmitting.
+        println!("Reusing previously completed scan run {}", scan.id);
     }
     if let Some(job) = claimed_job {
         let response = client.post(format!("{base_url}/api/v1/agent/jobs/{}/complete", job.job_id))
