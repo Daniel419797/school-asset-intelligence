@@ -121,11 +121,15 @@ export async function flushOfflineMutations(): Promise<{ synced: number; conflic
     return { synced: 0, conflicts: 0 };
   }
 
-  const entries = await getOfflineMutations();
   let synced = 0;
   let conflicts = 0;
 
-  for (const entry of entries.filter((item) => item.status === "pending")) {
+  // Read the queue again after each mutation. A successful edit may rebase
+  // the next edit for the same asset onto the server's new version.
+  while (true) {
+    const entry = (await getOfflineMutations()).find((item) => item.status === "pending");
+    if (!entry) break;
+
     try {
       const response = await fetch(
         "/api/inventory/assets/" + encodeURIComponent(entry.asset_id) + "/" + entry.kind,
@@ -143,9 +147,8 @@ export async function flushOfflineMutations(): Promise<{ synced: number; conflic
 
       if (response.ok) {
         // The API returns the canonical asset with its new updated_at value.
-        // Rebase only the next queued edit for this asset, so multiple offline
-        // edits by the same staff member remain ordered without weakening
-        // optimistic concurrency against changes made by someone else.
+        // Rebase only the next queued edit for this asset, preserving ordered
+        // local changes without weakening concurrency checks against other staff.
         const updatedAsset = await response.json().catch(() => null) as { updated_at?: string } | null;
         await removeOfflineMutation(entry.id);
         if (updatedAsset?.updated_at) {
