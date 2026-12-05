@@ -10,7 +10,7 @@ The sai-agent executable collects a deliberately small hardware inventory snapsh
 - Total physical memory
 - Total disk capacity
 
-Manufacturer and device model are left unset because generic system APIs do not provide reliable values on every Windows hardware configuration. A Windows-specific collector can add validated SMBIOS/WMI fields later without changing the server observation contract.
+On Windows, manufacturer and device model are collected from the read-only `Win32_ComputerSystem` CIM provider when firmware values are usable. Generic placeholders and unavailable values remain unset. Other operating systems leave these Windows-specific fields unset.
 
 The agent does not collect usernames, documents, browser data, installed application lists, network traffic, MAC addresses, IP addresses, or serial numbers.
 
@@ -35,11 +35,11 @@ The parent directory for SAI_AGENT_STATE_DB must exist and be writable. Keep the
 
 ## Reliability boundary
 
-Observations are written to SQLite with WAL and full synchronous durability before network submission. Retries retain the same observation idempotency key. The server treats an identical retry as a duplicate and rejects reuse of a key with different data.
+Observations are written to SQLite with WAL and full synchronous durability before any network request, so a server outage does not prevent local collection. Retries retain the same observation idempotency key. The server treats an identical retry as a duplicate and rejects reuse of a key with different data.
 
-This initial executable performs one scan per invocation. It does not yet install itself as a Windows service, schedule periodic scans, or provide a tray interface. The local queue retains pending work when the server is unreachable; rejected records are retained with the server-provided reason for operator review.
+The executable performs one scan per invocation. The Windows deployment script installs a SYSTEM scheduled task (15-minute default cadence) that checks for queued batch jobs on each run. It is not yet a Windows service and has no tray interface. The local queue retains pending work when the server is unreachable; rejected records are retained with the server-provided reason for operator review.
 
-The agent requires a reachable SAI server for scan-run creation and completion. The durable queue is a local safety net for observations, not a substitute for enrollment or server-side scan lifecycle.
+The agent requires a reachable SAI server for job polling, scan-run creation, and completion. The durable queue is a local safety net for observations, not a substitute for enrollment or server-side scan lifecycle. Coordinated batches use pull-based job leases; an offline computer claims its job on a later scheduled check-in.
 
 ## Security
 
