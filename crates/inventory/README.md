@@ -15,7 +15,7 @@ The first schema intentionally excludes serial numbers, MAC addresses, hardware 
 
 ## Persistence
 
-The crate owns its SQL migrations under `migrations/`. Connect with `PgInventoryRepository::connect`; this creates a bounded connection pool and applies pending migrations.
+The crate uses the ordered shared SQL migration stream under `crates/migrations/`. Connect with `PgInventoryRepository::connect`; this creates a bounded connection pool and applies pending migrations.
 
 The repository supports asset creation, lookup, paginated search, condition changes, lifecycle transitions, and history retrieval. Mutation commands require a non-empty reason so the audit timeline captures why a change was made. Lifecycle transitions are validated in the domain layer; a retired asset cannot be reactivated through the ordinary workflow. API authentication and actor attribution must be supplied by the server layer before staff-facing write endpoints are exposed.
 
