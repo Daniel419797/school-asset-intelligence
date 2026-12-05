@@ -1,4 +1,4 @@
-import { forwardBackend } from "../../_lib/proxy";
+import { forwardBackend } from "../_lib/proxy";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
