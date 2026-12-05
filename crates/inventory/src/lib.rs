@@ -334,6 +334,55 @@ impl PgInventoryRepository {
         Ok(updated)
     }
 
+    pub async fn change_lifecycle(
+        &self,
+        id: Uuid,
+        lifecycle: AssetLifecycle,
+        actor: AuditActor,
+    ) -> Result<Asset, InventoryError> {
+        let mut transaction = self.pool.begin().await?;
+        let previous = sqlx::query_as::<_, Asset>(
+            r#"
+            SELECT id, asset_code, name, category, manufacturer, model,
+                   department, location, condition, lifecycle, created_at, updated_at
+            FROM inventory_assets
+            WHERE id = $1
+            FOR UPDATE
+            "#,
+        )
+        .bind(id)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or(InventoryError::NotFound(id))?;
+
+        let updated = sqlx::query_as::<_, Asset>(
+            r#"
+            UPDATE inventory_assets
+            SET lifecycle = $2, updated_at = NOW()
+            WHERE id = $1
+            RETURNING id, asset_code, name, category, manufacturer, model,
+                      department, location, condition, lifecycle, created_at, updated_at
+            "#,
+        )
+        .bind(id)
+        .bind(lifecycle)
+        .fetch_one(&mut *transaction)
+        .await?;
+
+        insert_history(
+            &mut transaction,
+            id,
+            actor,
+            "asset.lifecycle_changed",
+            Some(serde_json::to_value(previous)?),
+            serde_json::to_value(&updated)?,
+        )
+        .await?;
+
+        transaction.commit().await?;
+        Ok(updated)
+    }
+
     pub async fn history(&self, id: Uuid) -> Result<Vec<AssetHistoryEntry>, InventoryError> {
         // Confirm the asset exists so an empty history is not confused with an unknown ID.
         self.get_asset(id).await?;
