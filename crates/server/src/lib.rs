@@ -117,6 +117,7 @@ impl IdentityModule {
                     Capability::ManageIdentity,
                     Capability::ManageDiscoveryAgents,
         Capability::RunAudits,
+        Capability::RunAudits,
                 ],
                 dependencies: vec![ModuleId("system".into())],
             },
