@@ -75,8 +75,11 @@ export function ConstellationMap({ groups, selectedId, onSelect }: Props) {
                     <line x1={x} y1="66" x2={nodeX} y2={y - 14} className="node-link" />
                     <circle cx={nodeX} cy={y} r={selected ? 12 : 8} fill={tone} className="node-orb" />
                     {selected && <circle cx={nodeX} cy={y} r="17" className="node-selection-ring" />}
-                    <text x={nodeX} y={y + 23} textAnchor="middle" className="map-node-code">
+                    <text x={nodeX} y={y + 21} textAnchor="middle" className="map-node-code">
                       {node.asset_code.length > 10 ? node.asset_code.slice(-10) : node.asset_code}
+                    </text>
+                    <text x={nodeX} y={y + 33} textAnchor="middle" className="map-node-state">
+                      {node.lifecycle === "retired" ? "RETIRED" : node.lifecycle === "in_repair" ? "REPAIR" : node.condition.toUpperCase()}
                     </text>
                   </g>
                 );
