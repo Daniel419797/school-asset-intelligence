@@ -63,6 +63,12 @@ These are initial choices, subject to validation with working prototypes and dep
 
 Directories for implementation will be introduced when their first working components are ready.
 
+## Continuous integration
+
+CircleCI is the project's CI provider. The pipeline is defined in `.circleci/config.yml` and runs Rust formatting checks, the full workspace test suite, and Clippy with warnings treated as errors.
+
+To activate CI, connect this GitHub repository to CircleCI and enable the project. GitHub Actions is not used by this repository.
+
 ## Development principles
 
 1. Local network operations must not depend on a cloud round trip.
