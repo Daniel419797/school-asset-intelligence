@@ -16,6 +16,14 @@ type ReportSchedule = {
   last_run_at: string | null;
 };
 
+type ArchiveAccessEvent = {
+  id: string;
+  report_run_id: string;
+  actor_staff_id: string;
+  action: string;
+  recorded_at: string;
+};
+
 type ScheduledReportRun = {
   id: string;
   schedule_id: string;
@@ -64,6 +72,7 @@ export default function ReportsPage() {
   const [generatedAt, setGeneratedAt] = useState("");
   const [reportSchedules, setReportSchedules] = useState<ReportSchedule[]>([]);
   const [scheduledRuns, setScheduledRuns] = useState<ScheduledReportRun[]>([]);
+  const [archiveAccess, setArchiveAccess] = useState<ArchiveAccessEvent[]>([]);
   const [scheduleName, setScheduleName] = useState("Weekly management report");
   const [scheduleInterval, setScheduleInterval] = useState(10080);
   const [scheduleBusy, setScheduleBusy] = useState(false);
@@ -126,18 +135,24 @@ export default function ReportsPage() {
     let active = true;
     const refreshSchedules = async () => {
       try {
-        const [scheduleResponse, runResponse] = await Promise.all([
+        const accessRequest = staff.role === "administrator" || staff.role === "inventory_manager"
+          ? fetch("/api/reports/archive-access?limit=50", { cache: "no-store" })
+          : Promise.resolve(null);
+        const [scheduleResponse, runResponse, accessResponse] = await Promise.all([
           fetch("/api/reports/schedules", { cache: "no-store" }),
           fetch("/api/reports/scheduled-runs?limit=50", { cache: "no-store" }),
+          accessRequest,
         ]);
-        if (!scheduleResponse.ok || !runResponse.ok) throw new Error("Unable to load scheduled report history.");
-        const [schedules, runs] = await Promise.all([
+        if (!scheduleResponse.ok || !runResponse.ok || (accessResponse && !accessResponse.ok)) throw new Error("Unable to load scheduled report history.");
+        const [schedules, runs, accessEvents] = await Promise.all([
           scheduleResponse.json() as Promise<ReportSchedule[]>,
           runResponse.json() as Promise<ScheduledReportRun[]>,
+          accessResponse ? accessResponse.json() as Promise<ArchiveAccessEvent[]> : Promise.resolve([]),
         ]);
         if (active) {
           setReportSchedules(schedules);
           setScheduledRuns(runs);
+          setArchiveAccess(accessEvents);
         }
       } catch (caught) {
         if (active) setScheduleError(caught instanceof Error ? caught.message : "Unable to load scheduled reports.");
@@ -466,6 +481,14 @@ export default function ReportsPage() {
               </tr>)}</tbody>
             </table></div>
             {scheduledRuns.length === 0 && <p>No scheduled reports have been archived yet. The archive will populate after the first scheduled run.</p>}
+            {canManageReports && <>
+              <h3>Archive access history</h3>
+              <div className="report-table-wrap"><table className="report-table">
+                <thead><tr><th>Accessed</th><th>Staff account ID</th><th>Report run</th><th>Action</th></tr></thead>
+                <tbody>{archiveAccess.map((event) => <tr key={event.id}><td>{new Date(event.recorded_at).toLocaleString()}</td><td>{event.actor_staff_id}</td><td>{event.report_run_id}</td><td>{event.action}</td></tr>)}</tbody>
+              </table></div>
+              {archiveAccess.length === 0 && <p>No archived report retrievals have been recorded.</p>}
+            </>}
           </section>
 
           <section className="report-section">
