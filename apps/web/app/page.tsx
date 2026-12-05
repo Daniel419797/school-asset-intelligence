@@ -88,27 +88,6 @@ export default function HomePage() {
 
 
   useEffect(() => {
-    if (!staff) return;
-    const match = window.location.hash.match(/^#qr=([A-Za-z0-9_-]{32,128})$/);
-    if (!match) return;
-
-    const token = match[1];
-    window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    fetch("/api/qr/resolve", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token }),
-    })
-      .then(async (response) => {
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error ?? "This QR label is invalid or revoked.");
-        return result as Asset;
-      })
-      .then((asset) => void openAsset(asset.id))
-      .catch((caught) => setError(caught instanceof Error ? caught.message : "Unable to resolve QR label."));
-  }, [staff, openAsset]);
-
-  useEffect(() => {
     if (!staff || !snapshot) return;
     const agentId = new URLSearchParams(window.location.search).get("agentId");
     if (!agentId) return;
@@ -195,6 +174,27 @@ export default function HomePage() {
       setError(caught instanceof Error ? caught.message : "Unable to open asset.");
     }
   }, [fetchHistory]);
+
+  useEffect(() => {
+    if (!staff) return;
+    const match = window.location.hash.match(/^#qr=([A-Za-z0-9_-]{32,128})$/);
+    if (!match) return;
+
+    const token = match[1];
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    fetch("/api/qr/resolve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    })
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error ?? "This QR label is invalid or revoked.");
+        return result as Asset;
+      })
+      .then((asset) => void openAsset(asset.id))
+      .catch((caught) => setError(caught instanceof Error ? caught.message : "Unable to resolve QR label."));
+  }, [staff, openAsset]);
 
   useEffect(() => {
     if (!staff) return;
