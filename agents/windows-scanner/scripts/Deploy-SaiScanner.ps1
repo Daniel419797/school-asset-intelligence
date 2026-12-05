@@ -44,7 +44,11 @@ $results = foreach ($device in $devices) {
         }
 
         $session = New-PSSession -ComputerName $device.ComputerName -ErrorAction Stop
-        $remotePackage = Join-Path $env:TEMP ("sai-scanner-" + [Guid]::NewGuid().ToString("N") + ".exe")
+        $remotePackage = Invoke-Command -Session $session -ScriptBlock {
+            $incomingDirectory = Join-Path $env:ProgramData "SchoolAssetIntelligence"
+            New-Item -ItemType Directory -Force -Path $incomingDirectory | Out-Null
+            Join-Path $incomingDirectory ("incoming-" + [Guid]::NewGuid().ToString("N") + ".exe")
+        }
         Copy-Item -LiteralPath $PackagePath -Destination $remotePackage -ToSession $session -Force
 
         $message = Invoke-Command -Session $session -ArgumentList @(
