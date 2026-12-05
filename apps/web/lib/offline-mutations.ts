@@ -106,7 +106,7 @@ async function rebaseNextMutation(
   const next = entries.find((entry) =>
     entry.asset_id === completed.asset_id &&
     entry.status === "pending" &&
-    entry.created_at > completed.created_at &&
+    entry.created_at >= completed.created_at &&
     entry.expected_updated_at === completed.expected_updated_at
   );
   if (!next) return;
