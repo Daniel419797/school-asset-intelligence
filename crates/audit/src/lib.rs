@@ -17,6 +17,8 @@ pub enum AuditError {
     InvalidWorkflowInput,
     #[error("audit finding review transition is not allowed")]
     InvalidWorkflowTransition,
+    #[error("audit finding was not found in a persisted run")]
+    FindingNotFound,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -164,6 +166,15 @@ impl PgAuditRepository {
         }
 
         let mut transaction = self.pool.begin().await?;
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM audit_run_findings WHERE finding_key = $1)",
+        )
+        .bind(key)
+        .fetch_one(&mut *transaction)
+        .await?;
+        if !exists {
+            return Err(AuditError::FindingNotFound);
+        }
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 781234903))")
             .bind(key)
             .execute(&mut *transaction)
