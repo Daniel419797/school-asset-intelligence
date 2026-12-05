@@ -14,6 +14,7 @@ use axum::{
 };
 use sai_contracts::{Capability, ModuleId, ModuleManifest};
 use sai_identity::{IdentityError, IssuedSession, PgIdentityRepository, StaffAdminEvent, StaffPrincipal, StaffRole, StaffUserSummary};
+use sai_audit::{AuditError, AuditSummary, PgAuditRepository};
 use sai_discovery::{AgentAssetLink, AgentEnrollment, AgentLinkEvent, AgentPrincipal, AgentSummary, BatchResult, DeviceObservation, DiscoveryError, LatestAgentObservation, LinkedAgentObservation, ObservationInput, PgDiscoveryRepository, ScanRun};
 use sai_inventory::{ActorKind, Asset, AssetCondition, AssetHistoryEntry, AssetLifecycle, AssetPage, AuditActor, CreateAsset, InventoryError, PgInventoryRepository};
 use sai_kernel::{
@@ -115,6 +116,7 @@ impl IdentityModule {
                     Capability::ReadConfiguration,
                     Capability::ManageIdentity,
                     Capability::ManageDiscoveryAgents,
+        Capability::RunAudits,
                 ],
                 dependencies: vec![ModuleId("system".into())],
             },
@@ -206,6 +208,58 @@ impl KernelModule for DiscoveryModule {
     }
 }
 
+struct AuditModule {
+    manifest: ModuleManifest,
+    repository: PgAuditRepository,
+}
+
+impl AuditModule {
+    fn new(repository: PgAuditRepository) -> Self {
+        Self {
+            manifest: ModuleManifest {
+                id: ModuleId("audit".into()),
+                name: "Audit Intelligence".into(),
+                version: env!("CARGO_PKG_VERSION").into(),
+                core_api_version: sai_kernel::CORE_API_VERSION.into(),
+                required_capabilities: vec![Capability::ReadConfiguration, Capability::RunAudits],
+                dependencies: vec![
+                    ModuleId("system".into()),
+                    ModuleId("inventory".into()),
+                    ModuleId("discovery".into()),
+                ],
+            },
+            repository,
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl KernelModule for AuditModule {
+    fn manifest(&self) -> &ModuleManifest {
+        &self.manifest
+    }
+
+    async fn initialize(&mut self) -> Result<(), ModuleError> {
+        let _ = &self.repository;
+        info!("audit intelligence initialized");
+        Ok(())
+    }
+
+    async fn start(&mut self) -> Result<(), ModuleError> {
+        info!("audit intelligence started");
+        Ok(())
+    }
+
+    async fn health(&self) -> ModuleHealth {
+        ModuleHealth::new(ModuleState::Ready)
+    }
+
+    async fn shutdown(&mut self) -> Result<(), ModuleError> {
+        info!("audit intelligence stopped");
+        Ok(())
+    }
+}
+
 #[async_trait::async_trait]
 impl KernelModule for SystemModule {
     fn manifest(&self) -> &ModuleManifest {
@@ -239,6 +293,7 @@ struct AppState {
     identity: Option<PgIdentityRepository>,
     inventory: Option<PgInventoryRepository>,
     discovery: Option<PgDiscoveryRepository>,
+    audit: Option<PgAuditRepository>,
 }
 
 #[derive(Debug, Serialize)]
@@ -648,6 +703,13 @@ impl From<IdentityError> for ApiError {
 }
 
 
+impl From<AuditError> for ApiError {
+    fn from(error: AuditError) -> Self {
+        error!(%error, "audit request failed");
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "audit request failed")
+    }
+}
+
 impl From<DiscoveryError> for ApiError {
     fn from(error: DiscoveryError) -> Self {
         match error {
@@ -891,6 +953,18 @@ struct SubmitObservationsRequest {
     observations: Vec<ObservationInput>,
 }
 
+async fn audit_findings(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<AuditSummary>, ApiError> {
+    let _staff = require_staff(&state, &headers).await?;
+    let repository = state.audit.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "audit service is unavailable",
+    ))?;
+    Ok(Json(repository.snapshot().await?))
+}
+
 async fn list_agents(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
@@ -1125,6 +1199,7 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/staff/{staff_id}/role", patch(change_staff_role))
         .route("/api/v1/staff/{staff_id}/deactivate", post(deactivate_staff))
         .route("/api/v1/staff/{staff_id}/history", get(staff_history))
+        .route("/api/v1/audit/findings", get(audit_findings))
         .route("/api/v1/agents", get(list_agents).post(enroll_agent))
         .route("/api/v1/agents/{agent_id}/revoke", post(revoke_agent))
         .route("/api/v1/agents/{agent_id}/link", post(link_agent).delete(unlink_agent))
@@ -1164,6 +1239,7 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
     let mut identity_repository = None;
     let mut inventory_repository = None;
     let mut discovery_repository = None;
+    let mut audit_repository = None;
     if let Some(database_url) = config.database_url.clone() {
         let inventory = PgInventoryRepository::connect(&database_url).await?;
         modules.push(Box::new(InventoryModule::new(inventory.clone())));
@@ -1189,6 +1265,10 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
         let discovery = PgDiscoveryRepository::connect(&database_url).await?;
         modules.push(Box::new(DiscoveryModule::new(discovery.clone())));
         discovery_repository = Some(discovery);
+
+        let audit = PgAuditRepository::connect(&database_url).await?;
+        modules.push(Box::new(AuditModule::new(audit.clone())));
+        audit_repository = Some(audit);
     }
 
     let mut kernel = ModuleOrchestrator::new(modules, &granted)?;
@@ -1200,6 +1280,7 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
         identity: identity_repository,
         inventory: inventory_repository,
         discovery: discovery_repository,
+        audit: audit_repository,
     };
     let app = build_router(state.clone());
 
@@ -1251,6 +1332,7 @@ mod tests {
             identity: None,
             inventory: None,
             discovery: None,
+            audit: None,
         })
     }
 
