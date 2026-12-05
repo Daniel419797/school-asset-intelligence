@@ -445,11 +445,12 @@ mod tests {
     fn serializes_domain_enums_as_stable_snake_case() {
         assert_eq!(
             serde_json::to_string(&AssetCondition::Damaged).unwrap(),
-            "\\"damaged\\""
+            "\"damaged\""
         );
         assert_eq!(
             serde_json::to_string(&AssetLifecycle::InRepair).unwrap(),
-            "\\"in_repair\\""
+            "\"in_repair\""
         );
     }
+
 }
