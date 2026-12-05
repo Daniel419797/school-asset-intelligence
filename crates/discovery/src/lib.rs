@@ -505,41 +505,55 @@ impl PgDiscoveryRepository {
             ));
         }
 
+        let mut transaction = self.pool.begin().await?;
         let inserted = sqlx::query_as::<_, ScanRun>(
-            r#"
-            INSERT INTO discovery_scan_runs (id, agent_id, external_run_id, started_at)
-            SELECT $1, id, $2, $3
-            FROM discovery_agents
-            WHERE id = $4 AND revoked_at IS NULL
-            ON CONFLICT (agent_id, external_run_id) DO NOTHING
-            RETURNING id, agent_id, external_run_id, status, started_at,
-                      completed_at, accepted_count, duplicate_count, rejected_count
-            "#,
+            r#"INSERT INTO discovery_scan_runs (id, agent_id, external_run_id, started_at)
+               SELECT $1, id, $2, $3
+               FROM discovery_agents
+               WHERE id = $4 AND revoked_at IS NULL
+               ON CONFLICT (agent_id, external_run_id) DO NOTHING
+               RETURNING id, agent_id, external_run_id, status, started_at,
+                         completed_at, accepted_count, duplicate_count, rejected_count"#
         )
         .bind(Uuid::new_v4())
         .bind(external_run_id)
         .bind(started_at)
         .bind(agent_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *transaction)
         .await?;
 
         if let Some(scan) = inserted {
+            sai_sync::append_event(
+                &mut transaction,
+                sai_sync::NewDomainEvent {
+                    aggregate_type: "scan_run".into(),
+                    aggregate_id: scan.id,
+                    event_type: "discovery.scan_started".into(),
+                    schema_version: 1,
+                    actor_kind: "agent".into(),
+                    actor_id: Some(agent_id),
+                    causation_id: Some(external_run_id),
+                    correlation_id: Some(scan.id),
+                    payload: serde_json::to_value(&scan)?,
+                },
+            ).await?;
+            transaction.commit().await?;
             return Ok(scan);
         }
 
-        sqlx::query_as::<_, ScanRun>(
-            r#"
-            SELECT id, agent_id, external_run_id, status, started_at,
-                   completed_at, accepted_count, duplicate_count, rejected_count
-            FROM discovery_scan_runs
-            WHERE agent_id = $1 AND external_run_id = $2
-            "#,
+        let existing = sqlx::query_as::<_, ScanRun>(
+            r#"SELECT id, agent_id, external_run_id, status, started_at,
+                      completed_at, accepted_count, duplicate_count, rejected_count
+               FROM discovery_scan_runs
+               WHERE agent_id = $1 AND external_run_id = $2"#
         )
         .bind(agent_id)
         .bind(external_run_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *transaction)
         .await?
-        .ok_or(DiscoveryError::Unauthorized)
+        .ok_or(DiscoveryError::Unauthorized)?;
+        transaction.commit().await?;
+        Ok(existing)
     }
 
     pub async fn submit_observations(
@@ -697,38 +711,52 @@ impl PgDiscoveryRepository {
         agent_id: Uuid,
         scan_run_id: Uuid,
     ) -> Result<ScanRun, DiscoveryError> {
+        let mut transaction = self.pool.begin().await?;
         let updated = sqlx::query_as::<_, ScanRun>(
-            r#"
-            UPDATE discovery_scan_runs
-            SET status = CASE WHEN rejected_count > 0 THEN 'partial' ELSE 'completed' END,
-                completed_at = COALESCE(completed_at, NOW())
-            WHERE id = $1 AND agent_id = $2 AND status = 'running'
-            RETURNING id, agent_id, external_run_id, status, started_at,
-                      completed_at, accepted_count, duplicate_count, rejected_count
-            "#,
+            r#"UPDATE discovery_scan_runs
+               SET status = CASE WHEN rejected_count > 0 THEN 'partial' ELSE 'completed' END,
+                   completed_at = COALESCE(completed_at, NOW())
+               WHERE id = $1 AND agent_id = $2 AND status = 'running'
+               RETURNING id, agent_id, external_run_id, status, started_at,
+                         completed_at, accepted_count, duplicate_count, rejected_count"#
         )
         .bind(scan_run_id)
         .bind(agent_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *transaction)
         .await?;
 
         if let Some(scan) = updated {
+            sai_sync::append_event(
+                &mut transaction,
+                sai_sync::NewDomainEvent {
+                    aggregate_type: "scan_run".into(),
+                    aggregate_id: scan.id,
+                    event_type: "discovery.scan_completed".into(),
+                    schema_version: 1,
+                    actor_kind: "agent".into(),
+                    actor_id: Some(agent_id),
+                    causation_id: Some(scan.external_run_id),
+                    correlation_id: Some(scan.id),
+                    payload: serde_json::to_value(&scan)?,
+                },
+            ).await?;
+            transaction.commit().await?;
             return Ok(scan);
         }
 
-        sqlx::query_as::<_, ScanRun>(
-            r#"
-            SELECT id, agent_id, external_run_id, status, started_at,
-                   completed_at, accepted_count, duplicate_count, rejected_count
-            FROM discovery_scan_runs
-            WHERE id = $1 AND agent_id = $2
-            "#,
+        let existing = sqlx::query_as::<_, ScanRun>(
+            r#"SELECT id, agent_id, external_run_id, status, started_at,
+                      completed_at, accepted_count, duplicate_count, rejected_count
+               FROM discovery_scan_runs
+               WHERE id = $1 AND agent_id = $2"#
         )
         .bind(scan_run_id)
         .bind(agent_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *transaction)
         .await?
-        .ok_or(DiscoveryError::ScanNotFound)
+        .ok_or(DiscoveryError::ScanNotFound)?;
+        transaction.commit().await?;
+        Ok(existing)
     }
 
     pub async fn create_scan_batch(
