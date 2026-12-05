@@ -208,7 +208,7 @@ fn pending(connection: &Connection) -> Result<Vec<Observation>> {
              SET attempts = attempts + 1,
                  next_attempt_at = datetime(
                      'now',
-                     '+' || (min(900, 15 * (1 << min(attempts, 6))) + (abs(random() % 16))) || ' seconds'
+                     '+' || min(900, (15 * (1 << min(attempts, 6))) + abs(random() % 16)) || ' seconds'
              )
              WHERE idempotency_key = ?1 AND state = 'pending'",
             [key],
