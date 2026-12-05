@@ -6,10 +6,13 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+async-trait = "0.1"
 axum = "0.8"
 sai-contracts = { path = "../contracts" }
 sai-kernel = { path = "../kernel" }
 serde.workspace = true
+serde_json = "1"
+thiserror.workspace = true
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
