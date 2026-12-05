@@ -2,7 +2,7 @@
 
 pub mod config;
 
-use std::{net::SocketAddr, sync::Arc};
+use std::{net::SocketAddr, sync::Arc, time::Instant};
 
 use axum::{
     extract::State,
@@ -135,6 +135,7 @@ impl KernelModule for SystemModule {
 #[derive(Clone)]
 struct AppState {
     kernel: Arc<Mutex<ModuleOrchestrator>>,
+    started_at: Instant,
 }
 
 #[derive(Debug, Serialize)]
@@ -204,10 +205,37 @@ async fn list_modules(State(state): State<AppState>) -> Json<Vec<ModuleStatusDto
     Json(module_statuses(&kernel))
 }
 
+async fn metrics(State(state): State<AppState>) -> (
+    StatusCode,
+    [(axum::http::header::HeaderName, &'static str); 1],
+    String,
+) {
+    let kernel = state.kernel.lock().await;
+    let statuses = kernel.status();
+    let registered = statuses.len();
+    let ready = statuses
+        .iter()
+        .filter(|module| module.state == ModuleState::Ready)
+        .count();
+    let uptime = state.started_at.elapsed().as_secs_f64();
+
+    (
+        StatusCode::OK,
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
+        format!(
+            "# HELP sai_process_uptime_seconds Process uptime in seconds.\n# TYPE sai_process_uptime_seconds gauge\nsai_process_uptime_seconds {uptime:.3}\n# HELP sai_modules_registered Number of registered kernel modules.\n# TYPE sai_modules_registered gauge\nsai_modules_registered {registered}\n# HELP sai_modules_ready Number of ready kernel modules.\n# TYPE sai_modules_ready gauge\nsai_modules_ready {ready}\n"
+        ),
+    )
+}
+
 fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
+        .route("/metrics", get(metrics))
         .route("/api/v1/system/modules", get(list_modules))
         .with_state(state)
 }
@@ -234,6 +262,7 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
 
     let state = AppState {
         kernel: Arc::new(Mutex::new(kernel)),
+        started_at: Instant::now(),
     };
     let app = build_router(state.clone());
 
@@ -318,6 +347,26 @@ mod tests {
         let payload: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(payload["status"], "ready");
         assert_eq!(payload["modules"][0]["module_id"], "system");
+    }
+
+    #[tokio::test]
+    async fn metrics_endpoint_exposes_runtime_gauges() {
+        let response = test_app()
+            .await
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/metrics")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let payload = String::from_utf8(body.to_vec()).unwrap();
+        assert!(payload.contains("sai_modules_registered 1"));
+        assert!(payload.contains("sai_modules_ready 1"));
     }
 
     #[tokio::test]
