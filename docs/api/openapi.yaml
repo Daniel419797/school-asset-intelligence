@@ -179,6 +179,42 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AuditSummary" }
+  /api/v1/agents/batch:
+    post:
+      summary: Enroll up to 100 scanner agents atomically
+      description: Administrator only. Returns one-time tokens with Cache-Control no-store. Any duplicate or invalid row rolls back the entire batch.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [agents]
+              properties:
+                agents:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+                    required: [name, department, location, reason]
+                    properties:
+                      name: { type: string, maxLength: 120 }
+                      department: { type: string, maxLength: 120 }
+                      location: { type: string, maxLength: 120 }
+                      reason: { type: string, maxLength: 500 }
+      responses:
+        "201":
+          description: Batch of one-time scanner credentials
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AgentEnrollment" }
+        "409": { description: Agent name already exists; the batch is rolled back }
   /api/v1/agents:
     get:
       summary: List enrolled scanner agents
@@ -776,6 +812,12 @@ components:
         findings:
           type: array
           items: { $ref: "#/components/schemas/AuditFinding" }
+    AgentEnrollment:
+      type: object
+      required: [token, agent]
+      properties:
+        token: { type: string, description: One-time 256-bit bearer token; never returned again }
+        agent: { $ref: "#/components/schemas/AgentSummary" }
     AgentAssetLink:
       type: object
       required: [agent_id, asset_id, linked_by, reason, linked_at]
