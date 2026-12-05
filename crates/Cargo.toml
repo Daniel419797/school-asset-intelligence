@@ -5,6 +5,7 @@ members = [
     "contracts",
     "server",
     "inventory",
+    "identity",
 ]
 
 [workspace.package]
