@@ -327,7 +327,7 @@ export default function HomePage() {
                 location={allGroups.find((group) => group.nodes.some((node) => node.id === selectedCandidate.id))?.location ?? "Unassigned"}
                 canLink={["administrator", "inventory_manager"].includes(staff.role)}
                 onClose={() => setSelectedCandidate(null)}
-                onLinked={() => { setSelectedCandidate(null); void loadWorkspace(); }}
+                onLinked={(assetId) => { setSelectedCandidate(null); void loadWorkspace(); void openAsset(assetId); }}
               />
             ) : (
               <AssetDetailPanel
