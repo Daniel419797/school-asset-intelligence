@@ -14,7 +14,7 @@ use axum::{
 };
 use sai_contracts::{Capability, ModuleId, ModuleManifest};
 use sai_identity::{IdentityError, IssuedSession, PgIdentityRepository, StaffAdminEvent, StaffPrincipal, StaffRole, StaffUserSummary};
-use sai_discovery::{AgentEnrollment, AgentPrincipal, AgentSummary, BatchResult, DiscoveryError, LatestAgentObservation, ObservationInput, PgDiscoveryRepository, ScanRun};
+use sai_discovery::{AgentAssetLink, AgentEnrollment, AgentLinkEvent, AgentPrincipal, AgentSummary, BatchResult, DeviceObservation, DiscoveryError, LatestAgentObservation, LinkedAgentObservation, ObservationInput, PgDiscoveryRepository, ScanRun};
 use sai_inventory::{ActorKind, Asset, AssetCondition, AssetHistoryEntry, AssetLifecycle, AssetPage, AuditActor, CreateAsset, InventoryError, PgInventoryRepository};
 use sai_kernel::{
     module::{KernelModule, ModuleError, ModuleHealth, ModuleState},
@@ -601,9 +601,11 @@ impl From<DiscoveryError> for ApiError {
         match error {
             DiscoveryError::Validation(_) => Self::new(StatusCode::BAD_REQUEST, "invalid discovery input"),
             DiscoveryError::Unauthorized => Self::new(StatusCode::UNAUTHORIZED, "invalid or revoked agent credential"),
-            DiscoveryError::AgentNotFound | DiscoveryError::ScanNotFound => Self::new(StatusCode::NOT_FOUND, "agent or scan run not found"),
+            DiscoveryError::AgentNotFound | DiscoveryError::ScanNotFound | DiscoveryError::LinkNotFound => Self::new(StatusCode::NOT_FOUND, "agent, scan run, or link not found"),
+            DiscoveryError::AssetNotFound => Self::new(StatusCode::NOT_FOUND, "inventory asset not found"),
             DiscoveryError::ScanClosed => Self::new(StatusCode::CONFLICT, "scan run is already closed"),
             DiscoveryError::DuplicateAgentName => Self::new(StatusCode::CONFLICT, "agent name already exists"),
+            DiscoveryError::AlreadyLinked => Self::new(StatusCode::CONFLICT, "agent or asset already has an active link"),
             DiscoveryError::Database(_) | DiscoveryError::Migration(_) | DiscoveryError::Serialization(_) => {
                 Self::new(StatusCode::INTERNAL_SERVER_ERROR, "discovery operation failed")
             }
@@ -875,6 +877,73 @@ async fn revoke_agent(
     ))
 }
 
+async fn require_inventory_manager(
+    state: &AppState,
+    headers: &axum::http::HeaderMap,
+) -> Result<StaffPrincipal, ApiError> {
+    let principal = require_staff(state, headers).await?;
+    if !principal.role.can_manage_inventory() {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "inventory management permission required"));
+    }
+    Ok(principal)
+}
+
+#[derive(Debug, Deserialize)]
+struct LinkAgentRequest {
+    asset_id: Uuid,
+    reason: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct UnlinkAgentRequest {
+    reason: String,
+}
+
+async fn link_agent(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(agent_id): Path<Uuid>,
+    Json(request): Json<LinkAgentRequest>,
+) -> Result<Json<AgentAssetLink>, ApiError> {
+    let actor = require_inventory_manager(&state, &headers).await?;
+    Ok(Json(
+        discovery_repository(&state)?
+            .link_agent_to_asset(agent_id, request.asset_id, actor.id, &request.reason)
+            .await?,
+    ))
+}
+
+async fn unlink_agent(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(agent_id): Path<Uuid>,
+    Json(request): Json<UnlinkAgentRequest>,
+) -> Result<StatusCode, ApiError> {
+    let actor = require_inventory_manager(&state, &headers).await?;
+    discovery_repository(&state)?
+        .unlink_agent_from_asset(agent_id, actor.id, &request.reason)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn agent_link_history(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(agent_id): Path<Uuid>,
+) -> Result<Json<Vec<AgentLinkEvent>>, ApiError> {
+    let _staff = require_staff(&state, &headers).await?;
+    Ok(Json(discovery_repository(&state)?.agent_link_history(agent_id).await?))
+}
+
+async fn agent_observations(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(agent_id): Path<Uuid>,
+) -> Result<Json<Vec<DeviceObservation>>, ApiError> {
+    let _staff = require_staff(&state, &headers).await?;
+    Ok(Json(discovery_repository(&state)?.observations_for_agent(agent_id).await?))
+}
+
 async fn start_agent_scan(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
@@ -1006,6 +1075,9 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/staff/{staff_id}/history", get(staff_history))
         .route("/api/v1/agents", get(list_agents).post(enroll_agent))
         .route("/api/v1/agents/{agent_id}/revoke", post(revoke_agent))
+        .route("/api/v1/agents/{agent_id}/link", post(link_agent).delete(unlink_agent))
+        .route("/api/v1/agents/{agent_id}/link-history", get(agent_link_history))
+        .route("/api/v1/agents/{agent_id}/observations", get(agent_observations))
         .route("/api/v1/agent/scans", post(start_agent_scan))
         .route("/api/v1/agent/scans/{scan_run_id}/observations", post(submit_agent_observations))
         .route("/api/v1/agent/scans/{scan_run_id}/complete", post(complete_agent_scan))
