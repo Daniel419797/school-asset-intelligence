@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 import type { Asset, AuditSummary, ConstellationSnapshot, ScanRunSummary, Staff } from "@/lib/types";
 
 type ReportRow = Asset & { networkState: string };
@@ -172,7 +173,7 @@ export default function ReportsPage() {
 
   const canManageReports = staff?.role === "administrator" || staff?.role === "inventory_manager";
 
-  async function createSchedule(event: React.FormEvent<HTMLFormElement>) {
+  async function createSchedule(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setScheduleBusy(true);
     setScheduleError("");
