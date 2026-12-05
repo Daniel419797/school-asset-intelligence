@@ -52,7 +52,8 @@
 - [x] Add an uninstall script that removes the scheduled task, executable, and local DPAPI credential; local outbox purge is explicit.
 - [ ] Add signed agent distribution and managed fleet upgrades.
 - [ ] Add Windows service installation, managed upgrades, and signed agent distribution.
-- [ ] Add bounded retry/backoff scheduling and explicit operator visibility for rejected observations.
+- [x] Add durable bounded exponential retry/backoff with jitter for queued observations, preserving retry timing across process restarts.
+- [x] Retain rejected observations and expose local pending/rejected counts and rejection reasons through the scanner `--status` command.
 - [x] Add scan-run history with live polling of running statuses and accepted/duplicate/rejected observation counts.
 - [x] Add durable multi-agent scan batches with expected agent counts, expiring job leases, retry limits, partial-failure rollups, and agent-level job state.
 - [x] Expose the latest persisted agent observations as provisional Device Constellation nodes.
