@@ -1245,14 +1245,14 @@ impl PgAuditRepository {
     pub async fn operational_trends(&self, days: i64) -> Result<OperationalTrends, AuditError> {
         let days = days.clamp(7, 365);
         let lifecycle = sqlx::query_as::<_, LifecycleTrendPoint>(
-            r#"SELECT date_trunc('day', recorded_at) AS day,
+            r#"SELECT date_trunc('day', recorded_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS day,
                       COUNT(*) FILTER (WHERE new_state->>'lifecycle' = 'active')::int AS entered_active,
                       COUNT(*) FILTER (WHERE new_state->>'lifecycle' = 'in_repair')::int AS entered_in_repair,
                       COUNT(*) FILTER (WHERE new_state->>'lifecycle' = 'retired')::int AS entered_retired
                FROM inventory_asset_history
                WHERE action = 'asset.lifecycle_changed'
                  AND recorded_at >= NOW() - ($1::int * INTERVAL '1 day')
-               GROUP BY date_trunc('day', recorded_at)
+               GROUP BY date_trunc('day', recorded_at AT TIME ZONE 'UTC')
                ORDER BY day ASC"#,
         )
         .bind(days as i32)
@@ -1261,12 +1261,12 @@ impl PgAuditRepository {
 
         let audit = sqlx::query_as::<_, AuditTrendPoint>(
             r#"WITH daily_snapshots AS (
-                   SELECT DISTINCT ON (date_trunc('day', generated_at))
-                          date_trunc('day', generated_at) AS day,
+                   SELECT DISTINCT ON (date_trunc('day', generated_at AT TIME ZONE 'UTC'))
+                          date_trunc('day', generated_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS day,
                           high_findings, medium_findings, low_findings, total_findings
                    FROM audit_runs
                    WHERE generated_at >= NOW() - ($1::int * INTERVAL '1 day')
-                   ORDER BY date_trunc('day', generated_at), generated_at DESC
+                   ORDER BY date_trunc('day', generated_at AT TIME ZONE 'UTC'), generated_at DESC, id DESC
                )
                SELECT day, high_findings, medium_findings, low_findings, total_findings
                FROM daily_snapshots
