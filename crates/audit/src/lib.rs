@@ -115,6 +115,26 @@ struct DuplicateProfileRow {
     hostnames: Vec<String>,
 }
 
+
+#[derive(Debug, FromRow)]
+struct HardwareProfileChangeRow {
+    agent_id: Uuid,
+    agent_name: String,
+    previous_observed_at: DateTime<Utc>,
+    current_observed_at: DateTime<Utc>,
+    previous_manufacturer: Option<String>,
+    current_manufacturer: Option<String>,
+    previous_model: Option<String>,
+    current_model: Option<String>,
+    previous_cpu: Option<String>,
+    current_cpu: Option<String>,
+    previous_memory_bytes: i64,
+    current_memory_bytes: i64,
+    previous_storage_bytes: i64,
+    current_storage_bytes: i64,
+    changed_fields: Vec<String>,
+}
+
 #[derive(Debug, FromRow)]
 struct LinkedDeviceRow {
     asset_id: Uuid,
@@ -502,6 +522,109 @@ impl PgAuditRepository {
                 agent_ids: profile.agent_ids,
                 hostname: profile.hostnames.first().cloned(),
                 detected_at: generated_at,
+            });
+        }
+
+        // Compare each active agent's two latest observations. Only compare a
+        // field when both observations contain usable values; OS updates are
+        // deliberately excluded from the hardware identity signal.
+        let hardware_changes = sqlx::query_as::<_, HardwareProfileChangeRow>(
+            r#"
+            WITH ranked AS (
+                SELECT o.agent_id, o.observed_at, o.received_at,
+                       o.manufacturer, o.model, o.cpu_name, o.memory_bytes, o.storage_bytes,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY o.agent_id
+                           ORDER BY o.observed_at DESC, o.received_at DESC
+                       ) AS position
+                FROM device_observations o
+            ),
+            compared AS (
+                SELECT a.id AS agent_id, a.name AS agent_name,
+                       previous.observed_at AS previous_observed_at,
+                       current.observed_at AS current_observed_at,
+                       previous.manufacturer AS previous_manufacturer,
+                       current.manufacturer AS current_manufacturer,
+                       previous.model AS previous_model,
+                       current.model AS current_model,
+                       previous.cpu_name AS previous_cpu,
+                       current.cpu_name AS current_cpu,
+                       previous.memory_bytes AS previous_memory_bytes,
+                       current.memory_bytes AS current_memory_bytes,
+                       previous.storage_bytes AS previous_storage_bytes,
+                       current.storage_bytes AS current_storage_bytes,
+                       ARRAY_REMOVE(ARRAY[
+                           CASE WHEN NULLIF(BTRIM(previous.manufacturer), '') IS NOT NULL
+                                  AND NULLIF(BTRIM(current.manufacturer), '') IS NOT NULL
+                                  AND LOWER(BTRIM(previous.manufacturer)) <> LOWER(BTRIM(current.manufacturer))
+                                THEN 'manufacturer' END,
+                           CASE WHEN NULLIF(BTRIM(previous.model), '') IS NOT NULL
+                                  AND NULLIF(BTRIM(current.model), '') IS NOT NULL
+                                  AND LOWER(BTRIM(previous.model)) <> LOWER(BTRIM(current.model))
+                                THEN 'model' END,
+                           CASE WHEN NULLIF(BTRIM(previous.cpu_name), '') IS NOT NULL
+                                  AND NULLIF(BTRIM(current.cpu_name), '') IS NOT NULL
+                                  AND LOWER(BTRIM(previous.cpu_name)) <> LOWER(BTRIM(current.cpu_name))
+                                THEN 'cpu' END,
+                           CASE WHEN previous.memory_bytes > 0 AND current.memory_bytes > 0
+                                  AND previous.memory_bytes <> current.memory_bytes
+                                THEN 'memory' END,
+                           CASE WHEN previous.storage_bytes > 0 AND current.storage_bytes > 0
+                                  AND previous.storage_bytes <> current.storage_bytes
+                                THEN 'storage' END
+                       ], NULL) AS changed_fields
+                FROM discovery_agents a
+                JOIN ranked current ON current.agent_id = a.id AND current.position = 1
+                JOIN ranked previous ON previous.agent_id = a.id AND previous.position = 2
+                WHERE a.revoked_at IS NULL
+            )
+            SELECT * FROM compared WHERE CARDINALITY(changed_fields) > 0
+            ORDER BY current_observed_at DESC, agent_id
+            "#
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        for change in hardware_changes {
+            let confidence = match change.changed_fields.len() {
+                1 => "low",
+                2 => "medium",
+                _ => "high",
+            };
+            let changed = change.changed_fields.join(", ");
+            findings.push(AuditFinding {
+                id: format!(
+                    "hardware-profile-change:{}:{}",
+                    change.agent_id,
+                    change.current_observed_at.timestamp()
+                ),
+                finding_type: "hardware_profile_changed".into(),
+                severity: confidence.into(),
+                title: "Hardware profile changed between scans".into(),
+                description: format!(
+                    "Agent '{}' changed {} between observations at {} and {}. Previous: manufacturer {}, model {}, CPU {}, memory {} bytes, storage {} bytes. Current: manufacturer {}, model {}, CPU {}, memory {} bytes, storage {} bytes. Heuristic confidence: {} based on {} changed hardware fields; verify the physical device before changing inventory identity.",
+                    change.agent_name,
+                    changed,
+                    change.previous_observed_at,
+                    change.current_observed_at,
+                    change.previous_manufacturer.as_deref().unwrap_or("unavailable"),
+                    change.previous_model.as_deref().unwrap_or("unavailable"),
+                    change.previous_cpu.as_deref().unwrap_or("unavailable"),
+                    change.previous_memory_bytes,
+                    change.previous_storage_bytes,
+                    change.current_manufacturer.as_deref().unwrap_or("unavailable"),
+                    change.current_model.as_deref().unwrap_or("unavailable"),
+                    change.current_cpu.as_deref().unwrap_or("unavailable"),
+                    change.current_memory_bytes,
+                    change.current_storage_bytes,
+                    confidence,
+                    change.changed_fields.len()
+                ),
+                asset_id: None,
+                asset_code: None,
+                agent_ids: vec![change.agent_id],
+                hostname: None,
+                detected_at: change.current_observed_at,
             });
         }
 
