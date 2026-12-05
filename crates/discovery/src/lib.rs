@@ -908,6 +908,21 @@ impl PgDiscoveryRepository {
         )
         .await?;
 
+        sai_sync::append_event(
+            &mut transaction,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "agent".into(),
+                aggregate_id: agent_id,
+                event_type: "discovery.agent_linked".into(),
+                schema_version: 1,
+                actor_kind: "staff".into(),
+                actor_id: Some(actor_staff_id),
+                causation_id: Some(asset_id),
+                correlation_id: Some(agent_id),
+                payload: serde_json::json!({ "agent_id": agent_id, "asset_id": asset_id, "reason": reason.trim(), "action": "linked" }),
+            },
+        ).await?;
+
         transaction.commit().await?;
         Ok(link)
     }
@@ -937,6 +952,21 @@ impl PgDiscoveryRepository {
             reason.trim(),
         )
         .await?;
+
+        sai_sync::append_event(
+            &mut transaction,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "agent".into(),
+                aggregate_id: agent_id,
+                event_type: "discovery.agent_unlinked".into(),
+                schema_version: 1,
+                actor_kind: "staff".into(),
+                actor_id: Some(actor_staff_id),
+                causation_id: Some(asset_id),
+                correlation_id: Some(agent_id),
+                payload: serde_json::json!({ "agent_id": agent_id, "asset_id": asset_id, "reason": reason.trim(), "action": "unlinked" }),
+            },
+        ).await?;
 
         transaction.commit().await?;
         Ok(asset_id)
