@@ -27,6 +27,7 @@ pub enum Capability {
     RegisterHttpRoutes,
     ReadAssetSummaries,
     WriteInventory,
+    ManageIdentity,
 }
 
 /// Static description used by the registry to validate a built-in module.
