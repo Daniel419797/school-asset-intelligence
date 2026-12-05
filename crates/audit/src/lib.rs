@@ -13,6 +13,10 @@ pub enum AuditError {
     Database(#[from] sqlx::Error),
     #[error("audit snapshot serialization failed: {0}")]
     Serialization(#[from] serde_json::Error),
+    #[error("invalid audit finding review input")]
+    InvalidWorkflowInput,
+    #[error("audit finding review transition is not allowed")]
+    InvalidWorkflowTransition,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -38,6 +42,25 @@ pub struct AuditRunSummary {
     pub medium_findings: i32,
     pub low_findings: i32,
     pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct AuditFindingWorkflow {
+    pub finding_key: String,
+    pub status: String,
+    pub updated_by_staff_id: Uuid,
+    pub updated_at: DateTime<Utc>,
+    pub latest_reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct AuditFindingEvent {
+    pub id: Uuid,
+    pub finding_key: String,
+    pub actor_staff_id: Uuid,
+    pub action: String,
+    pub reason: String,
+    pub recorded_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -121,6 +144,122 @@ impl PgAuditRepository {
 
     pub fn from_pool(pool: PgPool) -> Self {
         Self { pool }
+    }
+
+    /// Apply a reason-bearing finding review transition and append immutable history.
+    pub async fn update_finding_workflow(
+        &self,
+        finding_key: &str,
+        status: &str,
+        actor_staff_id: Uuid,
+        reason: &str,
+    ) -> Result<AuditFindingWorkflow, AuditError> {
+        let key = finding_key.trim();
+        let reason = reason.trim();
+        if key.is_empty() || key.len() > 500 || reason.is_empty() || reason.len() > 500 {
+            return Err(AuditError::InvalidWorkflowInput);
+        }
+        if !matches!(status, "acknowledged" | "resolved" | "open") {
+            return Err(AuditError::InvalidWorkflowInput);
+        }
+
+        let mut transaction = self.pool.begin().await?;
+        let current = sqlx::query_as::<_, AuditFindingWorkflow>(
+            r#"
+            SELECT finding_key, status, updated_by_staff_id, updated_at, latest_reason
+            FROM audit_finding_workflows
+            WHERE finding_key = $1
+            FOR UPDATE
+            "#,
+        )
+        .bind(key)
+        .fetch_optional(&mut *transaction)
+        .await?;
+
+        let previous_status = current.as_ref().map(|value| value.status.as_str()).unwrap_or("open");
+        if previous_status == status {
+            let existing = current.ok_or(AuditError::InvalidWorkflowTransition)?;
+            transaction.commit().await?;
+            return Ok(existing);
+        }
+        let action = match (previous_status, status) {
+            ("open", "acknowledged") => "acknowledged",
+            ("open", "resolved") | ("acknowledged", "resolved") => "resolved",
+            ("resolved", "open") => "reopened",
+            ("acknowledged", "open") => "reopened",
+            _ => return Err(AuditError::InvalidWorkflowTransition),
+        };
+
+        let updated = sqlx::query_as::<_, AuditFindingWorkflow>(
+            r#"
+            INSERT INTO audit_finding_workflows (
+                finding_key, status, updated_by_staff_id, latest_reason
+            )
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT (finding_key) DO UPDATE
+            SET status = EXCLUDED.status,
+                updated_by_staff_id = EXCLUDED.updated_by_staff_id,
+                updated_at = NOW(),
+                latest_reason = EXCLUDED.latest_reason
+            RETURNING finding_key, status, updated_by_staff_id, updated_at, latest_reason
+            "#,
+        )
+        .bind(key)
+        .bind(status)
+        .bind(actor_staff_id)
+        .bind(reason)
+        .fetch_one(&mut *transaction)
+        .await?;
+
+        sqlx::query(
+            r#"
+            INSERT INTO audit_finding_events (id, finding_key, actor_staff_id, action, reason)
+            VALUES ($1, $2, $3, $4, $5)
+            "#,
+        )
+        .bind(Uuid::new_v4())
+        .bind(key)
+        .bind(actor_staff_id)
+        .bind(action)
+        .bind(reason)
+        .execute(&mut *transaction)
+        .await?;
+
+        transaction.commit().await?;
+        Ok(updated)
+    }
+
+    pub async fn finding_workflow(
+        &self,
+        finding_key: &str,
+    ) -> Result<Option<AuditFindingWorkflow>, AuditError> {
+        Ok(sqlx::query_as::<_, AuditFindingWorkflow>(
+            r#"
+            SELECT finding_key, status, updated_by_staff_id, updated_at, latest_reason
+            FROM audit_finding_workflows
+            WHERE finding_key = $1
+            "#,
+        )
+        .bind(finding_key)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    pub async fn finding_history(
+        &self,
+        finding_key: &str,
+    ) -> Result<Vec<AuditFindingEvent>, AuditError> {
+        Ok(sqlx::query_as::<_, AuditFindingEvent>(
+            r#"
+            SELECT id, finding_key, actor_staff_id, action, reason, recorded_at
+            FROM audit_finding_events
+            WHERE finding_key = $1
+            ORDER BY recorded_at DESC, id DESC
+            "#,
+        )
+        .bind(finding_key)
+        .fetch_all(&self.pool)
+        .await?)
     }
 
     /// Persist a point-in-time audit result. Each run and its evidence are immutable.
