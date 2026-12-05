@@ -1,8 +1,3 @@
-//! Stable, versioned contracts shared by the kernel and built-in modules.
-//!
-//! Keep this crate small. Domain persistence models belong to their owning
-//! modules, not in this shared contract surface.
-
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -24,7 +19,7 @@ pub struct EventEnvelope<T> {
 }
 
 /// Capabilities a module may request from the host kernel.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Capability {
     ReadConfiguration,
     PublishEvents,
@@ -52,5 +47,12 @@ mod tests {
     #[test]
     fn module_ids_are_value_objects() {
         assert_eq!(ModuleId("inventory".into()), ModuleId("inventory".into()));
+    }
+
+    #[test]
+    fn capabilities_can_be_used_in_policy_sets() {
+        let mut granted = std::collections::HashSet::new();
+        granted.insert(Capability::PublishEvents);
+        assert!(granted.contains(&Capability::PublishEvents));
     }
 }
