@@ -1,0 +1,344 @@
+//! Read-only audit intelligence over canonical inventory and scanner evidence.
+
+use std::time::Duration;
+
+use chrono::{DateTime, Duration as ChronoDuration, Utc};
+use serde::Serialize;
+use sqlx::{postgres::PgPoolOptions, FromRow, PgPool};
+use uuid::Uuid;
+
+#[derive(Debug, thiserror::Error)]
+pub enum AuditError {
+    #[error("audit query failed: {0}")]
+    Database(#[from] sqlx::Error),
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AuditFinding {
+    pub id: String,
+    pub finding_type: String,
+    pub severity: String,
+    pub title: String,
+    pub description: String,
+    pub asset_id: Option<Uuid>,
+    pub asset_code: Option<String>,
+    pub agent_ids: Vec<Uuid>,
+    pub hostname: Option<String>,
+    pub detected_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AuditSummary {
+    pub generated_at: DateTime<Utc>,
+    pub total_findings: usize,
+    pub high: usize,
+    pub medium: usize,
+    pub low: usize,
+    pub findings: Vec<AuditFinding>,
+}
+
+#[derive(Debug, FromRow)]
+struct DuplicateHostnameRow {
+    hostname_key: String,
+    hostname: String,
+    agent_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, FromRow)]
+struct NewDeviceRow {
+    agent_id: Uuid,
+    hostname: String,
+    department: String,
+    location: String,
+    observed_at: DateTime<Utc>,
+}
+
+#[derive(Debug, FromRow)]
+struct LinkedDeviceRow {
+    asset_id: Uuid,
+    asset_code: String,
+    asset_name: String,
+    agent_id: Uuid,
+    hostname: Option<String>,
+    observed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, FromRow)]
+struct DamagedAssetRow {
+    asset_id: Uuid,
+    asset_code: String,
+    asset_name: String,
+    department: String,
+    location: String,
+    updated_at: DateTime<Utc>,
+}
+
+#[derive(Clone)]
+pub struct PgAuditRepository {
+    pool: PgPool,
+}
+
+impl PgAuditRepository {
+    pub async fn connect(database_url: &str) -> Result<Self, AuditError> {
+        let pool = PgPoolOptions::new()
+            .max_connections(5)
+            .acquire_timeout(Duration::from_secs(5))
+            .connect(database_url)
+            .await?;
+        Ok(Self { pool })
+    }
+
+    pub fn from_pool(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    pub async fn snapshot(&self) -> Result<AuditSummary, AuditError> {
+        let generated_at = Utc::now();
+        let mut findings = Vec::new();
+
+        let duplicates = sqlx::query_as::<_, DuplicateHostnameRow>(
+            r#"
+            WITH latest AS (
+                SELECT DISTINCT ON (a.id)
+                       a.id AS agent_id,
+                       LOWER(BTRIM(o.hostname)) AS hostname_key,
+                       o.hostname
+                FROM discovery_agents a
+                JOIN device_observations o ON o.agent_id = a.id
+                WHERE a.revoked_at IS NULL
+                ORDER BY a.id, o.observed_at DESC, o.received_at DESC
+            )
+            SELECT hostname_key, MIN(hostname) AS hostname,
+                   ARRAY_AGG(agent_id ORDER BY agent_id) AS agent_ids
+            FROM latest
+            GROUP BY hostname_key
+            HAVING COUNT(*) > 1
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        for duplicate in duplicates {
+            findings.push(AuditFinding {
+                id: format!("duplicate-hostname:{}", duplicate.hostname_key),
+                finding_type: "possible_duplicate_hostname".into(),
+                severity: "medium".into(),
+                title: "Repeated hostname detected".into(),
+                description: format!(
+                    "{} active scanner agents report hostname '{}'. Confirm whether this is a cloned device name or a duplicate endpoint identity.",
+                    duplicate.agent_ids.len(),
+                    duplicate.hostname
+                ),
+                asset_id: None,
+                asset_code: None,
+                agent_ids: duplicate.agent_ids,
+                hostname: Some(duplicate.hostname),
+                detected_at: generated_at,
+            });
+        }
+
+        let new_devices = sqlx::query_as::<_, NewDeviceRow>(
+            r#"
+            SELECT DISTINCT ON (a.id)
+                   a.id AS agent_id, o.hostname, a.department, a.location, o.observed_at
+            FROM discovery_agents a
+            JOIN device_observations o ON o.agent_id = a.id
+            WHERE a.revoked_at IS NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM inventory_agent_links l WHERE l.agent_id = a.id
+              )
+            ORDER BY a.id, o.observed_at DESC, o.received_at DESC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        for device in new_devices {
+            findings.push(AuditFinding {
+                id: format!("new-device:{}", device.agent_id),
+                finding_type: "new_device".into(),
+                severity: "low".into(),
+                title: "Unmatched device discovered".into(),
+                description: format!(
+                    "{} was observed in {} / {} and has not been reconciled to an inventory record.",
+                    device.hostname, device.department, device.location
+                ),
+                asset_id: None,
+                asset_code: None,
+                agent_ids: vec![device.agent_id],
+                hostname: Some(device.hostname),
+                detected_at: device.observed_at,
+            });
+        }
+
+        let linked_devices = sqlx::query_as::<_, LinkedDeviceRow>(
+            r#"
+            SELECT asset.id AS asset_id, asset.asset_code, asset.name AS asset_name,
+                   agent.id AS agent_id, observation.hostname, observation.observed_at
+            FROM inventory_agent_links link
+            JOIN inventory_assets asset ON asset.id = link.asset_id
+            JOIN discovery_agents agent ON agent.id = link.agent_id
+            LEFT JOIN LATERAL (
+                SELECT hostname, observed_at
+                FROM device_observations
+                WHERE agent_id = agent.id
+                ORDER BY observed_at DESC, received_at DESC
+                LIMIT 1
+            ) observation ON TRUE
+            WHERE agent.revoked_at IS NULL
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        for device in linked_devices {
+            let Some(observed_at) = device.observed_at else {
+                findings.push(AuditFinding {
+                    id: format!("never-seen:{}", device.asset_id),
+                    finding_type: "never_observed".into(),
+                    severity: "medium".into(),
+                    title: "Enrolled device has never reported".into(),
+                    description: format!(
+                        "{} ({}) is linked to a scanner agent but has not submitted a hardware observation.",
+                        device.asset_name, device.asset_code
+                    ),
+                    asset_id: Some(device.asset_id),
+                    asset_code: Some(device.asset_code),
+                    agent_ids: vec![device.agent_id],
+                    hostname: device.hostname,
+                    detected_at: generated_at,
+                });
+                continue;
+            };
+
+            match freshness_finding(observed_at, generated_at) {
+                Some("missing") => findings.push(AuditFinding {
+                    id: format!("missing:{}", device.asset_id),
+                    finding_type: "missing_device".into(),
+                    severity: "high".into(),
+                    title: "Device has not checked in for seven days".into(),
+                    description: format!(
+                        "{} ({}) was last observed at {}.",
+                        device.asset_name, device.asset_code, observed_at
+                    ),
+                    asset_id: Some(device.asset_id),
+                    asset_code: Some(device.asset_code),
+                    agent_ids: vec![device.agent_id],
+                    hostname: device.hostname,
+                    detected_at: generated_at,
+                }),
+                Some("stale") => findings.push(AuditFinding {
+                    id: format!("stale:{}", device.asset_id),
+                    finding_type: "stale_device".into(),
+                    severity: "medium".into(),
+                    title: "Device observation is stale".into(),
+                    description: format!(
+                        "{} ({}) was last observed at {}.",
+                        device.asset_name, device.asset_code, observed_at
+                    ),
+                    asset_id: Some(device.asset_id),
+                    asset_code: Some(device.asset_code),
+                    agent_ids: vec![device.agent_id],
+                    hostname: device.hostname,
+                    detected_at: generated_at,
+                }),
+                _ => {}
+            }
+        }
+
+        let damaged_assets = sqlx::query_as::<_, DamagedAssetRow>(
+            r#"
+            SELECT id AS asset_id, asset_code, name AS asset_name,
+                   department, location, updated_at
+            FROM inventory_assets
+            WHERE condition = 'damaged' AND lifecycle <> 'retired'
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        for asset in damaged_assets {
+            findings.push(AuditFinding {
+                id: format!("damaged:{}", asset.asset_id),
+                finding_type: "damaged_asset".into(),
+                severity: "high".into(),
+                title: "Asset reported as damaged".into(),
+                description: format!(
+                    "{} ({}) in {} / {} is marked damaged. Last updated at {}.",
+                    asset.asset_name, asset.asset_code, asset.department, asset.location, asset.updated_at
+                ),
+                asset_id: Some(asset.asset_id),
+                asset_code: Some(asset.asset_code),
+                agent_ids: Vec::new(),
+                hostname: None,
+                detected_at: asset.updated_at,
+            });
+        }
+
+        findings.sort_by(|left, right| {
+            severity_rank(&left.severity)
+                .cmp(&severity_rank(&right.severity))
+                .then_with(|| right.detected_at.cmp(&left.detected_at))
+        });
+
+        let high = findings.iter().filter(|finding| finding.severity == "high").count();
+        let medium = findings
+            .iter()
+            .filter(|finding| finding.severity == "medium")
+            .count();
+        let low = findings.iter().filter(|finding| finding.severity == "low").count();
+        let total_findings = findings.len();
+
+        Ok(AuditSummary {
+            generated_at,
+            total_findings,
+            high,
+            medium,
+            low,
+            findings,
+        })
+    }
+}
+
+fn freshness_finding(observed_at: DateTime<Utc>, now: DateTime<Utc>) -> Option<&'static str> {
+    if observed_at < now - ChronoDuration::days(7) {
+        Some("missing")
+    } else if observed_at < now - ChronoDuration::hours(24) {
+        Some("stale")
+    } else {
+        None
+    }
+}
+
+fn severity_rank(severity: &str) -> u8 {
+    match severity {
+        "high" => 0,
+        "medium" => 1,
+        _ => 2,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_observation_freshness_at_thresholds() {
+        let now = Utc::now();
+        assert_eq!(
+            freshness_finding(now - ChronoDuration::days(8), now),
+            Some("missing")
+        );
+        assert_eq!(
+            freshness_finding(now - ChronoDuration::days(2), now),
+            Some("stale")
+        );
+        assert_eq!(freshness_finding(now - ChronoDuration::hours(2), now), None);
+    }
+
+    #[test]
+    fn severity_sorting_prioritizes_high_findings() {
+        assert!(severity_rank("high") < severity_rank("medium"));
+        assert!(severity_rank("medium") < severity_rank("low"));
+    }
+}
