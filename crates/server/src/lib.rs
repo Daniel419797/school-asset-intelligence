@@ -1190,12 +1190,12 @@ async fn create_audit_run(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
 ) -> Result<(StatusCode, Json<AuditRunDetail>), ApiError> {
-    let _manager = require_inventory_manager(&state, &headers).await?;
+    let manager = require_inventory_manager(&state, &headers).await?;
     let repository = state.audit.as_ref().ok_or(ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
         "audit service is unavailable",
     ))?;
-    Ok((StatusCode::CREATED, Json(repository.create_run().await?)))
+    Ok((StatusCode::CREATED, Json(repository.create_run(Some(manager.id)).await?)))
 }
 
 async fn list_audit_runs(
