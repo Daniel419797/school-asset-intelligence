@@ -61,7 +61,9 @@ The server now writes a versioned domain-event outbox in the same PostgreSQL tra
 
 - `asset.created`, `asset.condition_changed`, `asset.location_changed`, and `asset.lifecycle_changed` carry the resulting canonical asset snapshot.
 - `asset.maintenance_recorded` carries the asset snapshot and immutable maintenance record.
-- `discovery.observation_recorded` carries the accepted observation, scanner identity, and scan-run correlation.
+- `asset.qr_issued` and `asset.qr_revoked` carry QR token identifiers and action metadata only; bearer token material and token hashes are never published.
+- `discovery.agent_enrolled`, `discovery.agent_revoked`, `discovery.agent_linked`, and `discovery.agent_unlinked` carry safe scanner registry/reconciliation metadata; agent credentials are never published.
+- `discovery.scan_started`, `discovery.scan_completed`, and `discovery.observation_recorded` carry scan lifecycle and accepted observation evidence.
 
 Each event has an immutable UUID, aggregate type/ID, per-aggregate monotonic version, event type, schema version, occurrence timestamp, actor, causation ID, correlation ID, and JSON payload. The aggregate version is allocated transactionally under the aggregate stream row lock. A rolled-back domain mutation therefore cannot leave a published event, and concurrent changes to one aggregate cannot publish versions out of order.
 
@@ -69,7 +71,7 @@ The server runs the `local_archive` consumer. For each aggregate it selects only
 
 Inventory managers and administrators can inspect the consumer backlog through `GET /api/v1/sync/status`. The archive consumer records durable processing receipts; it is not a remote transport and does not create a second writable asset database. Additional consumers can maintain independent inboxes and per-aggregate checkpoints.
 
-Event coverage is not yet universal: staff administration, QR credential changes, agent enrollment/revocation, agent-to-asset link changes, audit workflow decisions, and report scheduling are not currently emitted as domain events. Add those event contracts before a remote replica is expected to reproduce those domains.
+Event coverage is not yet universal: staff administration, audit workflow decisions, audit exceptions/investigations, and report scheduling are not currently emitted as domain events. Add those event contracts before a remote replica is expected to reproduce those domains.
 
 ## 7. Future remote synchronization boundary
 
@@ -94,9 +96,7 @@ Implemented:
 - Authenticated synchronization backlog/status endpoint.
 
 Not yet implemented:
-- Event coverage for identity administration, QR credentials, agent administration/linking, audit decisions, and report scheduling.
-- Remote synchronization endpoint or multi-site replication.
-- Automated outage/reconnect, duplicate-delivery, and partial-failure integration tests.
+- Event coverage for staff administration, audit decisions/investigations, and report scheduling.
 - Remote synchronization endpoint or multi-site replication.
 - Automated outage/reconnect, duplicate-delivery, and partial-failure integration tests.
 
