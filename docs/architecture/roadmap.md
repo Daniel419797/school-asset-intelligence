@@ -35,7 +35,8 @@
 - [x] Record asset creation, condition changes, and lifecycle changes in the same transaction as the asset mutation; history captures actor, reason, before/after state, and timestamp and is append-only at the database layer.
 - [x] Implement explicit active/in-repair/retired lifecycle transitions, with retired assets terminal in the ordinary workflow.
 - [x] Attribute asset API mutations to the authenticated staff identity; denied-action security event logging remains to be added.
-- [ ] Build the first staff dashboard views and the Constellation's static, data-backed read model.
+- [x] Add an authenticated Constellation read-model endpoint grouping persisted registered assets by department and location, with canonical IDs and condition/lifecycle state.
+- [ ] Build the staff dashboard and interactive visual Constellation; discovery candidates and audit states depend on later modules.
 
 **Exit gate:** Authorized staff can create, update, search, and review assets; unauthorized actions are rejected and audited. The Constellation groups persisted assets and opens canonical asset details.
 
