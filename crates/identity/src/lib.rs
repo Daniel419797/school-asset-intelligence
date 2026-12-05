@@ -290,6 +290,9 @@ impl PgIdentityRepository {
     ) -> Result<StaffUserSummary, IdentityError> {
         validate_reason(reason)?;
         let mut transaction = self.pool.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(781234902)")
+            .execute(&mut *transaction)
+            .await?;
         let previous = sqlx::query_as::<_, StaffUserSummary>(
             r#"
             SELECT id, email, display_name, role, active, created_at, updated_at
