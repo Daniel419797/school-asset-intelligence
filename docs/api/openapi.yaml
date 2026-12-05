@@ -169,6 +169,16 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/StaffAdminEvent" }
         "403": { description: Administrator permission required }
+  /api/v1/audit/findings:
+    get:
+      summary: Compute a live audit snapshot
+      description: Returns unmatched discoveries, duplicate hostnames, stale/missing linked devices, never-observed agents, and damaged assets. Duplicate hostnames are review signals, not proof of duplicate hardware.
+      responses:
+        "200":
+          description: Current audit snapshot
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditSummary" }
   /api/v1/agents:
     get:
       summary: List enrolled scanner agents
@@ -600,6 +610,36 @@ components:
         revoked_at: { type: [string, "null"], format: date-time }
         revoked_by: { type: [string, "null"], format: uuid }
         revocation_reason: { type: [string, "null"] }
+    AuditFinding:
+      type: object
+      required: [id, finding_type, severity, title, description, agent_ids, detected_at]
+      properties:
+        id: { type: string }
+        finding_type:
+          type: string
+          enum: [new_device, possible_duplicate_hostname, stale_device, missing_device, never_observed, damaged_asset]
+        severity: { type: string, enum: [high, medium, low] }
+        title: { type: string }
+        description: { type: string }
+        asset_id: { type: [string, "null"], format: uuid }
+        asset_code: { type: [string, "null"] }
+        agent_ids:
+          type: array
+          items: { type: string, format: uuid }
+        hostname: { type: [string, "null"] }
+        detected_at: { type: string, format: date-time }
+    AuditSummary:
+      type: object
+      required: [generated_at, total_findings, high, medium, low, findings]
+      properties:
+        generated_at: { type: string, format: date-time }
+        total_findings: { type: integer }
+        high: { type: integer }
+        medium: { type: integer }
+        low: { type: integer }
+        findings:
+          type: array
+          items: { $ref: "#/components/schemas/AuditFinding" }
     AgentAssetLink:
       type: object
       required: [agent_id, asset_id, linked_by, reason, linked_at]
