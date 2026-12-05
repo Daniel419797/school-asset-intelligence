@@ -1192,6 +1192,77 @@ pub struct AuditTrendPoint {
     pub total_findings: i32,
 }
 
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct ScheduledReportSchedule {
+    pub id: Uuid,
+    pub name: String,
+    pub interval_minutes: i32,
+    pub enabled: bool,
+    pub created_by_staff_id: Uuid,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub next_run_at: DateTime<Utc>,
+    pub last_run_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateScheduledReportSchedule {
+    pub name: String,
+    pub interval_minutes: i32,
+}
+
+impl CreateScheduledReportSchedule {
+    pub fn validate(&self) -> Result<(), AuditError> {
+        let name = self.name.trim();
+        if name.is_empty() || name.len() > 120 || !(60..=10080).contains(&self.interval_minutes) {
+            return Err(AuditError::InvalidScheduleInput);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct ScheduledReportRunSummary {
+    pub id: Uuid,
+    pub schedule_id: Uuid,
+    pub schedule_name: String,
+    pub interval_minutes: i32,
+    pub scheduled_for: DateTime<Utc>,
+    pub status: String,
+    pub total_findings: i32,
+    pub high_findings: i32,
+    pub medium_findings: i32,
+    pub low_findings: i32,
+    pub started_at: DateTime<Utc>,
+    pub completed_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct ScheduledReportRun {
+    pub id: Uuid,
+    pub schedule_id: Uuid,
+    pub schedule_name: String,
+    pub interval_minutes: i32,
+    pub scheduled_for: DateTime<Utc>,
+    pub status: String,
+    pub payload: Option<serde_json::Value>,
+    pub error_message: Option<String>,
+    pub total_findings: i32,
+    pub high_findings: i32,
+    pub medium_findings: i32,
+    pub low_findings: i32,
+    pub started_at: DateTime<Utc>,
+    pub completed_at: DateTime<Utc>,
+}
+
+#[derive(Debug, FromRow)]
+struct DueScheduleRow {
+    id: Uuid,
+    name: String,
+    interval_minutes: i32,
+    next_run_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct OperationalTrends {
     pub days: i64,
@@ -1340,6 +1411,169 @@ pub struct ReportExportEvent {
 
 impl PgAuditRepository {
     /// Record a report export before the client receives the exported data.
+    pub async fn create_report_schedule(
+        &self,
+        actor_staff_id: Uuid,
+        input: CreateScheduledReportSchedule,
+    ) -> Result<ScheduledReportSchedule, AuditError> {
+        input.validate()?;
+        Ok(sqlx::query_as::<_, ScheduledReportSchedule>(
+            r#"INSERT INTO scheduled_report_schedules
+                 (id, name, interval_minutes, created_by_staff_id, next_run_at)
+               VALUES ($1, $2, $3, $4, NOW() + ($3::int * INTERVAL '1 minute'))
+               RETURNING id, name, interval_minutes, enabled, created_by_staff_id,
+                         created_at, updated_at, next_run_at, last_run_at"#,
+        )
+        .bind(Uuid::new_v4())
+        .bind(input.name.trim())
+        .bind(input.interval_minutes)
+        .bind(actor_staff_id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    pub async fn list_report_schedules(&self) -> Result<Vec<ScheduledReportSchedule>, AuditError> {
+        Ok(sqlx::query_as::<_, ScheduledReportSchedule>(
+            r#"SELECT id, name, interval_minutes, enabled, created_by_staff_id,
+                      created_at, updated_at, next_run_at, last_run_at
+               FROM scheduled_report_schedules
+               ORDER BY created_at DESC, id DESC"#,
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    pub async fn set_report_schedule_enabled(
+        &self,
+        schedule_id: Uuid,
+        enabled: bool,
+    ) -> Result<Option<ScheduledReportSchedule>, AuditError> {
+        Ok(sqlx::query_as::<_, ScheduledReportSchedule>(
+            r#"UPDATE scheduled_report_schedules
+               SET enabled = $2, updated_at = NOW(),
+                   next_run_at = CASE WHEN $2 THEN NOW() + (interval_minutes * INTERVAL '1 minute') ELSE next_run_at END
+               WHERE id = $1
+               RETURNING id, name, interval_minutes, enabled, created_by_staff_id,
+                         created_at, updated_at, next_run_at, last_run_at"#,
+        )
+        .bind(schedule_id)
+        .bind(enabled)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    pub async fn list_report_runs(&self, limit: i64) -> Result<Vec<ScheduledReportRunSummary>, AuditError> {
+        let limit = limit.clamp(1, 200);
+        Ok(sqlx::query_as::<_, ScheduledReportRunSummary>(
+            r#"SELECT id, schedule_id, schedule_name, interval_minutes, scheduled_for,
+                      status, total_findings, high_findings, medium_findings, low_findings,
+                      started_at, completed_at
+               FROM scheduled_report_runs
+               ORDER BY completed_at DESC, id DESC
+               LIMIT $1"#,
+        )
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    pub async fn get_report_run(&self, run_id: Uuid) -> Result<Option<ScheduledReportRun>, AuditError> {
+        Ok(sqlx::query_as::<_, ScheduledReportRun>(
+            r#"SELECT id, schedule_id, schedule_name, interval_minutes, scheduled_for,
+                      status, payload, error_message, total_findings, high_findings,
+                      medium_findings, low_findings, started_at, completed_at
+               FROM scheduled_report_runs WHERE id = $1"#,
+        )
+        .bind(run_id)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    /// Execute one due schedule. Row locking makes this safe across multiple server instances.
+    pub async fn execute_one_due_report(&self) -> Result<Option<ScheduledReportRunSummary>, AuditError> {
+        let mut transaction = self.pool.begin().await?;
+        let due = sqlx::query_as::<_, DueScheduleRow>(
+            r#"SELECT id, name, interval_minutes, next_run_at
+               FROM scheduled_report_schedules
+               WHERE enabled = TRUE AND next_run_at <= NOW()
+               ORDER BY next_run_at ASC, id ASC
+               LIMIT 1
+               FOR UPDATE SKIP LOCKED"#,
+        )
+        .fetch_optional(&mut *transaction)
+        .await?;
+        let Some(schedule) = due else {
+            transaction.commit().await?;
+            return Ok(None);
+        };
+
+        let run_id = Uuid::new_v4();
+        let started_at = Utc::now();
+        let (status, payload, error_message, total, high, medium, low) =
+            match self.snapshot().await {
+                Ok(audit) => match self.operational_trends(30).await {
+                    Ok(trends) => {
+                        let total = audit.total_findings as i32;
+                        let high = audit.high as i32;
+                        let medium = audit.medium as i32;
+                        let low = audit.low as i32;
+                        let payload = serde_json::json!({
+                            "schema_version": 1,
+                            "generated_at": audit.generated_at,
+                            "audit": audit,
+                            "operational_trends": trends,
+                        });
+                        ("succeeded", Some(payload), None, total, high, medium, low)
+                    }
+                    Err(error) => ("failed", None, Some(error.to_string()), 0, 0, 0, 0),
+                },
+                Err(error) => ("failed", None, Some(error.to_string()), 0, 0, 0, 0),
+            };
+        let completed_at = Utc::now();
+        let scheduled_for = schedule.next_run_at;
+        let row = sqlx::query_as::<_, ScheduledReportRunSummary>(
+            r#"INSERT INTO scheduled_report_runs
+                 (id, schedule_id, schedule_name, interval_minutes, scheduled_for,
+                  status, payload, error_message, total_findings, high_findings,
+                  medium_findings, low_findings, started_at, completed_at)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+               RETURNING id, schedule_id, schedule_name, interval_minutes, scheduled_for,
+                         status, total_findings, high_findings, medium_findings,
+                         low_findings, started_at, completed_at"#,
+        )
+        .bind(run_id)
+        .bind(schedule.id)
+        .bind(&schedule.name)
+        .bind(schedule.interval_minutes)
+        .bind(scheduled_for)
+        .bind(status)
+        .bind(payload)
+        .bind(error_message)
+        .bind(total)
+        .bind(high)
+        .bind(medium)
+        .bind(low)
+        .bind(started_at)
+        .bind(completed_at)
+        .fetch_one(&mut *transaction)
+        .await?;
+
+        sqlx::query(
+            r#"UPDATE scheduled_report_schedules
+               SET next_run_at = GREATEST(NOW(), $2) + ($3::int * INTERVAL '1 minute'),
+                   last_run_at = $4, updated_at = NOW()
+               WHERE id = $1"#,
+        )
+        .bind(schedule.id)
+        .bind(scheduled_for)
+        .bind(schedule.interval_minutes)
+        .bind(completed_at)
+        .execute(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
+        Ok(Some(row))
+    }
+
     pub async fn record_report_export(
         &self,
         actor_staff_id: Uuid,
