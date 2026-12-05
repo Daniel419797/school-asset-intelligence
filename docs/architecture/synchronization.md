@@ -57,7 +57,7 @@ The canonical database wins over stale local state; the server must not silently
 
 ## 6. Transactional event delivery
 
-The server now writes a versioned domain-event outbox in the same PostgreSQL transaction as the originating domain change. The current event coverage is deliberately focused on canonical inventory and device-discovery facts:
+The server now writes a versioned domain-event outbox in the same PostgreSQL transaction as the originating domain change. The current event coverage follows the application's current canonical inventory, discovery, identity, audit, notification, and reporting write paths:
 
 - `asset.created`, `asset.condition_changed`, `asset.location_changed`, and `asset.lifecycle_changed` carry the resulting canonical asset snapshot.
 - `asset.maintenance_recorded` carries the asset snapshot and immutable maintenance record.
@@ -67,6 +67,7 @@ The server now writes a versioned domain-event outbox in the same PostgreSQL tra
 - `identity.staff_bootstrapped`, `identity.staff_created`, `identity.staff_role_changed`, and `identity.staff_deactivated` carry staff identity metadata only; password hashes and session tokens are never published.
 - `audit.run_created`, `audit.finding_workflow_updated`, `audit.duplicate_investigation_updated`, and finding-exception events preserve audit snapshots and human review decisions.
 - `reports.schedule_created`, `reports.schedule_enabled`, `reports.schedule_paused`, and `reports.scheduled_run_archived` preserve scheduled-report lifecycle and archive metadata.
+- `notifications.read`, `reports.export_recorded`, and `reports.archive_accessed` preserve staff receipt and export/access audit facts.
 
 Each event has an immutable UUID, aggregate type/ID, per-aggregate monotonic version, event type, schema version, occurrence timestamp, actor, causation ID, correlation ID, and JSON payload. The aggregate version is allocated transactionally under the aggregate stream row lock. A rolled-back domain mutation therefore cannot leave a published event, and concurrent changes to one aggregate cannot publish versions out of order.
 
