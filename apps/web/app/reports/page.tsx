@@ -484,7 +484,7 @@ export default function ReportsPage() {
                 <button className="primary-button" type="submit" disabled={scheduleBusy}>Create schedule</button>
               </form>
             )}
-            <h3>Active schedules</h3>
+            <h3>Report schedules</h3>
             <div className="report-table-wrap"><table className="report-table">
               <thead><tr><th>Name</th><th>Frequency</th><th>Status</th><th>Next run (UTC)</th><th>Last run</th>{canManageReports && <th>Control</th>}</tr></thead>
               <tbody>{reportSchedules.map((schedule) => <tr key={schedule.id}>
