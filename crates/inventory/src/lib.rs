@@ -912,6 +912,45 @@ mod tests {
         }
     }
 
+    fn valid_maintenance_input() -> CreateMaintenanceRecord {
+        CreateMaintenanceRecord {
+            maintenance_type: "repair".into(),
+            description: "Replaced damaged laptop keyboard".into(),
+            performed_by: Some("ICT technician".into()),
+            vendor: None,
+            cost_minor_units: Some(125000),
+            currency: "NGN".into(),
+            occurred_at: Utc::now(),
+        }
+    }
+
+    #[test]
+    fn accepts_a_valid_maintenance_record() {
+        assert!(valid_maintenance_input().validate().is_ok());
+    }
+
+    #[test]
+    fn rejects_invalid_maintenance_type_and_cost() {
+        let mut input = valid_maintenance_input();
+        input.maintenance_type = "unknown".into();
+        assert!(input.validate().is_err());
+
+        let mut input = valid_maintenance_input();
+        input.cost_minor_units = Some(-1);
+        assert!(input.validate().is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_maintenance_currency_and_description() {
+        let mut input = valid_maintenance_input();
+        input.currency = "naira".into();
+        assert!(input.validate().is_err());
+
+        let mut input = valid_maintenance_input();
+        input.description = " ".into();
+        assert!(input.validate().is_err());
+    }
+
     #[test]
     fn accepts_a_valid_asset_record() {
         assert!(valid_input().validate().is_ok());
