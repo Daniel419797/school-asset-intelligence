@@ -14,7 +14,7 @@ use axum::{
 };
 use sai_contracts::{Capability, ModuleId, ModuleManifest};
 use sai_identity::{IdentityError, IssuedSession, PgIdentityRepository, StaffAdminEvent, StaffPrincipal, StaffRole, StaffUserSummary};
-use sai_audit::{AuditError, AuditFindingEvent, AuditFindingWorkflow, AuditRunDetail, AuditRunSummary, AuditSummary, AuditFindingException, AuditFindingExceptionEvent, ReportExportEvent, DuplicateCandidateEvidence, DuplicateInvestigation, DuplicateInvestigationEvent, PgAuditRepository};
+use sai_audit::{AuditError, AuditFindingEvent, AuditFindingWorkflow, AuditRunDetail, AuditRunSummary, AuditSummary, AuditFindingException, AuditFindingExceptionEvent, ReportExportEvent, StaffNotification, DuplicateCandidateEvidence, DuplicateInvestigation, DuplicateInvestigationEvent, PgAuditRepository};
 use sai_discovery::{AgentAssetLink, AgentEnrollment, AgentEnrollmentInput, AgentLinkEvent, AgentPrincipal, AgentSummary, BatchResult, ClaimedScanJob, CreateScanBatchInput, DeviceObservation, DiscoveryError, LatestAgentObservation, LinkedAgentObservation, ObservationInput, PgDiscoveryRepository, ScanBatchSummary, ScanRun, ScanRunSummary};
 use sai_inventory::{ActorKind, Asset, AssetCondition, AssetHistoryEntry, AssetLifecycle, AssetPage, AssetQrEvent, AuditActor, CreateAsset, InventoryError, IssuedQrLabel, PgInventoryRepository, AssetMaintenanceRecord, CreateMaintenanceRecord};
 use sai_kernel::{
@@ -1249,6 +1249,35 @@ async fn list_report_exports(
     Ok(Json(repository.list_report_exports(query.limit.unwrap_or(50)).await?))
 }
 
+async fn list_notifications(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Query(query): Query<AuditRunsQuery>,
+) -> Result<Json<Vec<StaffNotification>>, ApiError> {
+    let staff = require_staff(&state, &headers).await?;
+    let repository = state.audit.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "audit service is unavailable",
+    ))?;
+    Ok(Json(repository.list_notifications(staff.id, query.limit.unwrap_or(50)).await?))
+}
+
+async fn mark_notification_read(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(notification_id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    let staff = require_staff(&state, &headers).await?;
+    let repository = state.audit.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "audit service is unavailable",
+    ))?;
+    if !repository.mark_notification_read(staff.id, notification_id).await? {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "notification not found"));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn audit_findings(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
@@ -1729,6 +1758,8 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/staff/{staff_id}/deactivate", post(deactivate_staff))
         .route("/api/v1/staff/{staff_id}/history", get(staff_history))
         .route("/api/v1/reports/exports", get(list_report_exports).post(record_report_export))
+        .route("/api/v1/notifications", get(list_notifications))
+        .route("/api/v1/notifications/{notification_id}/read", post(mark_notification_read))
         .route("/api/v1/audit/findings", get(audit_findings))
         .route("/api/v1/audit/runs", get(list_audit_runs).post(create_audit_run))
         .route("/api/v1/audit/runs/{run_id}", get(get_audit_run))
