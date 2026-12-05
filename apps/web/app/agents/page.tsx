@@ -77,7 +77,8 @@ export default function AgentsPage() {
 
   async function createScanBatch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
     const name = String(form.get("batchName") ?? "").trim();
     const reason = String(form.get("batchReason") ?? "").trim();
     if (!name || !reason || selectedAgentIds.length === 0) {
@@ -101,7 +102,7 @@ export default function AgentsPage() {
       setSelectedBatchId(batch.id);
       await loadScanBatches();
       await loadBatchJobs(batch.id);
-      event.currentTarget.reset();
+      formElement.reset();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to create scan batch.");
     } finally { setBusy(false); }
