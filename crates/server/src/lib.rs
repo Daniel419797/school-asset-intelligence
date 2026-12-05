@@ -14,7 +14,7 @@ use axum::{
 };
 use sai_contracts::{Capability, ModuleId, ModuleManifest};
 use sai_identity::{IdentityError, IssuedSession, PgIdentityRepository, StaffAdminEvent, StaffPrincipal, StaffRole, StaffUserSummary};
-use sai_audit::{AuditError, AuditRunDetail, AuditRunSummary, AuditSummary, PgAuditRepository};
+use sai_audit::{AuditError, AuditFindingEvent, AuditFindingWorkflow, AuditRunDetail, AuditRunSummary, AuditSummary, PgAuditRepository};
 use sai_discovery::{AgentAssetLink, AgentEnrollment, AgentEnrollmentInput, AgentLinkEvent, AgentPrincipal, AgentSummary, BatchResult, DeviceObservation, DiscoveryError, LatestAgentObservation, LinkedAgentObservation, ObservationInput, PgDiscoveryRepository, ScanRun};
 use sai_inventory::{ActorKind, Asset, AssetCondition, AssetHistoryEntry, AssetLifecycle, AssetPage, AssetQrEvent, AuditActor, CreateAsset, InventoryError, IssuedQrLabel, PgInventoryRepository};
 use sai_kernel::{
@@ -960,6 +960,68 @@ struct SubmitObservationsRequest {
 }
 
 #[derive(Debug, Deserialize)]
+struct AuditWorkflowRequest {
+    finding_key: String,
+    status: String,
+    reason: String,
+}
+
+async fn update_audit_finding_workflow(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(request): Json<AuditWorkflowRequest>,
+) -> Result<Json<AuditFindingWorkflow>, ApiError> {
+    let principal = require_staff(&state, &headers).await?;
+    match request.status.as_str() {
+        "acknowledged" if principal.role.can_update_condition() => {}
+        "resolved" | "open" if principal.role.can_manage_inventory() => {}
+        "acknowledged" => return Err(ApiError::new(StatusCode::FORBIDDEN, "finding acknowledgement permission required")),
+        "resolved" | "open" => return Err(ApiError::new(StatusCode::FORBIDDEN, "finding resolution permission required")),
+        _ => return Err(ApiError::new(StatusCode::BAD_REQUEST, "invalid finding status")),
+    }
+    let repository = state.audit.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "audit service is unavailable",
+    ))?;
+    Ok(Json(
+        repository
+            .update_finding_workflow(
+                &request.finding_key,
+                &request.status,
+                principal.id,
+                &request.reason,
+            )
+            .await?,
+    ))
+}
+
+async fn get_audit_finding_workflow(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(finding_key): Path<String>,
+) -> Result<Json<Option<AuditFindingWorkflow>>, ApiError> {
+    let _staff = require_staff(&state, &headers).await?;
+    let repository = state.audit.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "audit service is unavailable",
+    ))?;
+    Ok(Json(repository.finding_workflow(&finding_key).await?))
+}
+
+async fn get_audit_finding_history(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(finding_key): Path<String>,
+) -> Result<Json<Vec<AuditFindingEvent>>, ApiError> {
+    let _staff = require_staff(&state, &headers).await?;
+    let repository = state.audit.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "audit service is unavailable",
+    ))?;
+    Ok(Json(repository.finding_history(&finding_key).await?))
+}
+
+#[derive(Debug, Deserialize)]
 struct AuditRunsQuery {
     limit: Option<i64>,
 }
@@ -1384,6 +1446,9 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/audit/findings", get(audit_findings))
         .route("/api/v1/audit/runs", get(list_audit_runs).post(create_audit_run))
         .route("/api/v1/audit/runs/{run_id}", get(get_audit_run))
+        .route("/api/v1/audit/findings/workflow", post(update_audit_finding_workflow))
+        .route("/api/v1/audit/findings/{finding_key}/workflow", get(get_audit_finding_workflow))
+        .route("/api/v1/audit/findings/{finding_key}/history", get(get_audit_finding_history))
         .route("/api/v1/agents/batch", post(enroll_agents))
         .route("/api/v1/agents", get(list_agents).post(enroll_agent))
         .route("/api/v1/agents/{agent_id}/revoke", post(revoke_agent))
