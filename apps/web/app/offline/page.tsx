@@ -11,6 +11,7 @@ export default function OfflineQueuePage() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState("");
+  const [online, setOnline] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -29,6 +30,18 @@ export default function OfflineQueuePage() {
       .then(setStaff)
       .catch(() => setStaff(null))
       .finally(() => setAuthLoading(false));
+  }, []);
+
+  useEffect(() => {
+    setOnline(navigator.onLine);
+    const onOnline = () => setOnline(true);
+    const onOffline = () => setOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
   }, []);
 
   useEffect(() => {
@@ -69,13 +82,13 @@ export default function OfflineQueuePage() {
     <main className="staff-page offline-page">
       <header className="staff-page-header">
         <div><a href="/">← Back to inventory</a><p className="eyebrow">FIELD OPERATIONS / LOCAL DEVICE</p><h1>Offline change queue</h1><p>Pending edits are stored in this browser on this device. They are not shared with other staff until synchronized.</p></div>
-        <button className="primary-button" onClick={() => void retrySync()} disabled={syncing || pending === 0 || !navigator.onLine}>{syncing ? "Synchronizing…" : "Retry synchronization"}</button>
+        <button className="primary-button" onClick={() => void retrySync()} disabled={syncing || pending === 0 || !online}>{syncing ? "Synchronizing…" : "Retry synchronization"}</button>
       </header>
 
       <section className="audit-summary offline-summary">
         <div><span>QUEUED</span><strong>{pending}</strong></div>
         <div><span>CONFLICTS</span><strong className="severity-high">{conflicts}</strong></div>
-        <div><span>CONNECTION</span><strong className={navigator.onLine ? "severity-low" : "severity-medium"}>{navigator.onLine ? "Online" : "Offline"}</strong></div>
+        <div><span>CONNECTION</span><strong className={online ? "severity-low" : "severity-medium"}>{online ? "Online" : "Offline"}</strong></div>
         <div><span>DEVICE STORAGE</span><strong>Local</strong></div>
       </section>
 
