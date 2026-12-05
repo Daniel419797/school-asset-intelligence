@@ -695,11 +695,48 @@ impl PgDiscoveryRepository {
     }
 
     pub async fn list_scan_batches(&self, limit: i64) -> Result<Vec<ScanBatchSummary>, DiscoveryError> {
-        Ok(sqlx::query_as::<_, ScanBatchSummary>(
+        // Reconcile expired jobs before presenting progress. Without this, a batch
+        // whose last agent disappeared after its final lease could remain "running"
+        // forever if no agent checked in again.
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            r#"UPDATE discovery_scan_jobs
+               SET status = 'failed', completed_at = NOW(), lease_expires_at = NULL
+               WHERE status = 'leased' AND lease_expires_at < NOW() AND attempts >= 5"#
+        ).execute(&mut *tx).await?;
+
+        sqlx::query(
+            r#"UPDATE discovery_scan_batches b
+               SET completed_agents = counts.completed,
+                   failed_agents = counts.failed,
+                   status = CASE
+                     WHEN counts.completed + counts.failed = b.expected_agents
+                       THEN CASE WHEN counts.failed = 0 THEN 'completed' ELSE 'partial' END
+                     WHEN counts.completed + counts.failed > 0 THEN 'running'
+                     ELSE 'queued'
+                   END,
+                   completed_at = CASE
+                     WHEN counts.completed + counts.failed = b.expected_agents
+                       THEN COALESCE(b.completed_at, NOW())
+                     ELSE NULL
+                   END
+               FROM (
+                 SELECT batch_id,
+                   COUNT(*) FILTER (WHERE status = 'completed')::int AS completed,
+                   COUNT(*) FILTER (WHERE status = 'failed')::int AS failed
+                 FROM discovery_scan_jobs
+                 GROUP BY batch_id
+               ) counts
+               WHERE b.id = counts.batch_id"#
+        ).execute(&mut *tx).await?;
+
+        let batches = sqlx::query_as::<_, ScanBatchSummary>(
             r#"SELECT id, name, reason, status, expected_agents, completed_agents, failed_agents,
                       created_by, created_at, completed_at
                FROM discovery_scan_batches ORDER BY created_at DESC LIMIT $1"#
-        ).bind(limit.clamp(1, 100)).fetch_all(&self.pool).await?)
+        ).bind(limit.clamp(1, 100)).fetch_all(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(batches)
     }
 
     pub async fn scan_batch_jobs(&self, batch_id: Uuid) -> Result<Vec<AgentScanJob>, DiscoveryError> {
