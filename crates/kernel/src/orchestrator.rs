@@ -254,10 +254,17 @@ mod tests {
         assert!(orchestrator.status().iter().all(|item| item.state == ModuleState::Ready));
         orchestrator.shutdown().await.unwrap();
 
-        assert_eq!(*events.lock().unwrap(), vec![
-            "init:inventory", "init:audit", "start:inventory", "start:audit",
-            "stop:audit", "stop:inventory",
-        ]);
+        assert_eq!(
+            *events.lock().unwrap(),
+            vec![
+                "init:inventory",
+                "init:audit",
+                "start:inventory",
+                "start:audit",
+                "stop:audit",
+                "stop:inventory",
+            ]
+        );
     }
 
     #[tokio::test]
@@ -267,9 +274,9 @@ mod tests {
             test_module("inventory", &[], events.clone(), false),
             test_module("audit", &["inventory"], events.clone(), true),
         ];
-        let mut orchestrator = ModuleOrchestrator::new(
-            modules, &[Capability::PublishEvents].into_iter().collect(),
-        ).unwrap();
+        let mut orchestrator =
+            ModuleOrchestrator::new(modules, &[Capability::PublishEvents].into_iter().collect())
+                .unwrap();
 
         assert!(orchestrator.start().await.is_err());
         assert!(matches!(
