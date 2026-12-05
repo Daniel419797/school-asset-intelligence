@@ -48,7 +48,8 @@
 - [x] Implement authenticated scan-run creation, batch observation ingestion, idempotency, and completion APIs.
 - [x] Add the first Rust scanner executable with a durable SQLite observation queue and LAN submission.
 - [ ] Add Windows-specific SMBIOS/WMI enrichment for manufacturer and device model.
-- [ ] Add Windows service installation, scheduled execution, and managed upgrades.
+- [x] Add initial Windows scheduled-task installation/removal scripts with a SYSTEM task principal and restrictive configuration/queue ACLs.
+- [ ] Add Windows service installation, managed upgrades, and signed agent distribution.
 - [ ] Add bounded retry/backoff scheduling and explicit operator visibility for rejected observations.
 - [ ] Add batch collection progress and scan-run history to the staff dashboard.
 - [x] Expose the latest persisted agent observations as provisional Device Constellation nodes.
