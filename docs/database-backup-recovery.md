@@ -101,7 +101,7 @@ The target name must be a new, simple PostgreSQL identifier. The source database
 - Backups contain sensitive inventory and staff data. Store the backup directory on an encrypted volume, restrict off-host copies, and use encrypted transport. The script itself does not encrypt dump files.
 - A local disk backup does not protect against host or disk loss. Copy verified backups to a separate protected host or object store using an independently secured process.
 - The 30-day retention policy is local and age-based. Monitor free disk space and backup timer/service failures.
-- Define the production recovery-point objective and recovery-time objective with the school. Daily backups imply up to approximately 24 hours of data loss in the worst case; this is not continuous replication.
+- Define the production recovery-point objective and recovery-time objective with the school. When the daily timer succeeds, the nominal backup interval is 24 hours; failures or extended outages increase the actual recovery-point gap. This is not continuous replication.
 - Perform and record a restore rehearsal at least monthly and after major schema or PostgreSQL upgrades. A backup is not considered recoverable until a restore has been tested.
 
 No backup or restore command has been run against the user's database as part of this repository change.
