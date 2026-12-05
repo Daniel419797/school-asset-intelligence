@@ -35,9 +35,13 @@ The initial host does not terminate TLS. For a school-LAN pilot, place it behind
 - `POST /api/v1/staff/{staff_id}/deactivate` — deactivate a staff account (administrator only; self-deactivation is rejected).
 - `GET /api/v1/staff/{staff_id}/history` — read immutable staff-administration history (administrator only).
 - `GET /api/v1/constellation` — authenticated data projection grouped by department and location; includes canonical asset nodes and unmatched latest scanner candidates.
+- `GET /api/v1/audit/findings` — compute live new/duplicate/stale/missing/never-observed/damaged findings.
 - `GET /api/v1/agents` — list scanner agents (administrator only).
 - `POST /api/v1/agents` — enroll an agent; the random token is returned once (administrator only).
 - `POST /api/v1/agents/{agent_id}/revoke` — revoke an agent (administrator only).
+- `POST /api/v1/agents/{agent_id}/link` — manually reconcile a scanner agent to one canonical asset (administrator or inventory manager).
+- `DELETE /api/v1/agents/{agent_id}/link` — remove an active link with a reason; immutable history remains.
+- `GET /api/v1/agents/{agent_id}/observations` — inspect observation history.
 - `POST /api/v1/agent/scans` — create or resume a scan run (agent token).
 - `POST /api/v1/agent/scans/{scan_run_id}/observations` — submit up to 100 observations (agent token).
 - `POST /api/v1/agent/scans/{scan_run_id}/complete` — complete a scan run (agent token).
