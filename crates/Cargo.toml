@@ -6,6 +6,7 @@ members = [
     "server",
     "inventory",
     "identity",
+    "discovery",
 ]
 
 [workspace.package]
