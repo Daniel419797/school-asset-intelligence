@@ -884,6 +884,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn finding_stream_ids_are_stable_and_distinct() {
+        assert_eq!(stable_finding_id("finding-a"), stable_finding_id("finding-a"));
+        assert_ne!(stable_finding_id("finding-a"), stable_finding_id("finding-b"));
+        assert!(!stable_finding_id("finding-a").is_nil());
+    }
+
+    #[test]
     fn classifies_observation_freshness_at_thresholds() {
         let now = Utc::now();
         assert_eq!(
