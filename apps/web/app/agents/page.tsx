@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import type { DiscoveryAgent, Staff } from "@/lib/types";
+import type { DiscoveryAgent, ScanBatchJob, ScanBatchSummary, Staff } from "@/lib/types";
 
 type Enrollment = { token: string; agent: DiscoveryAgent };
 
@@ -9,6 +9,10 @@ export default function AgentsPage() {
   const [staff, setStaff] = useState<Staff | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [agents, setAgents] = useState<DiscoveryAgent[]>([]);
+  const [scanBatches, setScanBatches] = useState<ScanBatchSummary[]>([]);
+  const [selectedBatchId, setSelectedBatchId] = useState("");
+  const [selectedBatchJobs, setSelectedBatchJobs] = useState<ScanBatchJob[]>([]);
+  const [selectedAgentIds, setSelectedAgentIds] = useState<string[]>([]);
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [batchEnrollments, setBatchEnrollments] = useState<Enrollment[]>([]);
   const [reasons, setReasons] = useState<Record<string, string>>({});
@@ -17,6 +21,22 @@ export default function AgentsPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [copied, setCopied] = useState(false);
+
+  async function loadScanBatches() {
+    try {
+      const response = await fetch("/api/scan-batches", { cache: "no-store" });
+      const result = await response.json();
+      if (response.ok) setScanBatches(result as ScanBatchSummary[]);
+    } catch { /* Progress refreshes on the next poll. */ }
+  }
+
+  async function loadBatchJobs(batchId: string) {
+    try {
+      const response = await fetch("/api/scan-batches/" + encodeURIComponent(batchId) + "/jobs", { cache: "no-store" });
+      const result = await response.json();
+      if (response.ok) setSelectedBatchJobs(result as ScanBatchJob[]);
+    } catch { setSelectedBatchJobs([]); }
+  }
 
   async function loadAgents() {
     setLoading(true);
@@ -42,9 +62,50 @@ export default function AgentsPage() {
   }, []);
 
   useEffect(() => {
-    if (staff?.role === "administrator") void loadAgents();
+    if (staff?.role === "administrator") { void loadAgents(); void loadScanBatches(); }
     else if (staff) setLoading(false);
   }, [staff]);
+
+  useEffect(() => {
+    if (staff?.role !== "administrator") return;
+    const timer = window.setInterval(() => {
+      void loadScanBatches();
+      if (selectedBatchId) void loadBatchJobs(selectedBatchId);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [staff, selectedBatchId]);
+
+  async function createScanBatch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const name = String(form.get("batchName") ?? "").trim();
+    const reason = String(form.get("batchReason") ?? "").trim();
+    if (!name || !reason || selectedAgentIds.length === 0) {
+      setError("Enter a batch name and reason, then select at least one active agent.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/scan-batches", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, reason, agent_ids: selectedAgentIds }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Unable to create scan batch.");
+      const batch = result as ScanBatchSummary;
+      setNotice("Scan batch queued. Selected agents will claim their jobs when their scanners next check in.");
+      setSelectedAgentIds([]);
+      setSelectedBatchId(batch.id);
+      await loadScanBatches();
+      await loadBatchJobs(batch.id);
+      event.currentTarget.reset();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to create scan batch.");
+    } finally { setBusy(false); }
+  }
 
   async function enroll(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -232,6 +293,43 @@ export default function AgentsPage() {
           <div className="token-actions"><button className="primary-button" onClick={() => void copyToken()}>{copied ? "Copied" : "Copy token"}</button><button className="secondary-button" onClick={() => setEnrollment(null)}>Hide token</button></div>
         </section>
       )}
+
+      <section className="staff-create scan-batch-section">
+        <div className="section-heading"><div><span className="eyebrow">COORDINATED DISCOVERY</span><h2>Run a scanner batch</h2></div><span className="count-label">{scanBatches.length} recent batches</span></div>
+        <p>Create a job for selected scanners. Agents claim work using authenticated, expiring leases; batch progress updates as each agent reports completion.</p>
+        <form className="staff-create-form" onSubmit={createScanBatch}>
+          <label>Batch name<input name="batchName" required maxLength={120} placeholder="Computer Science lab inventory sweep" /></label>
+          <label className="staff-reason">Reason<textarea name="batchReason" required maxLength={500} rows={2} placeholder="Why is this coordinated scan being run?" /></label>
+          <div className="scan-agent-picker">
+            <div className="scan-agent-picker-header"><strong>Select active agents</strong><span>{selectedAgentIds.length} selected</span></div>
+            {agents.filter((agent) => !agent.revoked_at).map((agent) => (
+              <label className="scan-agent-option" key={agent.id}>
+                <input type="checkbox" checked={selectedAgentIds.includes(agent.id)} onChange={(event) => setSelectedAgentIds((current) => event.target.checked ? [...current, agent.id] : current.filter((id) => id !== agent.id))} />
+                <span><strong>{agent.name}</strong><small>{agent.department} · {agent.location}</small></span>
+                <small>{agent.last_seen_at ? "Seen " + new Date(agent.last_seen_at).toLocaleString() : "Never connected"}</small>
+              </label>
+            ))}
+            {agents.filter((agent) => !agent.revoked_at).length === 0 && <p className="muted-copy">Enroll active scanner agents before creating a batch.</p>}
+          </div>
+          <button className="primary-button" type="submit" disabled={busy || selectedAgentIds.length === 0}>{busy ? "Queueing batch…" : "Queue scan batch"}</button>
+        </form>
+        <div className="scan-batch-list">
+          {scanBatches.map((batch) => (
+            <button type="button" className={"scan-batch-row" + (selectedBatchId === batch.id ? " selected" : "")} key={batch.id} onClick={() => { setSelectedBatchId(batch.id); void loadBatchJobs(batch.id); }}>
+              <span><strong>{batch.name}</strong><small>{batch.reason}</small></span>
+              <span className="scan-batch-progress">{batch.completed_agents}/{batch.expected_agents} complete · {batch.failed_agents} failed</span>
+              <span className={"account-state " + (batch.status === "completed" ? "active" : "")}>{batch.status}</span>
+            </button>
+          ))}
+          {scanBatches.length === 0 && <p className="muted-copy">No coordinated scan batches have been created.</p>}
+        </div>
+        {selectedBatchId && selectedBatchJobs.length > 0 && (
+          <div className="scan-job-list"><strong>Agent job state</strong>{selectedBatchJobs.map((job) => {
+            const agent = agents.find((item) => item.id === job.agent_id);
+            return <div key={job.id}><span>{agent?.name ?? job.agent_id}</span><span>{job.status} · {job.attempts}/5 attempts</span></div>;
+          })}</div>
+        )}
+      </section>
 
       <section className="staff-list-section">
         <div className="section-heading"><div><span className="eyebrow">ENROLLED DEVICES</span><h2>Agent registry</h2></div><span className="count-label">{agents.length} agents</span></div>
