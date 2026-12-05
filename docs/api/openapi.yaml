@@ -99,6 +99,7 @@ paths:
                 password: { type: string, minLength: 12, maxLength: 1024 }
                 role: { $ref: "#/components/schemas/StaffRole" }
                 reason: { type: string, minLength: 1, maxLength: 500 }
+                expected_updated_at: { type: string, format: date-time }
       responses:
         "201": { description: Account created and administration event recorded }
         "400": { description: Invalid staff data }
@@ -441,7 +442,7 @@ paths:
           application/json:
             schema:
               type: object
-              required: [location, reason]
+              required: [location, reason, expected_updated_at]
               properties:
                 location: { type: string, maxLength: 120 }
                 reason: { type: string, minLength: 1, maxLength: 500 }
@@ -616,7 +617,7 @@ paths:
           application/json:
             schema:
               type: object
-              required: [condition, reason]
+              required: [condition, reason, expected_updated_at]
               properties:
                 condition: { $ref: "#/components/schemas/AssetCondition" }
                 reason: { type: string, minLength: 1, maxLength: 500 }
@@ -639,7 +640,7 @@ paths:
           application/json:
             schema:
               type: object
-              required: [lifecycle, reason]
+              required: [lifecycle, reason, expected_updated_at]
               properties:
                 lifecycle: { $ref: "#/components/schemas/AssetLifecycle" }
                 reason: { type: string, minLength: 1, maxLength: 500 }
