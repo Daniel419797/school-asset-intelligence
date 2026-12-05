@@ -15,6 +15,7 @@ sai-identity = { path = "../identity" }
 sai-discovery = { path = "../discovery" }
 sai-audit = { path = "../audit" }
 sai-kernel = { path = "../kernel" }
+sai-sync = { path = "../sync" }
 serde.workspace = true
 serde_json = "1"
 thiserror.workspace = true
