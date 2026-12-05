@@ -28,7 +28,8 @@ A browser queue is scoped to one browser profile/device. It is not shared with a
 Delivery is **at least once**. Clients may retry after timeouts because a request can commit while its response is lost. The server must make retries safe.
 
 - Agent observations use a stable UUID idempotency key per observation. Reuse with an identical payload is counted as a duplicate; reuse with different content is rejected.
-- PWA mutations already have a stable local UUID and an expected asset version. The next implementation step is to send that UUID as a server-enforced idempotency key and persist the result in the same transaction as the asset mutation.
+- PWA condition, lifecycle, and location edits use the IndexedDB entry UUID. The receipt is committed atomically with the asset update (including no-op updates); identical retries return the original asset response, while reuse with different content returns a conflict. Receipts are immutable and currently have no automatic expiry, so retention/cleanup policy must be set before long-term production operation.
+- PWA mutations carry their stable local UUID to the server as an idempotency key. The server scopes receipts to staff principal and operation, binds each key to a SHA-256 request hash, serializes concurrent retries with a transaction-scoped advisory lock, and stores the canonical asset response in the same transaction as the asset mutation.
 - Idempotency records must be scoped to the authenticated principal and operation, bind a canonical request hash, and retain the original response/result. A repeated key with a different request hash is a conflict, never a new mutation.
 - A mutation receipt and its domain mutation must commit atomically. Do not acknowledge or delete a local queue item until the server confirms the committed result.
 - Retention for idempotency receipts must exceed the maximum supported offline retry window; the initial production value must be chosen and documented before deployment.
@@ -65,12 +66,13 @@ Do not replicate browser IndexedDB or agent SQLite databases directly. Do not al
 ## 7. Implementation status
 
 Implemented:
+- Server-enforced, immutable idempotency receipts for PWA condition, lifecycle, and location mutations, committed atomically with the canonical asset result.
 - Agent SQLite outbox persisted before network delivery, stable observation UUIDs, server-side duplicate detection, and retry/backoff.
 - PWA IndexedDB queue for condition, lifecycle, and location edits, ordered replay, optimistic concurrency, and conflict preservation.
 - Authenticated server APIs, role checks, reason-bearing mutation history, and server-side canonical read models.
 
 Not yet implemented:
-- Server-enforced idempotency receipts for PWA mutation UUIDs.
+- Transactional domain-event outbox, consumer inbox, and replication checkpoints.
 - Transactional domain-event outbox, consumer inbox, and replication checkpoints.
 - Remote synchronization endpoint or multi-site replication.
 - Automated outage/reconnect, duplicate-delivery, and partial-failure integration tests.
