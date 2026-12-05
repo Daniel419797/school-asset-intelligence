@@ -11,6 +11,7 @@ use axum::{
     Json, Router,
 };
 use sai_contracts::{Capability, ModuleId, ModuleManifest};
+use sai_inventory::PgInventoryRepository;
 use sai_kernel::{
     module::{KernelModule, ModuleError, ModuleHealth, ModuleState},
     ModuleOrchestrator,
@@ -39,6 +40,71 @@ impl SystemModule {
         }
     }
 }
+
+struct InventoryModule {
+    manifest: ModuleManifest,
+    database_url: String,
+    repository: Option<PgInventoryRepository>,
+}
+
+impl InventoryModule {
+    fn new(database_url: String) -> Self {
+        Self {
+            manifest: ModuleManifest {
+                id: ModuleId("inventory".into()),
+                name: "Inventory Persistence".into(),
+                version: env!("CARGO_PKG_VERSION").into(),
+                core_api_version: sai_kernel::CORE_API_VERSION.into(),
+                required_capabilities: vec![Capability::ReadConfiguration, Capability::WriteInventory],
+                dependencies: vec![ModuleId("system".into())],
+            },
+            database_url,
+            repository: None,
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl KernelModule for InventoryModule {
+    fn manifest(&self) -> &ModuleManifest {
+        &self.manifest
+    }
+
+    async fn initialize(&mut self) -> Result<(), ModuleError> {
+        let repository = PgInventoryRepository::connect(&self.database_url)
+            .await
+            .map_err(|error| ModuleError::Initialization(error.to_string()))?;
+        self.repository = Some(repository);
+        info!("inventory persistence initialized and migrations applied");
+        Ok(())
+    }
+
+    async fn start(&mut self) -> Result<(), ModuleError> {
+        if self.repository.is_none() {
+            return Err(ModuleError::Startup("inventory database is not initialized".into()));
+        }
+        info!("inventory persistence started");
+        Ok(())
+    }
+
+    async fn health(&self) -> ModuleHealth {
+        if self.repository.is_some() {
+            ModuleHealth::new(ModuleState::Ready)
+        } else {
+            ModuleHealth::with_message(
+                ModuleState::Failed,
+                "inventory database connection is unavailable",
+            )
+        }
+    }
+
+    async fn shutdown(&mut self) -> Result<(), ModuleError> {
+        self.repository = None;
+        info!("inventory persistence stopped");
+        Ok(())
+    }
+}
+
 
 #[async_trait::async_trait]
 impl KernelModule for SystemModule {
@@ -153,14 +219,17 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
         Capability::PublishEvents,
         Capability::SubscribeEvents,
         Capability::RegisterHttpRoutes,
+        Capability::WriteInventory,
     ]
     .into_iter()
     .collect();
 
-    let mut kernel = ModuleOrchestrator::new(
-        vec![Box::new(SystemModule::new())],
-        &granted,
-    )?;
+    let mut modules: Vec<Box<dyn KernelModule>> = vec![Box::new(SystemModule::new())];
+    if let Some(database_url) = config.database_url.clone() {
+        modules.push(Box::new(InventoryModule::new(database_url)));
+    }
+
+    let mut kernel = ModuleOrchestrator::new(modules, &granted)?;
     kernel.start().await?;
 
     let state = AppState {
