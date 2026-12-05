@@ -53,6 +53,8 @@ export type ConstellationNode = {
   memory_bytes: number | null;
   storage_bytes: number | null;
   source_agent_id: string | null;
+  discovery_state: "new" | "online" | "stale" | "missing" | "never_seen" | "revoked" | null;
+  last_seen_at: string | null;
   last_updated_at: string;
 };
 
@@ -67,6 +69,8 @@ export type ConstellationSnapshot = {
   total_assets: number;
   registered_assets: number;
   discovered_candidates: number;
+  missing_devices: number;
+  stale_devices: number;
   groups: ConstellationGroup[];
 };
 
