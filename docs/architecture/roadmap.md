@@ -81,7 +81,8 @@
 - [x] Expose new, stale, missing, and damaged states in the Constellation and audit review page.
 - [x] Add finding acknowledgement/resolution with append-only review history.
 - [x] Define durable duplicate-investigation decision and event-history persistence (migration 0012).
-- [ ] Expose duplicate-investigation APIs, candidate evidence comparison, and dashboard review actions.
+- [x] Expose authenticated duplicate-investigation decision and history APIs; add reason-bearing dashboard outcome controls.
+- [ ] Build side-by-side candidate evidence comparison and expose investigation event history in the dashboard.
 - [ ] Add expiring, reason-bearing finding exceptions and exception history.
 - [x] Persist immutable audit run snapshots and expose authenticated create/list/retrieve APIs.
 - [x] Add dashboard access to saved runs, snapshot evidence, finding review state, reason-bearing transitions, and append-only review history.
