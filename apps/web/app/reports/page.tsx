@@ -5,6 +5,31 @@ import type { Asset, AuditSummary, ConstellationSnapshot, ScanRunSummary, Staff 
 
 type ReportRow = Asset & { networkState: string };
 
+type ReportSchedule = {
+  id: string;
+  name: string;
+  interval_minutes: number;
+  enabled: boolean;
+  created_at: string;
+  next_run_at: string;
+  last_run_at: string | null;
+};
+
+type ScheduledReportRun = {
+  id: string;
+  schedule_id: string;
+  schedule_name: string;
+  interval_minutes: number;
+  scheduled_for: string;
+  status: "succeeded" | "failed";
+  total_findings: number;
+  high_findings: number;
+  medium_findings: number;
+  low_findings: number;
+  started_at: string;
+  completed_at: string;
+};
+
 type OperationalTrends = {
   days: number;
   lifecycle: { day: string; entered_active: number; entered_in_repair: number; entered_retired: number }[];
@@ -36,6 +61,13 @@ export default function ReportsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [generatedAt, setGeneratedAt] = useState("");
+  const [reportSchedules, setReportSchedules] = useState<ReportSchedule[]>([]);
+  const [scheduledRuns, setScheduledRuns] = useState<ScheduledReportRun[]>([]);
+  const [scheduleName, setScheduleName] = useState("Weekly management report");
+  const [scheduleInterval, setScheduleInterval] = useState(10080);
+  const [scheduleBusy, setScheduleBusy] = useState(false);
+  const [scheduleError, setScheduleError] = useState("");
+  const [scheduleNotice, setScheduleNotice] = useState("");
 
   useEffect(() => {
     fetch("/api/session/me", { cache: "no-store" })
@@ -88,6 +120,33 @@ export default function ReportsPage() {
     return () => { active = false; };
   }, [staff]);
 
+  useEffect(() => {
+    if (!staff) return;
+    let active = true;
+    const refreshSchedules = async () => {
+      try {
+        const [scheduleResponse, runResponse] = await Promise.all([
+          fetch("/api/reports/schedules", { cache: "no-store" }),
+          fetch("/api/reports/scheduled-runs?limit=50", { cache: "no-store" }),
+        ]);
+        if (!scheduleResponse.ok || !runResponse.ok) throw new Error("Unable to load scheduled report history.");
+        const [schedules, runs] = await Promise.all([
+          scheduleResponse.json() as Promise<ReportSchedule[]>,
+          runResponse.json() as Promise<ScheduledReportRun[]>,
+        ]);
+        if (active) {
+          setReportSchedules(schedules);
+          setScheduledRuns(runs);
+        }
+      } catch (caught) {
+        if (active) setScheduleError(caught instanceof Error ? caught.message : "Unable to load scheduled reports.");
+      }
+    };
+    void refreshSchedules();
+    const interval = window.setInterval(() => void refreshSchedules(), 60_000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [staff]);
+
   const rows = useMemo<ReportRow[]>(() => {
     const network = new Map<string, string>();
     for (const group of snapshot?.groups ?? []) {
@@ -98,7 +157,7 @@ export default function ReportsPage() {
     return assets.map((asset) => ({ ...asset, networkState: network.get(asset.id) ?? "unmonitored" }));
   }, [assets, snapshot]);
 
-  async function recordExport(exportType: "asset_csv" | "audit_csv" | "management_pdf", recordCount: number) {
+  async function recordExport(exportType: "asset_csv" | "audit_csv" | "management_pdf" | "scheduled_archive_json", recordCount: number) {
     const response = await fetch("/api/reports/exports", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -109,6 +168,73 @@ export default function ReportsPage() {
       }),
     });
     if (!response.ok) throw new Error("The export could not be audited. No file was generated.");
+  }
+
+  const canManageReports = staff?.role === "administrator" || staff?.role === "inventory_manager";
+
+  async function createSchedule(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setScheduleBusy(true);
+    setScheduleError("");
+    setScheduleNotice("");
+    try {
+      const response = await fetch("/api/reports/schedules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: scheduleName, interval_minutes: scheduleInterval }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Unable to create report schedule.");
+      setReportSchedules((current) => [result as ReportSchedule, ...current]);
+      setScheduleNotice("Schedule created. The first archive will be generated after its initial interval.");
+    } catch (caught) {
+      setScheduleError(caught instanceof Error ? caught.message : "Unable to create report schedule.");
+    } finally {
+      setScheduleBusy(false);
+    }
+  }
+
+  async function toggleSchedule(schedule: ReportSchedule) {
+    setScheduleBusy(true);
+    setScheduleError("");
+    setScheduleNotice("");
+    try {
+      const response = await fetch("/api/reports/schedules/" + encodeURIComponent(schedule.id) + "/enabled", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: !schedule.enabled }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Unable to update report schedule.");
+      setReportSchedules((current) => current.map((item) => item.id === schedule.id ? result as ReportSchedule : item));
+      setScheduleNotice(schedule.enabled ? "Schedule paused." : "Schedule resumed.");
+    } catch (caught) {
+      setScheduleError(caught instanceof Error ? caught.message : "Unable to update report schedule.");
+    } finally {
+      setScheduleBusy(false);
+    }
+  }
+
+  async function downloadScheduledArchive(run: ScheduledReportRun) {
+    setScheduleBusy(true);
+    setScheduleError("");
+    try {
+      const response = await fetch("/api/reports/scheduled-runs/" + encodeURIComponent(run.id), { cache: "no-store" });
+      const archive = await response.json();
+      if (!response.ok) throw new Error(archive.error ?? "Unable to retrieve archived report.");
+      await recordExport("scheduled_archive_json", 1);
+      const blob = new Blob([JSON.stringify(archive, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "school-asset-report-" + run.id + ".json";
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (caught) {
+      setScheduleError(caught instanceof Error ? caught.message : "Unable to download report archive.");
+    } finally {
+      setScheduleBusy(false);
+    }
   }
 
   async function handleExport(action: () => Promise<void>) {
@@ -297,6 +423,48 @@ export default function ReportsPage() {
               )}
               <div className="trend-legend"><span><i className="trend-bar-high" />High</span><span><i className="trend-bar-medium" />Medium</span><span><i className="trend-bar-low" />Low</span></div>
             </div>
+          </section>
+
+          <section className="report-section scheduled-reports-section">
+            <div className="section-heading">
+              <div><p className="eyebrow">AUTOMATED REPORTING</p><h2>Schedules and archive</h2></div>
+              <span className="muted-copy">UTC interval · immutable run history</span>
+            </div>
+            <p>Schedules run automatically while the server is online. Each run archives inventory totals, current audit evidence, and 30-day operational trends as a JSON report snapshot.</p>
+            {scheduleError && <p className="form-error" role="alert">{scheduleError}</p>}
+            {scheduleNotice && <p className="audit-notice" role="status">{scheduleNotice}</p>}
+            {canManageReports && (
+              <form className="schedule-create-form" onSubmit={(event) => void createSchedule(event)}>
+                <label>Schedule name<input value={scheduleName} maxLength={120} onChange={(event) => setScheduleName(event.target.value)} required /></label>
+                <label>Frequency<select value={scheduleInterval} onChange={(event) => setScheduleInterval(Number(event.target.value))}>
+                  <option value={1440}>Daily</option>
+                  <option value={10080}>Weekly</option>
+                  <option value={60}>Hourly (minimum)</option>
+                </select></label>
+                <button className="primary-button" type="submit" disabled={scheduleBusy}>Create schedule</button>
+              </form>
+            )}
+            <h3>Active schedules</h3>
+            <div className="report-table-wrap"><table className="report-table">
+              <thead><tr><th>Name</th><th>Frequency</th><th>Status</th><th>Next run (UTC)</th><th>Last run</th>{canManageReports && <th>Control</th>}</tr></thead>
+              <tbody>{reportSchedules.map((schedule) => <tr key={schedule.id}>
+                <td>{schedule.name}</td><td>{schedule.interval_minutes === 1440 ? "Daily" : schedule.interval_minutes === 10080 ? "Weekly" : schedule.interval_minutes + " min"}</td>
+                <td>{schedule.enabled ? "Enabled" : "Paused"}</td><td>{new Date(schedule.next_run_at).toLocaleString()}</td>
+                <td>{schedule.last_run_at ? new Date(schedule.last_run_at).toLocaleString() : "Not run yet"}</td>
+                {canManageReports && <td><button className="secondary-button" disabled={scheduleBusy} onClick={() => void toggleSchedule(schedule)}>{schedule.enabled ? "Pause" : "Resume"}</button></td>}
+              </tr>)}</tbody>
+            </table></div>
+            {reportSchedules.length === 0 && <p>No schedules have been created.</p>}
+            <h3>Archived report runs</h3>
+            <div className="report-table-wrap"><table className="report-table">
+              <thead><tr><th>Completed</th><th>Schedule</th><th>Status</th><th>Total findings</th><th>High</th><th>Medium</th><th>Low</th><th>Archive</th></tr></thead>
+              <tbody>{scheduledRuns.map((run) => <tr key={run.id}>
+                <td>{new Date(run.completed_at).toLocaleString()}</td><td>{run.schedule_name}</td><td>{run.status}</td>
+                <td>{run.total_findings}</td><td>{run.high_findings}</td><td>{run.medium_findings}</td><td>{run.low_findings}</td>
+                <td>{run.status === "succeeded" ? <button className="secondary-button" disabled={scheduleBusy} onClick={() => void downloadScheduledArchive(run)}>Download JSON</button> : "Unavailable"}</td>
+              </tr>)}</tbody>
+            </table></div>
+            {scheduledRuns.length === 0 && <p>No scheduled reports have been archived yet. The archive will populate after the first scheduled run.</p>}
           </section>
 
           <section className="report-section">
