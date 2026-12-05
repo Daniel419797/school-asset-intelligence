@@ -76,7 +76,9 @@ fn open_queue() -> Result<Connection> {
              queued_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
          );
          CREATE INDEX IF NOT EXISTS idx_observation_queue_state
-             ON observation_queue(state, queued_at);",
+             ON observation_queue(state, queued_at);
+         CREATE INDEX IF NOT EXISTS idx_observation_queue_retry
+             ON observation_queue(state, next_attempt_at, queued_at);",
     )?;
     // Upgrade existing installations without requiring the operator to delete the outbox.
     let mut columns = connection.prepare("PRAGMA table_info(observation_queue)")?;
@@ -206,7 +208,7 @@ fn pending(connection: &Connection) -> Result<Vec<Observation>> {
              SET attempts = attempts + 1,
                  next_attempt_at = datetime(
                      'now',
-                     '+' || (min(900, 15 * (1 << min(attempts, 6))) + (abs(random()) % 16)) || ' seconds'
+                     '+' || (min(900, 15 * (1 << min(attempts, 6))) + (abs(random() % 16))) || ' seconds'
              )
              WHERE idempotency_key = ?1 AND state = 'pending'",
             [key],
