@@ -21,6 +21,8 @@ export default function AgentsPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [copied, setCopied] = useState(false);
+  const canManageAgents = staff?.role === "administrator";
+  const canRunBatches = canManageAgents || staff?.role === "inventory_manager";
 
   async function loadScanBatches() {
     try {
@@ -62,18 +64,18 @@ export default function AgentsPage() {
   }, []);
 
   useEffect(() => {
-    if (staff?.role === "administrator") { void loadAgents(); void loadScanBatches(); }
+    if (canRunBatches) { void loadAgents(); void loadScanBatches(); }
     else if (staff) setLoading(false);
   }, [staff]);
 
   useEffect(() => {
-    if (staff?.role !== "administrator") return;
+    if (!canRunBatches) return;
     const timer = window.setInterval(() => {
       void loadScanBatches();
       if (selectedBatchId) void loadBatchJobs(selectedBatchId);
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [staff, selectedBatchId]);
+  }, [canRunBatches, selectedBatchId]);
 
   async function createScanBatch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -244,9 +246,9 @@ export default function AgentsPage() {
     setCopied(true);
   }
 
-  if (authLoading) return <main className="staff-page"><p>Checking administrator access…</p></main>;
-  if (!staff) return <main className="staff-page"><a href="/">← Return to sign in</a><p>Sign in with an administrator account to manage scanner agents.</p></main>;
-  if (staff.role !== "administrator") return <main className="staff-page"><a href="/">← Back to inventory</a><h1>Access restricted</h1><p>Only administrators can enroll or revoke scanner agents.</p></main>;
+  if (authLoading) return <main className="staff-page"><p>Checking staff access…</p></main>;
+  if (!staff) return <main className="staff-page"><a href="/">← Return to sign in</a><p>Sign in with an authorized staff account to manage scanner batches.</p></main>;
+  if (!canRunBatches) return <main className="staff-page"><a href="/">← Back to inventory</a><h1>Access restricted</h1><p>Inventory managers and administrators can run coordinated scanner batches.</p></main>;
 
   return (
     <main className="staff-page">
@@ -258,7 +260,7 @@ export default function AgentsPage() {
       {error && <p className="form-error" role="alert">{error}</p>}
       {notice && <p className="form-success" role="status">{notice}</p>}
 
-      <section className="staff-create">
+      {canManageAgents && <section className="staff-create">
         <div className="section-heading"><div><span className="eyebrow">NEW SCANNER IDENTITY</span><h2>Enroll an agent</h2></div></div>
         <form className="staff-create-form" onSubmit={enroll}>
           <label>Agent name<input name="name" required maxLength={120} placeholder="e.g. CS-LAB-DEVICE-001" /></label>
@@ -267,9 +269,9 @@ export default function AgentsPage() {
           <label className="staff-reason">Enrollment reason<textarea name="reason" required maxLength={500} rows={2} placeholder="Why is this device being enrolled for discovery?" /></label>
           <button className="primary-button" type="submit" disabled={busy}>{busy ? "Enrolling…" : "Enroll scanner agent"}</button>
         </form>
-      </section>
+      </section>}
 
-      <section className="staff-create batch-enrollment">
+      {canManageAgents && <section className="staff-create batch-enrollment">
         <div className="section-heading"><div><span className="eyebrow">FLEET PROVISIONING</span><h2>Enroll multiple devices</h2></div><span className="count-label">Up to 100</span></div>
         <p>Paste tab-separated rows from a spreadsheet: <strong>Agent name · Department · Location</strong>. One token is generated for each device, in a single transaction.</p>
         <form className="staff-create-form" onSubmit={enrollBatch}>
@@ -277,9 +279,9 @@ export default function AgentsPage() {
           <label className="staff-reason">Batch enrollment reason<textarea name="batchReason" required maxLength={500} rows={2} placeholder="Reason for enrolling this device batch." /></label>
           <button className="primary-button" type="submit" disabled={busy}>{busy ? "Enrolling fleet…" : "Enroll device batch"}</button>
         </form>
-      </section>
+      </section>}
 
-      {batchEnrollments.length > 0 && (
+      {canManageAgents && batchEnrollments.length > 0 && (
         <section className="token-panel">
           <div><span className="eyebrow">ONE-TIME FLEET CREDENTIALS</span><h2>{batchEnrollments.length} device tokens created</h2><p>Download this CSV for the LAN deployment script. It contains bearer credentials; store it securely and delete it after installation.</p></div>
           <div className="token-actions"><button className="primary-button" onClick={() => void copyBatchTokens()}>{copied ? "Copied TSV" : "Copy TSV"}</button><button className="secondary-button" onClick={downloadBatchTokens}>Download deployment CSV</button><button className="secondary-button" onClick={() => setBatchEnrollments([])}>Hide tokens</button></div>
@@ -287,7 +289,7 @@ export default function AgentsPage() {
         </section>
       )}
 
-      {enrollment && (
+      {canManageAgents && enrollment && (
         <section className="token-panel">
           <div><span className="eyebrow">ONE-TIME AGENT CREDENTIAL</span><h2>{enrollment.agent.name}</h2><p>Copy this token into the scanner's secure configuration. Closing or refreshing this page loses access to the raw token.</p></div>
           <textarea readOnly rows={3} value={enrollment.token} aria-label="New agent token" />
@@ -332,7 +334,7 @@ export default function AgentsPage() {
         )}
       </section>
 
-      <section className="staff-list-section">
+      {canManageAgents && <section className="staff-list-section">
         <div className="section-heading"><div><span className="eyebrow">ENROLLED DEVICES</span><h2>Agent registry</h2></div><span className="count-label">{agents.length} agents</span></div>
         {loading ? <p className="muted-copy">Loading agents…</p> : (
           <div className="staff-list">
@@ -349,7 +351,7 @@ export default function AgentsPage() {
             {agents.length === 0 && <div className="empty-state">No scanner agents have been enrolled.</div>}
           </div>
         )}
-      </section>
+      </section>}
     </main>
   );
 }
