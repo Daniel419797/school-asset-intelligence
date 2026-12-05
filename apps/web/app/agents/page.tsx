@@ -66,7 +66,7 @@ export default function AgentsPage() {
   useEffect(() => {
     if (canRunBatches) { void loadAgents(); void loadScanBatches(); }
     else if (staff) setLoading(false);
-  }, [staff]);
+  }, [canRunBatches, staff]);
 
   useEffect(() => {
     if (!canRunBatches) return;
