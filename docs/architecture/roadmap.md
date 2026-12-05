@@ -79,7 +79,10 @@
 - [x] Compute explainable live findings for new/unmatched devices, repeated hostnames, never-observed agents, stale/missing linked devices, and staff-reported damaged assets.
 - [x] Keep absence as a freshness signal rather than proof of loss; stale begins at 24 hours and missing at seven days.
 - [x] Expose new, stale, missing, and damaged states in the Constellation and audit review page.
-- [ ] Add duplicate-device review, finding acknowledgement/resolution, and exception workflows.
+- [x] Add finding acknowledgement/resolution with append-only review history.
+- [x] Define durable duplicate-investigation decision and event-history persistence (migration 0012).
+- [ ] Expose duplicate-investigation APIs, candidate evidence comparison, and dashboard review actions.
+- [ ] Add expiring, reason-bearing finding exceptions and exception history.
 - [x] Persist immutable audit run snapshots and expose authenticated create/list/retrieve APIs.
 - [x] Add dashboard access to saved runs, snapshot evidence, finding review state, reason-bearing transitions, and append-only review history.
 - [x] Flag shared hardware profiles across distinct scanner agents as low-severity human-review candidates; never auto-merge or label devices as duplicates from specifications alone.
