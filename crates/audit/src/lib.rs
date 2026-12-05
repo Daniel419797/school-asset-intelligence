@@ -1274,6 +1274,7 @@ pub struct ScheduledReportRunSummary {
     pub interval_minutes: i32,
     pub scheduled_for: DateTime<Utc>,
     pub status: String,
+    pub error_message: Option<String>,
     pub total_findings: i32,
     pub high_findings: i32,
     pub medium_findings: i32,
@@ -1511,7 +1512,7 @@ impl PgAuditRepository {
         let limit = limit.clamp(1, 200);
         Ok(sqlx::query_as::<_, ScheduledReportRunSummary>(
             r#"SELECT id, schedule_id, schedule_name, interval_minutes, scheduled_for,
-                      status, total_findings, high_findings, medium_findings, low_findings,
+                      status, error_message, total_findings, high_findings, medium_findings, low_findings,
                       started_at, completed_at
                FROM scheduled_report_runs
                ORDER BY completed_at DESC, id DESC
@@ -1611,7 +1612,7 @@ impl PgAuditRepository {
                                 let low = audit_run.run.low_findings;
                                 let payload = serde_json::json!({
                                     "schema_version": 1,
-                                    "generated_at": audit_run.run.generated_at,
+                                    "generated_at": audit_run.run.generated_at.clone(),
                                     "asset_summary": assets,
                                     "audit_run": audit_run.run,
                                     "audit_findings": audit_run.findings,
@@ -1627,7 +1628,7 @@ impl PgAuditRepository {
                 Err(error) => ("failed", None, Some(error.to_string()), 0, 0, 0, 0),
             };
         let completed_at = Utc::now();
-        let scheduled_for = schedule.next_run_at;
+        let scheduled_for = schedule.next_run_at.clone();
         let row = sqlx::query_as::<_, ScheduledReportRunSummary>(
             r#"INSERT INTO scheduled_report_runs
                  (id, schedule_id, schedule_name, interval_minutes, scheduled_for,
@@ -1635,7 +1636,7 @@ impl PgAuditRepository {
                   medium_findings, low_findings, started_at, completed_at)
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
                RETURNING id, schedule_id, schedule_name, interval_minutes, scheduled_for,
-                         status, total_findings, high_findings, medium_findings,
+                         status, error_message, total_findings, high_findings, medium_findings,
                          low_findings, started_at, completed_at"#,
         )
         .bind(run_id)
