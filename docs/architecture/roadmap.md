@@ -31,7 +31,8 @@
 - [ ] Implement staff identity and role-based permissions.
 - [x] Establish PostgreSQL asset records, unique institutional asset codes, condition/lifecycle types, validation, lookup, and paginated search.
 - [x] Record asset creation and condition changes in the same transaction as the asset mutation; enforce append-only history at the database layer.
-- [ ] Implement all lifecycle transitions and complete audit actor attribution through authenticated staff identities.
+- [x] Implement explicit active/in-repair/retired lifecycle transitions, with retired assets terminal in the ordinary workflow.
+- [ ] Complete audit actor attribution through authenticated staff identities.
 - [ ] Build the first staff dashboard views and the Constellation's static, data-backed read model.
 
 **Exit gate:** Authorized staff can create, update, search, and review assets; unauthorized actions are rejected and audited. The Constellation groups persisted assets and opens canonical asset details.
