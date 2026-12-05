@@ -16,7 +16,7 @@ jobs:
           command: cargo fmt --manifest-path crates/Cargo.toml --all -- --check
       - run:
           name: Run workspace tests
-          command: cargo test --manifest-path crates/Cargo.toml --workspace --locked
+          command: cargo test --manifest-path crates/Cargo.toml --workspace
       - run:
           name: Run Clippy
           command: cargo clippy --manifest-path crates/Cargo.toml --workspace --all-targets --locked -- -D warnings
