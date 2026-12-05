@@ -468,3 +468,53 @@ td small { color: var(--muted); margin-top: 4px; font-size: 9px; }
   background: var(--surface, #11151c);
   color: inherit;
 }
+
+
+.duplicate-evidence-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: .85rem;
+  margin: .75rem 0 1rem;
+}
+.duplicate-evidence-card {
+  min-width: 0;
+  padding: .9rem;
+  border: 1px solid var(--border, #343a46);
+  border-radius: 10px;
+  background: var(--surface, #11151c);
+}
+.duplicate-evidence-card header {
+  display: grid;
+  gap: .2rem;
+  margin-bottom: .75rem;
+}
+.duplicate-evidence-card header small,
+.duplicate-evidence-card small {
+  overflow-wrap: anywhere;
+  color: var(--muted, #9aa3b2);
+  font-size: .72rem;
+}
+.duplicate-evidence-card dl {
+  display: grid;
+  gap: .55rem;
+  margin: 0 0 .8rem;
+}
+.duplicate-evidence-card dl > div {
+  display: grid;
+  grid-template-columns: minmax(95px, .75fr) minmax(0, 1.25fr);
+  gap: .5rem;
+  padding-bottom: .45rem;
+  border-bottom: 1px solid var(--border, #343a46);
+}
+.duplicate-evidence-card dt {
+  color: var(--muted, #9aa3b2);
+  font-size: .78rem;
+}
+.duplicate-evidence-card dd {
+  margin: 0;
+  font-size: .8rem;
+  overflow-wrap: anywhere;
+}
+.duplicate-evidence-card a {
+  font-size: .82rem;
+}
