@@ -37,5 +37,6 @@ The browser never receives the Rust bearer token. The Next.js route handlers kee
 - Condition and lifecycle updates for authorized staff, each requiring an audit reason.
 - Asset history timeline showing actor, action, reason, and timestamp.
 - Administrator staff access page for account creation, role changes, deactivation, and immutable administration history.
+- Scanner agent enrollment/revocation, one-time token display, and device-location assignment.
 
-The current Constellation displays registered assets only. New discovery candidates, live scan progress, audit findings, QR workflows, and mobile field operations depend on later backend modules.
+The Constellation now combines canonical registered assets with the latest observation from each active scanner agent. Newly discovered devices appear as unmatched candidate nodes and are never automatically promoted into inventory. Administrators can enroll and revoke scanner agents from the Agent Fleet page. Live scan progress, reconciliation, QR workflows, and mobile field operations remain in progress.
