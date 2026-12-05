@@ -1175,6 +1175,30 @@ impl PgAuditRepository {
 }
 
 
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct LifecycleTrendPoint {
+    pub day: DateTime<Utc>,
+    pub entered_active: i32,
+    pub entered_in_repair: i32,
+    pub entered_retired: i32,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct AuditTrendPoint {
+    pub day: DateTime<Utc>,
+    pub high_findings: i32,
+    pub medium_findings: i32,
+    pub low_findings: i32,
+    pub total_findings: i32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct OperationalTrends {
+    pub days: i64,
+    pub lifecycle: Vec<LifecycleTrendPoint>,
+    pub audit: Vec<AuditTrendPoint>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct StaffNotification {
     pub id: Uuid,
@@ -1217,6 +1241,44 @@ impl TryFrom<StaffNotificationRow> for StaffNotification {
 }
 
 impl PgAuditRepository {
+    /// Return lifecycle transition activity and the latest saved audit snapshot per day.
+    pub async fn operational_trends(&self, days: i64) -> Result<OperationalTrends, AuditError> {
+        let days = days.clamp(7, 365);
+        let lifecycle = sqlx::query_as::<_, LifecycleTrendPoint>(
+            r#"SELECT date_trunc('day', recorded_at) AS day,
+                      COUNT(*) FILTER (WHERE new_state->>'lifecycle' = 'active')::int AS entered_active,
+                      COUNT(*) FILTER (WHERE new_state->>'lifecycle' = 'in_repair')::int AS entered_in_repair,
+                      COUNT(*) FILTER (WHERE new_state->>'lifecycle' = 'retired')::int AS entered_retired
+               FROM inventory_asset_history
+               WHERE action = 'asset.lifecycle_changed'
+                 AND recorded_at >= NOW() - ($1::int * INTERVAL '1 day')
+               GROUP BY date_trunc('day', recorded_at)
+               ORDER BY day ASC"#,
+        )
+        .bind(days as i32)
+        .fetch_all(&self.pool)
+        .await?;
+
+        let audit = sqlx::query_as::<_, AuditTrendPoint>(
+            r#"WITH daily_snapshots AS (
+                   SELECT DISTINCT ON (date_trunc('day', generated_at))
+                          date_trunc('day', generated_at) AS day,
+                          high_findings, medium_findings, low_findings, total_findings
+                   FROM audit_runs
+                   WHERE generated_at >= NOW() - ($1::int * INTERVAL '1 day')
+                   ORDER BY date_trunc('day', generated_at), generated_at DESC
+               )
+               SELECT day, high_findings, medium_findings, low_findings, total_findings
+               FROM daily_snapshots
+               ORDER BY day ASC"#,
+        )
+        .bind(days as i32)
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(OperationalTrends { days, lifecycle, audit })
+    }
+
     /// List actionable high/medium findings for the authenticated staff member.
     pub async fn list_notifications(
         &self,
