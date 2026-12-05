@@ -43,11 +43,11 @@ function notifyQueueChanged() {
 }
 
 export async function enqueueOfflineMutation(
-  input: Omit<OfflineMutation, "id" | "created_at" | "status">,
+  input: Omit<OfflineMutation, "id" | "created_at" | "status"> & { id?: string },
 ): Promise<OfflineMutation> {
   const entry: OfflineMutation = {
     ...input,
-    id: crypto.randomUUID(),
+    id: input.id ?? crypto.randomUUID(),
     created_at: new Date().toISOString(),
     status: "pending",
   };
