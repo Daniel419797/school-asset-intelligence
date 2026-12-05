@@ -508,13 +508,13 @@ export default function ReportsPage() {
                 <tbody>{archiveAccess.map((event) => <tr key={event.id}><td>{new Date(event.recorded_at).toLocaleString()}</td><td>{event.actor_staff_id}</td><td>{event.report_run_id}</td><td>{event.action}</td></tr>)}</tbody>
               </table></div>
               {archiveAccess.length === 0 && <p>No archived report retrievals have been recorded.</p>}
-            </>}
               <h3>Export audit history</h3>
               <div className="report-table-wrap"><table className="report-table">
                 <thead><tr><th>Exported</th><th>Staff account ID</th><th>Export type</th><th>Records</th><th>Recorded scope</th></tr></thead>
                 <tbody>{exportHistory.map((event) => <tr key={event.id}><td>{new Date(event.recorded_at).toLocaleString()}</td><td>{event.actor_staff_id}</td><td>{event.export_type.replaceAll("_", " ")}</td><td>{event.record_count}</td><td>{String(event.filters.scope ?? "—")}</td></tr>)}</tbody>
               </table></div>
               {exportHistory.length === 0 && <p>No report exports have been recorded.</p>}
+            </>}
           </section>
 
           <section className="report-section">
