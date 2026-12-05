@@ -98,6 +98,24 @@ export async function removeOfflineMutation(id: string): Promise<void> {
   notifyQueueChanged();
 }
 
+async function rebaseNextMutation(
+  completed: OfflineMutation,
+  nextUpdatedAt: string,
+): Promise<void> {
+  const entries = await getOfflineMutations();
+  const next = entries.find((entry) =>
+    entry.asset_id === completed.asset_id &&
+    entry.status === "pending" &&
+    entry.created_at > completed.created_at &&
+    entry.expected_updated_at === completed.expected_updated_at
+  );
+  if (!next) return;
+
+  // Preserve the order of local edits while advancing only the next edit.
+  // Each successful server response will advance the following edit in turn.
+  await updateOfflineMutation({ ...next, expected_updated_at: nextUpdatedAt });
+}
+
 export async function flushOfflineMutations(): Promise<{ synced: number; conflicts: number }> {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
     return { synced: 0, conflicts: 0 };
@@ -124,7 +142,15 @@ export async function flushOfflineMutations(): Promise<{ synced: number; conflic
       );
 
       if (response.ok) {
+        // The API returns the canonical asset with its new updated_at value.
+        // Rebase only the next queued edit for this asset, so multiple offline
+        // edits by the same staff member remain ordered without weakening
+        // optimistic concurrency against changes made by someone else.
+        const updatedAsset = await response.json().catch(() => null) as { updated_at?: string } | null;
         await removeOfflineMutation(entry.id);
+        if (updatedAsset?.updated_at) {
+          await rebaseNextMutation(entry, updatedAsset.updated_at);
+        }
         synced += 1;
         continue;
       }
