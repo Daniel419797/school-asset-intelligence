@@ -161,6 +161,18 @@ export default function ReportsPage() {
     return counts;
   }, [assets]);
 
+  const lifecycleCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const asset of assets) counts.set(asset.lifecycle, (counts.get(asset.lifecycle) ?? 0) + 1);
+    return counts;
+  }, [assets]);
+
+  const networkCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const asset of rows) counts.set(asset.networkState, (counts.get(asset.networkState) ?? 0) + 1);
+    return counts;
+  }, [rows]);
+
   if (authLoading) return <main className="staff-page"><p>Checking session…</p></main>;
   if (!staff) return <main className="staff-page"><a href="/">← Return to sign in</a><p>Sign in to generate inventory reports.</p></main>;
 
@@ -193,6 +205,18 @@ export default function ReportsPage() {
             <div className="report-summary-grid">
               {["good", "fair", "poor", "damaged"].map((condition) => (
                 <div key={condition}><span>{condition}</span><strong>{conditions.get(condition) ?? 0}</strong></div>
+              ))}
+            </div>
+          </section>
+
+          <section className="report-section">
+            <h2>Lifecycle and network status</h2>
+            <div className="report-summary-grid">
+              {["active", "in_repair", "retired"].map((state) => (
+                <div key={state}><span>Lifecycle · {state.replace("_", " ")}</span><strong>{lifecycleCounts.get(state) ?? 0}</strong></div>
+              ))}
+              {["online", "stale", "missing", "never_seen", "revoked", "unmonitored"].map((state) => (
+                <div key={state}><span>Network · {state.replace("_", " ")}</span><strong>{networkCounts.get(state) ?? 0}</strong></div>
               ))}
             </div>
           </section>
