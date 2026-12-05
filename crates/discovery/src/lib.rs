@@ -670,7 +670,7 @@ impl PgDiscoveryRepository {
         let mut tx = self.pool.begin().await?;
         let active_count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM discovery_agents WHERE id = ANY($1) AND revoked_at IS NULL"
-        ).bind(agent_ids).fetch_one(&mut *tx).await?;
+        ).bind(agent_ids.to_vec()).fetch_one(&mut *tx).await?;
         if active_count != agent_ids.len() as i64 {
             return Err(DiscoveryError::Validation("one or more selected agents are missing or revoked".into()));
         }
@@ -711,6 +711,21 @@ impl PgDiscoveryRepository {
 
     pub async fn claim_scan_job(&self, agent_id: Uuid) -> Result<Option<ClaimedScanJob>, DiscoveryError> {
         let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "UPDATE discovery_scan_jobs SET status = 'failed', completed_at = NOW(), lease_expires_at = NULL WHERE agent_id = $1 AND status = 'leased' AND lease_expires_at < NOW() AND attempts >= 5"
+        ).bind(agent_id).execute(&mut *tx).await?;
+        sqlx::query(
+            r#"UPDATE discovery_scan_batches b
+               SET completed_agents = counts.completed, failed_agents = counts.failed,
+                   status = CASE WHEN counts.completed + counts.failed = b.expected_agents
+                                 THEN CASE WHEN counts.failed = 0 THEN 'completed' ELSE 'partial' END
+                                 ELSE b.status END,
+                   completed_at = CASE WHEN counts.completed + counts.failed = b.expected_agents THEN NOW() ELSE b.completed_at END
+               FROM (SELECT batch_id, COUNT(*) FILTER (WHERE status = 'completed')::int AS completed,
+                            COUNT(*) FILTER (WHERE status = 'failed')::int AS failed
+                     FROM discovery_scan_jobs GROUP BY batch_id) counts
+               WHERE b.id = counts.batch_id"
+        ).execute(&mut *tx).await?;
         let claimed = sqlx::query_as::<_, ClaimedScanJob>(
             r#"WITH candidate AS (
                    SELECT j.id
@@ -750,8 +765,14 @@ impl PgDiscoveryRepository {
             r#"UPDATE discovery_scan_jobs
                SET status = CASE WHEN $4 THEN 'completed' ELSE 'failed' END,
                    scan_run_id = $3, completed_at = NOW(), lease_expires_at = NULL
-               WHERE id = $1 AND agent_id = $2 AND status = 'leased'
-               RETURNING id, batch_id, agent_id, status, attempts, lease_expires_at, scan_run_id"#
+               FROM discovery_scan_runs scan
+               WHERE discovery_scan_jobs.id = $1 AND discovery_scan_jobs.agent_id = $2
+                 AND discovery_scan_jobs.status = 'leased'
+                 AND scan.id = $3 AND scan.agent_id = $2
+                 AND scan.status IN ('completed', 'partial')
+               RETURNING discovery_scan_jobs.id, discovery_scan_jobs.batch_id, discovery_scan_jobs.agent_id,
+                         discovery_scan_jobs.status, discovery_scan_jobs.attempts,
+                         discovery_scan_jobs.lease_expires_at, discovery_scan_jobs.scan_run_id"#
         ).bind(job_id).bind(agent_id).bind(scan_run_id).bind(succeeded)
          .fetch_optional(&mut *tx).await?.ok_or(DiscoveryError::ScanNotFound)?;
         sqlx::query(
