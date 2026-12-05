@@ -179,6 +179,38 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/AuditSummary" }
+  /api/v1/reports/exports:
+    get:
+      summary: List immutable report export events (inventory manager or administrator)
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: Report export audit history
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ReportExportEvent" }
+        "403": { description: Manager role required }
+    post:
+      summary: Record a report export before returning exported data
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [export_type, record_count]
+              properties:
+                export_type: { type: string, enum: [asset_csv, audit_csv, management_pdf, scheduled_archive_json] }
+                record_count: { type: integer, minimum: 0, maximum: 100000 }
+                filters: { type: object, additionalProperties: true }
+      responses:
+        "201": { description: Immutable export event recorded }
+        "400": { description: Invalid export metadata }
   /api/v1/reports/schedules:
     get:
       summary: List report schedules
@@ -1009,6 +1041,16 @@ components:
         updated_at: { type: string, format: date-time }
         next_run_at: { type: string, format: date-time }
         last_run_at: { type: [string, "null"], format: date-time }
+    ReportExportEvent:
+      type: object
+      required: [id, actor_staff_id, export_type, record_count, filters, recorded_at]
+      properties:
+        id: { type: string, format: uuid }
+        actor_staff_id: { type: string, format: uuid }
+        export_type: { type: string, enum: [asset_csv, audit_csv, management_pdf, scheduled_archive_json] }
+        record_count: { type: integer }
+        filters: { type: object, additionalProperties: true }
+        recorded_at: { type: string, format: date-time }
     ScheduledReportAccessEvent:
       type: object
       required: [id, report_run_id, actor_staff_id, action, recorded_at]
