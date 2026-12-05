@@ -203,7 +203,7 @@ export default function ReportsPage() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Unable to create report schedule.");
       setReportSchedules((current) => [result as ReportSchedule, ...current]);
-      setScheduleNotice("Schedule created. The first archive will be generated after its initial interval.");
+      setScheduleNotice("Schedule created. The first archive is queued for the next scheduler tick; later runs follow the selected interval.");
     } catch (caught) {
       setScheduleError(caught instanceof Error ? caught.message : "Unable to create report schedule.");
     } finally {
