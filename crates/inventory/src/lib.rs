@@ -222,6 +222,50 @@ pub struct AssetQrEvent {
     pub recorded_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct AssetMaintenanceRecord {
+    pub id: Uuid,
+    pub asset_id: Uuid,
+    pub maintenance_type: String,
+    pub description: String,
+    pub performed_by: Option<String>,
+    pub vendor: Option<String>,
+    pub cost_minor_units: Option<i64>,
+    pub currency: String,
+    pub occurred_at: DateTime<Utc>,
+    pub recorded_by_staff_id: Uuid,
+    pub recorded_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateMaintenanceRecord {
+    pub maintenance_type: String,
+    pub description: String,
+    pub performed_by: Option<String>,
+    pub vendor: Option<String>,
+    pub cost_minor_units: Option<i64>,
+    pub currency: String,
+    pub occurred_at: DateTime<Utc>,
+}
+
+impl CreateMaintenanceRecord {
+    pub fn validate(&self) -> Result<(), InventoryError> {
+        if !matches!(self.maintenance_type.as_str(), "inspection" | "preventive" | "repair" | "replacement" | "other") {
+            return Err(InventoryError::Validation("unsupported maintenance type".into()));
+        }
+        validate_required("description", &self.description, 2000)?;
+        validate_optional("performed_by", self.performed_by.as_deref(), 160)?;
+        validate_optional("vendor", self.vendor.as_deref(), 160)?;
+        if self.cost_minor_units.is_some_and(|amount| amount < 0) {
+            return Err(InventoryError::Validation("cost_minor_units must be non-negative".into()));
+        }
+        if self.currency.len() != 3 || !self.currency.bytes().all(|byte| byte.is_ascii_uppercase()) {
+            return Err(InventoryError::Validation("currency must be a three-letter uppercase code".into()));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct AssetPage {
     pub limit: i64,
@@ -710,6 +754,56 @@ impl PgInventoryRepository {
             WHERE asset_id = $1
             ORDER BY recorded_at DESC, id DESC
             "#,
+        )
+        .bind(asset_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    pub async fn record_maintenance(
+        &self,
+        asset_id: Uuid,
+        input: CreateMaintenanceRecord,
+        recorded_by_staff_id: Uuid,
+    ) -> Result<AssetMaintenanceRecord, InventoryError> {
+        input.validate()?;
+        self.get_asset(asset_id).await?;
+        Ok(sqlx::query_as::<_, AssetMaintenanceRecord>(
+            r#"INSERT INTO asset_maintenance_records (
+                   id, asset_id, maintenance_type, description, performed_by,
+                   vendor, cost_minor_units, currency, occurred_at, recorded_by_staff_id
+               )
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+               RETURNING id, asset_id, maintenance_type, description, performed_by,
+                         vendor, cost_minor_units, currency, occurred_at,
+                         recorded_by_staff_id, recorded_at"#
+        )
+        .bind(Uuid::new_v4())
+        .bind(asset_id)
+        .bind(input.maintenance_type)
+        .bind(input.description.trim())
+        .bind(input.performed_by.as_deref().map(str::trim))
+        .bind(input.vendor.as_deref().map(str::trim))
+        .bind(input.cost_minor_units)
+        .bind(input.currency)
+        .bind(input.occurred_at)
+        .bind(recorded_by_staff_id)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    pub async fn maintenance_history(
+        &self,
+        asset_id: Uuid,
+    ) -> Result<Vec<AssetMaintenanceRecord>, InventoryError> {
+        self.get_asset(asset_id).await?;
+        Ok(sqlx::query_as::<_, AssetMaintenanceRecord>(
+            r#"SELECT id, asset_id, maintenance_type, description, performed_by,
+                      vendor, cost_minor_units, currency, occurred_at,
+                      recorded_by_staff_id, recorded_at
+               FROM asset_maintenance_records
+               WHERE asset_id = $1
+               ORDER BY occurred_at DESC, id DESC"#
         )
         .bind(asset_id)
         .fetch_all(&self.pool)
