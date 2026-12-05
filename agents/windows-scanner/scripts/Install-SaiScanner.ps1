@@ -51,13 +51,19 @@ $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRul
 Set-Acl -LiteralPath $dataDirectory -AclObject $acl
 
 [Environment]::SetEnvironmentVariable("SAI_SERVER_URL", $ServerUrl, "Machine")
+$env:SAI_SERVER_URL = $ServerUrl
 [Environment]::SetEnvironmentVariable("SAI_AGENT_TOKEN_FILE", $tokenFile, "Machine")
+$env:SAI_AGENT_TOKEN_FILE = $tokenFile
 [Environment]::SetEnvironmentVariable("SAI_AGENT_QUEUE_PATH", $queueFile, "Machine")
+$env:SAI_AGENT_QUEUE_PATH = $queueFile
 [Environment]::SetEnvironmentVariable("SAI_AGENT_TOKEN", $null, "Machine")
+$env:SAI_AGENT_TOKEN = $null
 if ($AllowInsecureLan) {
     [Environment]::SetEnvironmentVariable("SAI_ALLOW_INSECURE_LAN", "true", "Machine")
+    $env:SAI_ALLOW_INSECURE_LAN = "true"
 } else {
     [Environment]::SetEnvironmentVariable("SAI_ALLOW_INSECURE_LAN", $null, "Machine")
+    $env:SAI_ALLOW_INSECURE_LAN = $null
 }
 
 Write-Host "Provisioning the scanner credential. The token input is hidden."
