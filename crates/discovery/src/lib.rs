@@ -264,7 +264,7 @@ impl PgDiscoveryRepository {
                 revoked_by = COALESCE(revoked_by, $2),
                 revocation_reason = COALESCE(revocation_reason, $3)
             WHERE id = $1
-            RETURNING id, name, enrolled_by, enrollment_reason, agent_version,
+            RETURNING id, name, department, location, enrolled_by, enrollment_reason, agent_version,
                       created_at, last_seen_at, revoked_at, revoked_by, revocation_reason
             "#,
         )
