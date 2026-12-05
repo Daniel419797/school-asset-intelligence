@@ -6,6 +6,8 @@ import type {
   DuplicateInvestigation,
   DuplicateCandidateEvidence,
   DuplicateInvestigationEvent,
+  AuditFindingException,
+  AuditFindingExceptionEvent,
   AuditFindingEvent,
   AuditFindingWorkflow,
   AuditRunDetail,
@@ -18,6 +20,8 @@ type WorkflowMap = Record<string, AuditFindingWorkflow | null>;
 type HistoryMap = Record<string, AuditFindingEvent[]>;
 type DuplicateEvidenceMap = Record<string, DuplicateCandidateEvidence[]>;
 type DuplicateHistoryMap = Record<string, DuplicateInvestigationEvent[]>;
+type ExceptionMap = Record<string, AuditFindingException | null>;
+type ExceptionHistoryMap = Record<string, AuditFindingExceptionEvent[]>;
 
 export default function AuditPage() {
   const [staff, setStaff] = useState<Staff | null>(null);
@@ -44,6 +48,12 @@ export default function AuditPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [filter, setFilter] = useState("all");
+  const [exceptions, setExceptions] = useState<ExceptionMap>({});
+  const [exceptionReasons, setExceptionReasons] = useState<Record<string, string>>({});
+  const [exceptionExpiry, setExceptionExpiry] = useState<Record<string, string>>({});
+  const [exceptionHistory, setExceptionHistory] = useState<ExceptionHistoryMap>({});
+  const [expandedException, setExpandedException] = useState<string | null>(null);
+  const [busyException, setBusyException] = useState<string | null>(null);
 
   const canManage = staff?.role === "administrator" || staff?.role === "inventory_manager";
   const canAcknowledge = staff?.role !== "viewer";
@@ -66,6 +76,16 @@ export default function AuditPage() {
       }
     }));
     setWorkflows(Object.fromEntries(entries));
+    const exceptionEntries = await Promise.all(findings.map(async (finding) => {
+      try {
+        const response = await fetch("/api/audit/exceptions/" + encodeURIComponent(finding.id), { cache: "no-store" });
+        return [finding.id, response.ok ? await response.json() as AuditFindingException | null : null] as const;
+      } catch {
+        return [finding.id, null] as const;
+      }
+    }));
+    setExceptions(Object.fromEntries(exceptionEntries));
+
     const duplicateEntries = await Promise.all(findings
       .filter((finding) => finding.finding_type === "possible_duplicate_hostname" || finding.finding_type === "similar_hardware_profile")
       .map(async (finding) => {
@@ -224,6 +244,50 @@ export default function AuditPage() {
       unit += 1;
     }
     return value.toFixed(1) + " " + units[unit];
+  }
+
+  async function saveException(finding: AuditFinding) {
+    const reason = (exceptionReasons[finding.id] ?? "").trim();
+    const expiry = exceptionExpiry[finding.id] ?? "";
+    if (!reason || !expiry) { setError("An exception requires a reason and an expiry date."); return; }
+    const expiresAt = new Date(expiry);
+    if (!Number.isFinite(expiresAt.getTime()) || expiresAt <= new Date()) { setError("Choose an expiry date and time in the future."); return; }
+    setBusyException(finding.id); setError(""); setNotice("");
+    try {
+      const response = await fetch("/api/audit/exceptions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ finding_key: finding.id, reason, expires_at: expiresAt.toISOString() }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Unable to save audit exception.");
+      setExceptions((current) => ({ ...current, [finding.id]: result as AuditFindingException }));
+      setExceptionReasons((current) => ({ ...current, [finding.id]: "" }));
+      setNotice("Time-bounded exception saved. The underlying finding remains visible.");
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to save audit exception."); }
+    finally { setBusyException(null); }
+  }
+
+  async function revokeException(findingKey: string) {
+    const reason = (exceptionReasons[findingKey] ?? "").trim();
+    if (!reason) { setError("Enter a reason before revoking this exception."); return; }
+    setBusyException(findingKey); setError("");
+    try {
+      const response = await fetch("/api/audit/exceptions/" + encodeURIComponent(findingKey) + "/revoke", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Unable to revoke audit exception.");
+      setExceptions((current) => ({ ...current, [findingKey]: result as AuditFindingException }));
+      setExceptionReasons((current) => ({ ...current, [findingKey]: "" }));
+      setNotice("Audit exception revoked.");
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to revoke audit exception."); }
+    finally { setBusyException(null); }
+  }
+
+  async function toggleExceptionHistory(findingKey: string) {
+    if (expandedException === findingKey) { setExpandedException(null); return; }
+    setExpandedException(findingKey);
+    try {
+      const response = await fetch("/api/audit/exceptions/" + encodeURIComponent(findingKey) + "/history", { cache: "no-store" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Unable to load exception history.");
+      setExceptionHistory((current) => ({ ...current, [findingKey]: result as AuditFindingExceptionEvent[] }));
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to load exception history."); }
   }
 
   async function submitDuplicateReview(finding: AuditFinding) {
@@ -468,7 +532,34 @@ export default function AuditPage() {
                   </div>
                 )}
               </div>
-              <div className="audit-finding-actions">
+              <section className="audit-exception-panel">
+  <strong>Finding exception</strong>
+  {exceptions[finding.id] && (
+    <p className="audit-review-note">
+      {exceptions[finding.id]?.is_active ? "Active until " + new Date(exceptions[finding.id]!.expires_at).toLocaleString() : exceptions[finding.id]?.status === "revoked" ? "Revoked" : "Expired"}
+      {" · "}{exceptions[finding.id]?.reason}
+    </p>
+  )}
+  {canManage && (
+    <div className="audit-review-controls">
+      <label className="audit-reason-label"><span>Exception reason</span><textarea rows={2} maxLength={500} value={exceptionReasons[finding.id] ?? ""} onChange={(event) => setExceptionReasons((current) => ({ ...current, [finding.id]: event.target.value }))} placeholder="Why is this finding temporarily accepted?" /></label>
+      <label className="audit-reason-label"><span>Expiry date and time</span><input type="datetime-local" value={exceptionExpiry[finding.id] ?? ""} onChange={(event) => setExceptionExpiry((current) => ({ ...current, [finding.id]: event.target.value }))} /></label>
+      <div className="audit-review-actions">
+        <button className="secondary-button" disabled={busyException === finding.id} onClick={() => void saveException(finding)}>{exceptions[finding.id] ? "Renew exception" : "Create exception"}</button>
+        {exceptions[finding.id]?.is_active && <button className="secondary-button" disabled={busyException === finding.id} onClick={() => void revokeException(finding.id)}>Revoke exception</button>}
+      </div>
+    </div>
+  )}
+  <button className="audit-history-toggle" onClick={() => void toggleExceptionHistory(finding.id)}>{expandedException === finding.id ? "Hide exception history" : "View exception history"}</button>
+  {expandedException === finding.id && (
+    <div className="audit-history-list">
+      {(exceptionHistory[finding.id] ?? []).length === 0 ? <p>No exception events recorded.</p> : exceptionHistory[finding.id].map((event) => (
+        <div key={event.id}><strong>{event.action}</strong><time>{new Date(event.recorded_at).toLocaleString()}</time><p>{event.reason}</p><small>Staff ID: {event.actor_staff_id}{event.expires_at ? " · Expires: " + new Date(event.expires_at).toLocaleString() : ""}</small></div>
+      ))}
+    </div>
+  )}
+</section>
+<div className="audit-finding-actions">
                 {finding.asset_id && <a className="secondary-button" href={"/?assetId=" + finding.asset_id}>Open asset</a>}
                 {finding.agent_ids.map((agentId) => <a className="secondary-button" key={agentId} href={"/?agentId=" + agentId}>Review agent</a>)}
               </div>
