@@ -27,6 +27,7 @@ The agent refuses plain HTTP to non-loopback hosts by default. For an isolated t
 ## Commands
 
 - `sai-scanner provision` — securely prompt for the one-time token and protect it with Windows DPAPI.
+- `sai-scanner provision-stdin` — accept a one-time token through standard input for non-interactive, encrypted PowerShell Remoting deployment; the token is not accepted as a command-line argument.
 - `sai-scanner scan` — collect one local observation, persist it, then attempt synchronization.
 - `sai-scanner sync` — deliver all queued observations.
 - `sai-scanner run` — scan and synchronize every six hours while the process remains running.
@@ -54,3 +55,24 @@ The agent reports observations as untrusted discovery evidence. It never creates
 For a temporary isolated test LAN without TLS, pass `-AllowInsecureLan`. This permits bearer tokens to traverse the network in clear text and is not suitable for production. The installer does not require a USB drive; the executable can be read from a school LAN share. A managed remote deployment mechanism (Group Policy or authenticated PowerShell Remoting) is still needed to install on many laptops without visiting each machine.
 
 To remove the scanner, run `scripts\\Uninstall-SaiScanner.ps1` from an elevated PowerShell session. It removes the scheduled task, executable, and local DPAPI credential. The local outbox is preserved unless `-PurgeLocalData` is explicitly supplied. Revoke the agent in the server administrator console as a separate step.
+
+
+## Bulk deployment over the school LAN
+
+The Agent Fleet page supports atomic enrollment of up to 100 devices and downloads a one-time credential CSV. Its ComputerName column is populated from the agent name, so use the Windows computer name when enrolling each device.
+
+Prerequisites:
+- PowerShell Remoting / WinRM enabled on each target laptop.
+- The deployment account has local administrator rights on those laptops.
+- The deployment workstation can reach each laptop over the school LAN.
+- The scanner executable is built for Windows and available on the deployment workstation.
+
+Run from an elevated PowerShell session:
+
+~~~powershell
+.\scripts\Deploy-SaiScanner.ps1 -CredentialsCsv .\sai-agent-enrollment.csv -PackagePath .\target\release\sai-scanner.exe -ServerUrl https://inventory.school.local
+~~~
+
+For an isolated test LAN without TLS, add -AllowInsecureLan. This sends bearer tokens over clear-text HTTP and is not suitable for production. Add -RemoveCredentialCsv to remove the local one-time credential CSV after every device succeeds. Failed devices are reported individually so the CSV can be retained securely for retries.
+
+The deployment script copies the executable through authenticated PowerShell Remoting, provisions each token through standard input, stores it with machine-scoped DPAPI, applies restrictive local ACLs, and registers a six-hour SYSTEM scheduled task. No USB drive is required.
