@@ -1,0 +1,204 @@
+use std::{env, error::Error, path::PathBuf, time::Duration};
+
+use chrono::Utc;
+use reqwest::{Client, StatusCode};
+use rusqlite::{params, Connection};
+use serde::{Deserialize, Serialize};
+use sysinfo::{Disks, System};
+use uuid::Uuid;
+
+type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Observation {
+    idempotency_key: Uuid,
+    observed_at: chrono::DateTime<Utc>,
+    hostname: String,
+    manufacturer: Option<String>,
+    model: Option<String>,
+    os_name: Option<String>,
+    os_version: Option<String>,
+    cpu_name: Option<String>,
+    memory_bytes: i64,
+    storage_bytes: i64,
+}
+
+#[derive(Debug, Deserialize)]
+struct ScanRun { id: Uuid }
+
+#[derive(Debug, Deserialize)]
+struct BatchResult {
+    accepted: usize,
+    duplicates: usize,
+    rejected: usize,
+    rejections: Vec<Rejection>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Rejection {
+    idempotency_key: Uuid,
+    reason: String,
+}
+
+fn state_path() -> PathBuf {
+    env::var_os("SAI_AGENT_STATE_DB")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("sai-agent.db"))
+}
+
+fn open_queue() -> Result<Connection> {
+    let connection = Connection::open(state_path())?;
+    connection.execute_batch(
+        "PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = FULL;
+         CREATE TABLE IF NOT EXISTS observation_queue (
+             idempotency_key TEXT PRIMARY KEY NOT NULL,
+             payload TEXT NOT NULL,
+             state TEXT NOT NULL DEFAULT 'pending',
+             last_error TEXT,
+             queued_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+         );
+         CREATE INDEX IF NOT EXISTS idx_observation_queue_state
+             ON observation_queue(state, queued_at);",
+    )?;
+    Ok(connection)
+}
+
+fn collect_observation() -> Result<Observation> {
+    let mut system = System::new_all();
+    system.refresh_all();
+
+    let disks = Disks::new_with_refreshed_list();
+    let storage_bytes = disks.iter()
+        .map(|disk| disk.total_space() as i64)
+        .fold(0_i64, i64::saturating_add);
+    let memory_bytes = system.total_memory() as i64;
+    if memory_bytes <= 0 {
+        return Err("scanner could not determine physical memory".into());
+    }
+
+    let hostname = System::host_name().unwrap_or_else(|| "unknown-host".to_owned());
+    let cpu_name = system.cpus().first().map(|cpu| cpu.brand().trim().to_owned());
+
+    Ok(Observation {
+        idempotency_key: Uuid::new_v4(),
+        observed_at: Utc::now(),
+        hostname,
+        manufacturer: None,
+        model: None,
+        os_name: System::name(),
+        os_version: System::long_os_version().or_else(System::os_version),
+        cpu_name,
+        memory_bytes,
+        storage_bytes: storage_bytes.max(0),
+    })
+}
+
+fn enqueue(connection: &Connection, observation: &Observation) -> Result<()> {
+    connection.execute(
+        "INSERT OR IGNORE INTO observation_queue (idempotency_key, payload) VALUES (?1, ?2)",
+        params![observation.idempotency_key.to_string(), serde_json::to_string(observation)?],
+    )?;
+    Ok(())
+}
+
+fn pending(connection: &Connection) -> Result<Vec<Observation>> {
+    let mut statement = connection.prepare(
+        "SELECT payload FROM observation_queue WHERE state = 'pending' ORDER BY queued_at ASC LIMIT 100",
+    )?;
+    let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+    let mut observations = Vec::new();
+    for row in rows {
+        observations.push(serde_json::from_str(&row?)?);
+    }
+    Ok(observations)
+}
+
+fn acknowledge(connection: &Connection, result: &BatchResult) -> Result<()> {
+    for rejection in &result.rejections {
+        connection.execute(
+            "UPDATE observation_queue SET state = 'rejected', last_error = ?2 WHERE idempotency_key = ?1",
+            params![rejection.idempotency_key.to_string(), rejection.reason],
+        )?;
+    }
+    let rejected = result.rejections.iter()
+        .map(|item| item.idempotency_key.to_string())
+        .collect::<Vec<_>>();
+    let transaction = connection.unchecked_transaction()?;
+    {
+        let mut delete = transaction.prepare(
+            "DELETE FROM observation_queue WHERE state = 'pending' AND idempotency_key = ?1",
+        )?;
+        let mut statement = transaction.prepare(
+            "SELECT idempotency_key FROM observation_queue WHERE state = 'pending' ORDER BY queued_at ASC LIMIT ?1",
+        )?;
+        let keys = statement.query_map([100_i64], |row| row.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        for key in keys {
+            if !rejected.contains(&key) {
+                delete.execute([key])?;
+            }
+        }
+    }
+    transaction.commit()?;
+    Ok(())
+}
+
+async fn run_scan() -> Result<()> {
+    let base_url = env::var("SAI_SERVER_URL")
+        .unwrap_or_else(|_| "http://127.0.0.1:8080".to_owned())
+        .trim_end_matches('/').to_owned();
+    let token = env::var("SAI_AGENT_TOKEN")
+        .map_err(|_| "SAI_AGENT_TOKEN must contain the enrollment token")?;
+    let client = Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(30))
+        .build()?;
+
+    let connection = open_queue()?;
+    let observation = collect_observation()?;
+    enqueue(&connection, &observation)?;
+
+    let start = client.post(format!("{base_url}/api/v1/agent/scans"))
+        .bearer_auth(&token)
+        .json(&serde_json::json!({
+            "external_run_id": Uuid::new_v4(),
+            "started_at": Utc::now()
+        }))
+        .send().await?;
+    if start.status() != StatusCode::OK {
+        return Err(format!("server rejected scan start: HTTP {}", start.status()).into());
+    }
+    let scan: ScanRun = start.json().await?;
+
+    let batch = pending(&connection)?;
+    if !batch.is_empty() {
+        let response = client.post(format!("{base_url}/api/v1/agent/scans/{}/observations", scan.id))
+            .bearer_auth(&token)
+            .json(&serde_json::json!({ "observations": batch }))
+            .send().await?;
+        if !response.status().is_success() {
+            return Err(format!("observation upload failed: HTTP {}", response.status()).into());
+        }
+        let result: BatchResult = response.json().await?;
+        acknowledge(&connection, &result)?;
+        println!("Upload complete: {} accepted, {} duplicates, {} rejected",
+            result.accepted, result.duplicates, result.rejected);
+    }
+
+    let completed = client.post(format!("{base_url}/api/v1/agent/scans/{}/complete", scan.id))
+        .bearer_auth(&token).send().await?;
+    if !completed.status().is_success() {
+        return Err(format!("scan completion failed: HTTP {}", completed.status()).into());
+    }
+    println!("Scan {} completed for {}", scan.id, observation.hostname);
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() {
+    if let Err(error) = run_scan().await {
+        eprintln!("sai-agent: {error}");
+        std::process::exit(1);
+    }
+}
