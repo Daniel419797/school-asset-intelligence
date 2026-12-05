@@ -4,7 +4,7 @@ A local-first asset inventory and audit platform for schools and other multi-dev
 
 School Asset Intelligence is being designed to make it possible to discover, identify, track, audit, and report on school-owned devices across a local network. Its first deployment target is a school environment with 100+ Windows laptops, shared staff access, and intermittent access to the person responsible for operating the system.
 
-> **Project status:** Early implementation. The Rust contracts, kernel registry, lifecycle orchestrator, event bus, and initial HTTP host are under active development. The PostgreSQL inventory and staff identity foundations, authenticated inventory API, append-only audit history, and first Device Constellation projection are implemented. The initial Next.js staff dashboard now supports sign-in, asset registration, condition/lifecycle updates, search, grouped map/list views, administrator-only staff account management, and scanner-agent enrollment/revocation. The discovery API accepts idempotent observations and the Constellation displays unmatched devices by assigned department/location. The first Rust scanner binary now collects an allowlisted device snapshot, persists observations in a local SQLite queue, and submits them through the authenticated scan API. A Windows scheduled-task installer is included; scanner credentials are machine-protected with DPAPI and the token/outbox directory is restricted to SYSTEM and local Administrators. Windows-specific manufacturer/model enrichment, uninstall and managed upgrades, reconciliation, QR workflows, audit intelligence, and broad remote deployment remain in progress; this is not production-ready.
+> **Project status:** Active implementation, not production-ready. The Rust workspace now contains the kernel, inventory, identity, discovery, and audit modules; an authenticated Axum API; transactional asset history; one-to-one reason-bearing agent reconciliation; revocable opaque QR credentials; and live audit findings for new, repeated-hostname, never-observed, stale, missing, and damaged records. The Next.js staff dashboard includes the interactive Device Constellation, asset history and editing, PWA shell, printable QR labels, phone-camera QR resolution, audit review, and print-ready PDF / CSV reports. The Windows scanner uses a durable SQLite outbox, idempotent batch submission, machine-scoped DPAPI credentials, and scheduled scans. Administrators can enroll up to 100 devices in one transaction and deploy scanners over the school LAN through authenticated PowerShell Remoting without USB media. Remaining work includes offline mobile edits, in-app camera scanning, persisted audit runs and resolution workflows, richer hardware identity evidence, signed binaries and managed upgrades, backup/restore, security review, and a controlled school pilot.
 
 ## Why this project exists
 
@@ -58,8 +58,8 @@ These are initial choices, subject to validation with working prototypes and dep
 - `docs/engineering/` — module contracts and engineering rules.
 - `docs/security/` — threat model and security requirements.
 - `apps/web/` — Next.js staff dashboard with authenticated Device Constellation and inventory workflows.
-- `crates/` — Rust workspace, shared contracts, kernel, and executable server host.
-- `agents/windows-scanner/` — Rust endpoint scanner, durable SQLite outbox, DPAPI token provisioning, and scheduled-task installer.
+- `crates/` — Rust workspace, shared contracts, kernel, inventory, identity, discovery, audit, and executable server host.
+- `agents/windows-scanner/` — Rust endpoint scanner, durable SQLite outbox, DPAPI token provisioning, single-device installer, LAN bulk deployment, and uninstaller.
 - `deploy/` — planned deployment and operations assets.
 
 Some planned directories and modules remain intentionally absent until their first working components are ready.
