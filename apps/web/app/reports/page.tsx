@@ -16,6 +16,15 @@ type ReportSchedule = {
   last_run_at: string | null;
 };
 
+type ReportExportEvent = {
+  id: string;
+  actor_staff_id: string;
+  export_type: string;
+  record_count: number;
+  filters: Record<string, unknown>;
+  recorded_at: string;
+};
+
 type ArchiveAccessEvent = {
   id: string;
   report_run_id: string;
@@ -74,6 +83,7 @@ export default function ReportsPage() {
   const [reportSchedules, setReportSchedules] = useState<ReportSchedule[]>([]);
   const [scheduledRuns, setScheduledRuns] = useState<ScheduledReportRun[]>([]);
   const [archiveAccess, setArchiveAccess] = useState<ArchiveAccessEvent[]>([]);
+  const [exportHistory, setExportHistory] = useState<ReportExportEvent[]>([]);
   const [scheduleName, setScheduleName] = useState("Weekly management report");
   const [scheduleInterval, setScheduleInterval] = useState(10080);
   const [scheduleBusy, setScheduleBusy] = useState(false);
@@ -136,24 +146,31 @@ export default function ReportsPage() {
     let active = true;
     const refreshSchedules = async () => {
       try {
-        const accessRequest = staff.role === "administrator" || staff.role === "inventory_manager"
+        const isManager = staff.role === "administrator" || staff.role === "inventory_manager";
+        const accessRequest = isManager
           ? fetch("/api/reports/archive-access?limit=50", { cache: "no-store" })
           : Promise.resolve(null);
-        const [scheduleResponse, runResponse, accessResponse] = await Promise.all([
+        const exportRequest = isManager
+          ? fetch("/api/reports/exports?limit=50", { cache: "no-store" })
+          : Promise.resolve(null);
+        const [scheduleResponse, runResponse, accessResponse, exportResponse] = await Promise.all([
           fetch("/api/reports/schedules", { cache: "no-store" }),
           fetch("/api/reports/scheduled-runs?limit=50", { cache: "no-store" }),
           accessRequest,
+          exportRequest,
         ]);
-        if (!scheduleResponse.ok || !runResponse.ok || (accessResponse && !accessResponse.ok)) throw new Error("Unable to load scheduled report history.");
-        const [schedules, runs, accessEvents] = await Promise.all([
+        if (!scheduleResponse.ok || !runResponse.ok || (accessResponse && !accessResponse.ok) || (exportResponse && !exportResponse.ok)) throw new Error("Unable to load scheduled report history.");
+        const [schedules, runs, accessEvents, exports] = await Promise.all([
           scheduleResponse.json() as Promise<ReportSchedule[]>,
           runResponse.json() as Promise<ScheduledReportRun[]>,
           accessResponse ? accessResponse.json() as Promise<ArchiveAccessEvent[]> : Promise.resolve([]),
+          exportResponse ? exportResponse.json() as Promise<ReportExportEvent[]> : Promise.resolve([]),
         ]);
         if (active) {
           setReportSchedules(schedules);
           setScheduledRuns(runs);
           setArchiveAccess(accessEvents);
+          setExportHistory(exports);
         }
       } catch (caught) {
         if (active) setScheduleError(caught instanceof Error ? caught.message : "Unable to load scheduled reports.");
@@ -492,6 +509,12 @@ export default function ReportsPage() {
               </table></div>
               {archiveAccess.length === 0 && <p>No archived report retrievals have been recorded.</p>}
             </>}
+              <h3>Export audit history</h3>
+              <div className="report-table-wrap"><table className="report-table">
+                <thead><tr><th>Exported</th><th>Staff account ID</th><th>Export type</th><th>Records</th><th>Recorded scope</th></tr></thead>
+                <tbody>{exportHistory.map((event) => <tr key={event.id}><td>{new Date(event.recorded_at).toLocaleString()}</td><td>{event.actor_staff_id}</td><td>{event.export_type.replaceAll("_", " ")}</td><td>{event.record_count}</td><td>{String(event.filters.scope ?? "—")}</td></tr>)}</tbody>
+              </table></div>
+              {exportHistory.length === 0 && <p>No report exports have been recorded.</p>}
           </section>
 
           <section className="report-section">
