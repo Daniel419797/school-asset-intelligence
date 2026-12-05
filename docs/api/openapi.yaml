@@ -241,6 +241,22 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/ScheduledReportRunSummary" }
+  /api/v1/reports/archive-access:
+    get:
+      summary: List archived report retrieval history (inventory manager or administrator)
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: Immutable archive retrieval events
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ScheduledReportAccessEvent" }
+        "403": { description: Manager role required }
   /api/v1/reports/scheduled-runs/{run_id}:
     get:
       summary: Retrieve an archived scheduled report snapshot
@@ -993,6 +1009,15 @@ components:
         updated_at: { type: string, format: date-time }
         next_run_at: { type: string, format: date-time }
         last_run_at: { type: [string, "null"], format: date-time }
+    ScheduledReportAccessEvent:
+      type: object
+      required: [id, report_run_id, actor_staff_id, action, recorded_at]
+      properties:
+        id: { type: string, format: uuid }
+        report_run_id: { type: string, format: uuid }
+        actor_staff_id: { type: string, format: uuid }
+        action: { type: string, enum: [retrieve] }
+        recorded_at: { type: string, format: date-time }
     ScheduledReportRunSummary:
       type: object
       required: [id, schedule_id, schedule_name, interval_minutes, scheduled_for, status, total_findings, high_findings, medium_findings, low_findings, started_at, completed_at]
