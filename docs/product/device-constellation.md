@@ -41,7 +41,7 @@ A single asset may carry more than one state (for example, stale and condition-f
 - The UI must show when data is stale or when a live scan is incomplete.
 - Visual state changes must be traceable to persisted events or records.
 
-## Current implementation boundary\n\nThe authenticated `GET /api/v1/constellation` projection groups canonical assets and the latest observations from active scanner agents by department and location. Registered nodes carry canonical asset IDs, condition, and lifecycle. Discovery nodes carry hardware/OS facts and remain explicitly unmatched until staff review. Inventory managers can manually reconcile an agent to one canonical asset; the link is one-to-one and link/unlink reasons are retained in immutable history. Linked assets become stale after 24 hours and missing after seven days without a new observation. The Next.js client renders new, online, stale, and missing states, and opens observation history for unmatched candidates. Duplicate detection, persisted audit runs, and automated reconciliation remain future work.\n\n## Acceptance criteria
+## Current implementation boundary\n\nThe authenticated `GET /api/v1/constellation` projection groups canonical assets and the latest observations from active scanner agents by department and location. Registered nodes carry canonical asset IDs, condition, and lifecycle. Discovery nodes carry hardware/OS facts and remain explicitly unmatched until staff review. Inventory managers can manually reconcile an agent to one canonical asset; the link is one-to-one and link/unlink reasons are retained in immutable history. Linked assets become stale after 24 hours and missing after seven days without a new observation. The Next.js client renders new, online, stale, and missing states, and opens observation history for unmatched candidates. Duplicate hostname and similar hardware profile detection, persisted audit runs, reason-bearing review workflows, and duplicate investigations are implemented. Automated asset reconciliation remains intentionally human-controlled.\n\n## Acceptance criteria
 
 - A synthetic dataset groups devices correctly by department, laboratory, and location.
 - A completed audit makes not-observed assets visually distinguishable and exposes last-seen context.
@@ -52,3 +52,8 @@ A single asset may carry more than one state (for example, stale and condition-f
 - Filters and search return the same results as the accessible list view.
 - Stale data, partial scans, and disconnected agents are visually distinguishable.
 - The interface remains usable with at least 120 synthetic assets and supports reduced motion and keyboard operation.
+
+
+## Evidence and reporting shortcuts
+
+The main workspace places a compact evidence navigation strip beneath the inventory metrics. It links the current discovery/missing/stale signals to the audit workspace, unread alerts to the notification inbox, active runs to scan history, and trend/export/archive evidence to management reports. The links are operational routes, not decorative cards.
