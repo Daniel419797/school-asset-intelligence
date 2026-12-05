@@ -109,3 +109,25 @@ export type DiscoveryAgent = {
   revoked_by: string | null;
   revocation_reason: string | null;
 };
+
+export type AuditFinding = {
+  id: string;
+  finding_type: string;
+  severity: "high" | "medium" | "low";
+  title: string;
+  description: string;
+  asset_id: string | null;
+  asset_code: string | null;
+  agent_ids: string[];
+  hostname: string | null;
+  detected_at: string;
+};
+
+export type AuditSummary = {
+  generated_at: string;
+  total_findings: number;
+  high: number;
+  medium: number;
+  low: number;
+  findings: AuditFinding[];
+};
