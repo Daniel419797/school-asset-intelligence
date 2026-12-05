@@ -712,7 +712,7 @@ impl PgDiscoveryRepository {
                    status = CASE
                      WHEN counts.completed + counts.failed = b.expected_agents
                        THEN CASE WHEN counts.failed = 0 THEN 'completed' ELSE 'partial' END
-                     WHEN counts.completed + counts.failed > 0 THEN 'running'
+                     WHEN counts.completed + counts.failed + counts.leased > 0 THEN 'running'
                      ELSE 'queued'
                    END,
                    completed_at = CASE
@@ -723,7 +723,8 @@ impl PgDiscoveryRepository {
                FROM (
                  SELECT batch_id,
                    COUNT(*) FILTER (WHERE status = 'completed')::int AS completed,
-                   COUNT(*) FILTER (WHERE status = 'failed')::int AS failed
+                   COUNT(*) FILTER (WHERE status = 'failed')::int AS failed,
+                   COUNT(*) FILTER (WHERE status = 'leased')::int AS leased
                  FROM discovery_scan_jobs
                  GROUP BY batch_id
                ) counts
