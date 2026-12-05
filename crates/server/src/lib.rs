@@ -14,7 +14,7 @@ use axum::{
 };
 use sai_contracts::{Capability, ModuleId, ModuleManifest};
 use sai_identity::{IdentityError, IssuedSession, PgIdentityRepository, StaffAdminEvent, StaffPrincipal, StaffRole, StaffUserSummary};
-use sai_audit::{AuditError, AuditSummary, PgAuditRepository};
+use sai_audit::{AuditError, AuditRunDetail, AuditRunSummary, AuditSummary, PgAuditRepository};
 use sai_discovery::{AgentAssetLink, AgentEnrollment, AgentEnrollmentInput, AgentLinkEvent, AgentPrincipal, AgentSummary, BatchResult, DeviceObservation, DiscoveryError, LatestAgentObservation, LinkedAgentObservation, ObservationInput, PgDiscoveryRepository, ScanRun};
 use sai_inventory::{ActorKind, Asset, AssetCondition, AssetHistoryEntry, AssetLifecycle, AssetPage, AssetQrEvent, AuditActor, CreateAsset, InventoryError, IssuedQrLabel, PgInventoryRepository};
 use sai_kernel::{
@@ -959,6 +959,53 @@ struct SubmitObservationsRequest {
     observations: Vec<ObservationInput>,
 }
 
+#[derive(Debug, Deserialize)]
+struct AuditRunsQuery {
+    limit: Option<i64>,
+}
+
+async fn create_audit_run(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+) -> Result<(StatusCode, Json<AuditRunDetail>), ApiError> {
+    let _manager = require_inventory_manager(&state, &headers).await?;
+    let repository = state.audit.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "audit service is unavailable",
+    ))?;
+    Ok((StatusCode::CREATED, Json(repository.create_run().await?)))
+}
+
+async fn list_audit_runs(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Query(query): Query<AuditRunsQuery>,
+) -> Result<Json<Vec<AuditRunSummary>>, ApiError> {
+    let _staff = require_staff(&state, &headers).await?;
+    let repository = state.audit.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "audit service is unavailable",
+    ))?;
+    Ok(Json(repository.list_runs(query.limit.unwrap_or(25)).await?))
+}
+
+async fn get_audit_run(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Path(run_id): Path<Uuid>,
+) -> Result<Json<AuditRunDetail>, ApiError> {
+    let _staff = require_staff(&state, &headers).await?;
+    let repository = state.audit.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "audit service is unavailable",
+    ))?;
+    repository
+        .get_run(run_id)
+        .await?
+        .map(Json)
+        .ok_or(ApiError::new(StatusCode::NOT_FOUND, "audit run not found"))
+}
+
 async fn audit_findings(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
@@ -1335,6 +1382,8 @@ fn build_router(state: AppState) -> Router {
         .route("/api/v1/staff/{staff_id}/deactivate", post(deactivate_staff))
         .route("/api/v1/staff/{staff_id}/history", get(staff_history))
         .route("/api/v1/audit/findings", get(audit_findings))
+        .route("/api/v1/audit/runs", get(list_audit_runs).post(create_audit_run))
+        .route("/api/v1/audit/runs/{run_id}", get(get_audit_run))
         .route("/api/v1/agents/batch", post(enroll_agents))
         .route("/api/v1/agents", get(list_agents).post(enroll_agent))
         .route("/api/v1/agents/{agent_id}/revoke", post(revoke_agent))
