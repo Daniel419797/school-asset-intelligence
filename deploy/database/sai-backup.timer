@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily School Asset Intelligence PostgreSQL backup schedule
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 UTC
+RandomizedDelaySec=15m
+Persistent=true
+Unit=sai-backup.service
+
+[Install]
+WantedBy=timers.target
