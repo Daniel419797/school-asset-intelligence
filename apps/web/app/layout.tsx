@@ -5,6 +5,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "School Asset Intelligence",
   description: "Local-first school device inventory and audit workspace.",
+  manifest: "/manifest.webmanifest",
 };
 
 export const viewport: Viewport = {
@@ -16,7 +17,7 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body><ServiceWorkerRegister />{children}</body>
     </html>
   );
 }
