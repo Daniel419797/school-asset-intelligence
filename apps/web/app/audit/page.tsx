@@ -281,7 +281,7 @@ export default function AuditPage() {
                     <div className="audit-review-buttons">
                       {status === "open" && canAcknowledge && <button className="secondary-button" disabled={isBusy} onClick={() => void updateFinding(finding, "acknowledged")}>Acknowledge</button>}
                       {status !== "resolved" && canManage && <button className="primary-button" disabled={isBusy} onClick={() => void updateFinding(finding, "resolved")}>Resolve finding</button>}
-                      {status === "resolved" && canManage && <button className="secondary-button" disabled={isBusy} onClick={() => void updateFinding(finding, "open")}>Reopen</button>}
+                      {status !== "open" && canManage && <button className="secondary-button" disabled={isBusy} onClick={() => void updateFinding(finding, "open")}>Reopen</button>}
                       {isBusy && <span className="muted-copy">Saving…</span>}
                     </div>
                   </div>
