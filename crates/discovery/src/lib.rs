@@ -798,6 +798,23 @@ impl PgDiscoveryRepository {
             ).bind(Uuid::new_v4()).bind(batch_id).bind(agent_id)
              .execute(&mut *tx).await?;
         }
+        sai_sync::append_event(
+            &mut tx,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "scan_batch".into(),
+                aggregate_id: batch_id,
+                event_type: "discovery.scan_batch_created".into(),
+                schema_version: 1,
+                actor_kind: "staff".into(),
+                actor_id: Some(actor_staff_id),
+                causation_id: None,
+                correlation_id: Some(batch_id),
+                payload: serde_json::json!({
+                    "batch": batch,
+                    "selected_agent_ids": agent_ids,
+                }),
+            },
+        ).await?;
         tx.commit().await?;
         Ok(batch)
     }
@@ -894,6 +911,20 @@ impl PgDiscoveryRepository {
         if let Some(job) = &claimed {
             sqlx::query("UPDATE discovery_scan_batches SET status = 'running' WHERE id = $1 AND status = 'queued'")
                 .bind(job.batch_id).execute(&mut *tx).await?;
+            sai_sync::append_event(
+                &mut tx,
+                sai_sync::NewDomainEvent {
+                    aggregate_type: "scan_batch".into(),
+                    aggregate_id: job.batch_id,
+                    event_type: "discovery.scan_job_leased".into(),
+                    schema_version: 1,
+                    actor_kind: "agent".into(),
+                    actor_id: Some(agent_id),
+                    causation_id: Some(job.job_id),
+                    correlation_id: Some(job.batch_id),
+                    payload: serde_json::to_value(job)?,
+                },
+            ).await?;
         }
         tx.commit().await?;
         Ok(claimed)
@@ -939,6 +970,28 @@ impl PgDiscoveryRepository {
                ) counts
                WHERE b.id = counts.batch_id"#
         ).bind(job.batch_id).execute(&mut *tx).await?;
+        sai_sync::append_event(
+            &mut tx,
+            sai_sync::NewDomainEvent {
+                aggregate_type: "scan_batch".into(),
+                aggregate_id: job.batch_id,
+                event_type: if job.status == "completed" {
+                    "discovery.scan_job_completed"
+                } else {
+                    "discovery.scan_job_failed"
+                }.into(),
+                schema_version: 1,
+                actor_kind: "agent".into(),
+                actor_id: Some(agent_id),
+                causation_id: Some(job.id),
+                correlation_id: Some(job.batch_id),
+                payload: serde_json::json!({
+                    "job": job,
+                    "scan_run_id": scan_run_id,
+                    "succeeded": succeeded,
+                }),
+            },
+        ).await?;
         tx.commit().await?;
         Ok(job)
     }
