@@ -206,6 +206,47 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
     .await;
     assert!(invalid_checkpoint.is_err());
 
+    // A checkpoint receipt must contain the hash of its immutable source
+    // envelope. A structurally valid receipt with a corrupt hash must fail closed.
+    let hash_aggregate = Uuid::new_v4();
+    let hash_consumer = format!("sync-hash-test-{}", Uuid::new_v4());
+    let mut tx = pool.begin().await.unwrap();
+    let hash_event = append_event(&mut tx, event(hash_aggregate, 1)).await.unwrap();
+    tx.commit().await.unwrap();
+    sqlx::query(
+        "INSERT INTO sync_consumer_inbox (consumer_name, event_id, aggregate_type, aggregate_id, aggregate_version, payload_hash) VALUES ($1, $2, $3, $4, 1, $5)",
+    )
+    .bind(&hash_consumer)
+    .bind(hash_event.event_id)
+    .bind(&hash_event.aggregate_type)
+    .bind(hash_aggregate)
+    .bind(vec![0_u8; 32])
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO sync_consumer_checkpoints (consumer_name, aggregate_type, aggregate_id, last_version, last_event_id) VALUES ($1, $2, $3, 1, $4)",
+    )
+    .bind(&hash_consumer)
+    .bind(&hash_event.aggregate_type)
+    .bind(hash_aggregate)
+    .bind(hash_event.event_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let corrupt_hash_result = restarted_repository.process_next(&hash_consumer).await;
+    assert!(corrupt_hash_result.is_err());
+    let hash_pending: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM domain_events e LEFT JOIN sync_consumer_inbox i ON i.consumer_name = $1 AND i.event_id = e.event_id WHERE e.aggregate_type = $2 AND e.aggregate_id = $3 AND i.event_id IS NULL",
+    )
+    .bind(&hash_consumer)
+    .bind(&hash_event.aggregate_type)
+    .bind(hash_aggregate)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(hash_pending, 0);
+
     // Simulate a failure after the inbox insert but before checkpoint commit.
     // The transaction must roll back both writes so a later retry is safe.
     let failure_aggregate = Uuid::new_v4();
