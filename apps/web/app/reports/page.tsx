@@ -455,18 +455,31 @@ export default function ReportsPage() {
           {syncStatus.integrity_streams.length > 0 && (
             <div className="report-table-wrap">
               <table className="report-table">
-                <thead><tr><th>Aggregate</th><th>Issue</th><th>Stream version</th><th>Stored events</th><th>Observed range</th></tr></thead>
-                <tbody>{syncStatus.integrity_streams.map((stream) => (
-                  <tr key={stream.aggregate_type + ":" + stream.aggregate_id}>
-                    <td><strong>{stream.aggregate_type}</strong><br /><code>{stream.aggregate_id}</code></td>
-                    <td>{stream.issue}</td>
-                    <td>{stream.current_version ?? "No stream row"}</td>
-                    <td>{stream.event_count}</td>
-                    <td>{stream.first_event_version ?? "—"}–{stream.last_event_version ?? "—"}</td>
-                  </tr>
-                ))}</tbody>
+                <thead><tr><th>Aggregate</th><th>Issue</th><th>Stream version</th><th>Stored events</th><th>Observed range</th><th>Recovery</th></tr></thead>
+                <tbody>{syncStatus.integrity_streams.map((stream) => {
+                  const key = stream.aggregate_type + ":" + stream.aggregate_id;
+                  const safeSequence = stream.event_count > 0 && stream.first_event_version === 1 && stream.last_event_version === stream.event_count;
+                  return (
+                    <tr key={key}>
+                      <td><strong>{stream.aggregate_type}</strong><br /><code>{stream.aggregate_id}</code></td>
+                      <td>{stream.issue}</td>
+                      <td>{stream.current_version ?? "No stream row"}</td>
+                      <td>{stream.event_count}</td>
+                      <td>{stream.first_event_version ?? "—"}–{stream.last_event_version ?? "—"}</td>
+                      <td>{safeSequence ? (
+                        <form onSubmit={(event) => { event.preventDefault(); void recoverSyncStream(stream); }}>
+                          <label className="sr-only" htmlFor={"recovery-" + key}>Reason for repairing {stream.aggregate_type}</label>
+                          <input id={"recovery-" + key} value={recoveryReasons[key] ?? ""} minLength={10} maxLength={1000} onChange={(event) => setRecoveryReasons((current) => ({ ...current, [key]: event.target.value }))} placeholder="Recovery reason (10+ chars)" required />
+                          <button type="submit" disabled={recoveryBusy !== "" || (recoveryReasons[key]?.trim().length ?? 0) < 10}>{recoveryBusy === key ? "Recovering…" : "Repair metadata"}</button>
+                        </form>
+                      ) : <span className="muted-copy">Manual investigation required; event sequence is not contiguous.</span>}</td>
+                    </tr>
+                  );
+                })}</tbody>
               </table>
-              {syncStatus.integrity_issues > syncStatus.integrity_streams.length && (
+              {recoveryError && <p className="form-error" role="alert">{recoveryError}</p>}
+              {recoveryNotice && <p className="muted-copy" role="status">{recoveryNotice}</p>}
+                            {syncStatus.integrity_issues > syncStatus.integrity_streams.length && (
                 <p className="muted-copy">Showing the first {syncStatus.integrity_streams.length} affected streams.</p>
               )}
             </div>
