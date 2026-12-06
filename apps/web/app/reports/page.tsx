@@ -61,6 +61,9 @@ type SyncStatus = {
   aggregate_streams: number;
   consumer_checkpoints: number;
   last_processed_at: string | null;
+  oldest_pending_at: string | null;
+  pending_age_seconds: number | null;
+  stalled: boolean;
 };
 
 async function fetchAllAssets(): Promise<Asset[]> {
@@ -422,7 +425,14 @@ export default function ReportsPage() {
             <div><span>AGGREGATE STREAMS</span><strong>{syncStatus.aggregate_streams}</strong></div>
             <div><span>CONSUMER CHECKPOINTS</span><strong>{syncStatus.consumer_checkpoints}</strong></div>
           </div>
-          <p className="muted-copy">Last processed: {syncStatus.last_processed_at ? new Date(syncStatus.last_processed_at).toLocaleString() : "No events processed yet"} · Refreshes every 15 seconds.</p>
+          <p className={syncStatus.stalled ? "form-error" : "muted-copy"} role={syncStatus.stalled ? "alert" : undefined}>
+            {syncStatus.stalled
+              ? `Processing appears stalled: the oldest pending event is ${Math.floor((syncStatus.pending_age_seconds ?? 0) / 60)}m ${(syncStatus.pending_age_seconds ?? 0) % 60}s old.`
+              : syncStatus.pending_events > 0
+                ? `Oldest pending event: ${syncStatus.oldest_pending_at ? new Date(syncStatus.oldest_pending_at).toLocaleString() : "age unavailable"}.`
+                : "No events are waiting for archive processing."}
+            {" "}Last processed: {syncStatus.last_processed_at ? new Date(syncStatus.last_processed_at).toLocaleString() : "No events processed yet"} · Refreshes every 15 seconds.
+          </p>
         </section>
       )}
       {loading ? <p className="muted-copy no-print">Preparing the report from current inventory data…</p> : (
