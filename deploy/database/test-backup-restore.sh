@@ -10,7 +10,7 @@ set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORK_DIR="$(mktemp -d)"
-RESTORE_DB="sai_restore_test_$_${RANDOM}"
+RESTORE_DB="sai_restore_test_$$_${RANDOM}"
 SOURCE_DB="${SAI_TEST_SOURCE_DATABASE:-sai_backup_test}"
 EXISTING_DB="${RESTORE_DB}_existing"
 BACKUP_FILE=""
