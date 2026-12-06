@@ -168,8 +168,11 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Install Rust formatting tools
-          command: rustup component add rustfmt
+          name: Install Git and Rust formatting tools
+          command: |
+            apt-get update
+            apt-get install -y --no-install-recommends git
+            rustup component add rustfmt
       - run:
           name: Format Rust workspaces and generate reproducible lockfiles
           command: |
