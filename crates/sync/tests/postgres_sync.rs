@@ -119,5 +119,61 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
     assert_eq!(acknowledged, 8);
     assert_eq!(checkpoint, Some(8));
 
+    // Append another contiguous segment, acknowledge its first event, then
+    // recreate the repository and connection pool. The same consumer must
+    // resume at version 10 without replaying version 9 or losing its checkpoint.
+    for sequence in 9..=11 {
+        let mut tx = pool.begin().await.unwrap();
+        append_event(&mut tx, event(aggregate_id, sequence))
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+    let resumed = repository.process_next(&consumer).await.unwrap().unwrap();
+    assert_eq!(resumed.aggregate_version, 9);
+
+    drop(repository);
+    pool.close().await;
+
+    let pool = test_pool().await.expect("PostgreSQL pool after restart");
+    let restarted_repository = PgSyncRepository::from_pool(pool.clone());
+    let resumed = restarted_repository
+        .process_next(&consumer)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(resumed.aggregate_version, 10);
+    let resumed = restarted_repository
+        .process_next(&consumer)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(resumed.aggregate_version, 11);
+    assert!(restarted_repository
+        .process_next(&consumer)
+        .await
+        .unwrap()
+        .is_none());
+
+    let final_checkpoint: Option<i64> = sqlx::query_scalar(
+        "SELECT last_version FROM sync_consumer_checkpoints WHERE consumer_name = $1 AND aggregate_type = 'sync_integration_test' AND aggregate_id = $2",
+    )
+    .bind(&consumer)
+    .bind(aggregate_id)
+    .fetch_optional(&pool)
+    .await
+    .unwrap();
+    let final_receipts: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sync_consumer_inbox WHERE consumer_name = $1 AND aggregate_type = 'sync_integration_test' AND aggregate_id = $2",
+    )
+    .bind(&consumer)
+    .bind(aggregate_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(final_checkpoint, Some(11));
+    assert_eq!(final_receipts, 11);
+
     pool.close().await;
 }
