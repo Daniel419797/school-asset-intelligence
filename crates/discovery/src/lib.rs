@@ -64,7 +64,15 @@ pub struct AgentEnrollment {
     pub agent: AgentSummary,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct AgentEnrollmentInput {
+    pub name: String,
+    pub department: String,
+    pub location: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
 pub struct AgentPrincipal {
     pub id: Uuid,
     pub name: String,

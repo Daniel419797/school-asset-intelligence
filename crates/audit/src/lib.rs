@@ -28,6 +28,8 @@ pub enum AuditError {
     InvalidExceptionInput,
     #[error("invalid report export input")]
     InvalidExportInput,
+    #[error("invalid scheduled report input")]
+    InvalidScheduleInput,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

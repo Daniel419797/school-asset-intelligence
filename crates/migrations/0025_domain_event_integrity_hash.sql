@@ -20,7 +20,7 @@ CREATE FUNCTION domain_event_integrity_hash(
 RETURNS BYTEA
 LANGUAGE SQL
 IMMUTABLE
-AS $
+AS $$
     SELECT digest(
         convert_to(
             jsonb_build_array(
@@ -53,7 +53,8 @@ SET event_hash = domain_event_integrity_hash(
     event_id, aggregate_type, aggregate_id, aggregate_version,
     event_type, schema_version, occurred_at, actor_kind, actor_id,
     causation_id, correlation_id, payload
-);
+)
+WHERE event_hash IS NULL;
 
 ALTER TABLE domain_events
     ALTER COLUMN event_hash SET NOT NULL,

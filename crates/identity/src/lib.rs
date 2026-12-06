@@ -42,6 +42,8 @@ pub enum IdentityError {
     InvalidCredentials,
     #[error("database operation failed: {0}")]
     Database(#[from] sqlx::Error),
+    #[error("database migration failed: {0}")]
+    Migration(#[from] sqlx::migrate::MigrateError),
     #[error("password hashing failed")]
     PasswordHash,
     #[error("audit serialization failed: {0}")]
