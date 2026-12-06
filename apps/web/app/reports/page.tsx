@@ -458,7 +458,8 @@ export default function ReportsPage() {
                 <thead><tr><th>Aggregate</th><th>Issue</th><th>Stream version</th><th>Stored events</th><th>Observed range</th><th>Recovery</th></tr></thead>
                 <tbody>{syncStatus.integrity_streams.map((stream) => {
                   const key = stream.aggregate_type + ":" + stream.aggregate_id;
-                  const safeSequence = stream.event_count > 0 && stream.first_event_version === 1 && stream.last_event_version === stream.event_count;
+                  const safeSequence = stream.issue !== "event_hash_mismatch" && stream.event_count > 0 && stream.first_event_version === 1 && stream.last_event_version === stream.event_count;
+                  const issueLabel = stream.issue === "event_hash_mismatch" ? "Event envelope hash mismatch" : stream.issue === "orphaned_event_stream" ? "Orphaned event stream" : "Stream version mismatch";
                   return (
                     <tr key={key}>
                       <td><strong>{stream.aggregate_type}</strong><br /><code>{stream.aggregate_id}</code></td>
