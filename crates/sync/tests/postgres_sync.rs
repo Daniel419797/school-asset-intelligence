@@ -379,6 +379,31 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
         .await;
     assert!(unsafe_repair.is_err());
 
+    // The total issue count must include every broken stream even though
+    // the API intentionally returns only the first 20 diagnostic records.
+    for _ in 0..21 {
+        let limited_aggregate = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO domain_event_streams (aggregate_type, aggregate_id, current_version) VALUES ('sync_limit_test', $1, 2)",
+        )
+        .bind(limited_aggregate)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO domain_events (event_id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, actor_kind, payload) VALUES ($1, 'sync_limit_test', $2, 2, 'sync.limit_test', 1, 'system', '{}'::jsonb)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(limited_aggregate)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let limited_status = restarted_repository.status(&failure_consumer).await.unwrap();
+    assert!(limited_status.integrity_issues >= 21);
+    assert_eq!(limited_status.integrity_streams.as_array().unwrap().len(), 20);
+    assert!(limited_status.integrity_issues > limited_status.integrity_streams.as_array().unwrap().len() as i64);
+
     let orphan_aggregate = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO domain_events (event_id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, actor_kind, payload) VALUES ($1, 'sync_orphan_test', $2, 1, 'sync.orphan_test', 1, 'system', '{}'::jsonb)",
