@@ -385,6 +385,14 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
     .await
     .unwrap();
     assert_eq!(rolled_back_stream, None);
+    let rolled_back_recovery_events: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM domain_events WHERE event_type = 'sync.stream_metadata_repaired' AND aggregate_type = 'sync.recovery' AND payload->>'target_aggregate_id' = $1",
+    )
+    .bind(repair_aggregate.to_string())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(rolled_back_recovery_events, 0);
     sqlx::query("DROP TRIGGER sai_test_reject_sync_recovery ON domain_events")
         .execute(&pool)
         .await
@@ -414,6 +422,16 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
     .await
     .unwrap();
     assert_eq!(repair_event_actor, Some(recovery_actor));
+    let stale_repair = restarted_repository
+        .repair_stream_metadata(
+            "sync_repair_test",
+            repair_aggregate,
+            None,
+            "Reject a stale expected stream version",
+            recovery_actor,
+        )
+        .await;
+    assert!(stale_repair.is_err());
 
     let unsafe_repair = restarted_repository
         .repair_stream_metadata(
