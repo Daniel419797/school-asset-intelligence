@@ -1,0 +1,10 @@
+.git
+.github
+.circleci
+**/node_modules
+**/.next
+**/target
+.env
+.env.*
+!.env.example
+*.log

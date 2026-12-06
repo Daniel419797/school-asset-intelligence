@@ -1,0 +1,27 @@
+databases:
+  - name: school-asset-intelligence-db
+    databaseName: school_asset_intelligence_db
+    user: school_asset_intelligence_db_user
+    plan: free
+    region: frankfurt
+    postgresMajorVersion: 18
+    ipAllowList: []
+
+services:
+  - type: web
+    name: school-asset-intelligence-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health/ready
+    envVars:
+      - key: SAI_BIND_ADDRESS
+        value: 0.0.0.0:10000
+      - key: SAI_LOG_LEVEL
+        value: info
+      - key: SAI_DATABASE_URL
+        fromDatabase:
+          name: school-asset-intelligence-db
+          property: connectionString
