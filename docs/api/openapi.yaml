@@ -889,6 +889,20 @@ paths:
                   pending_age_seconds: { type: integer, format: int64, nullable: true }
                   stalled: { type: boolean }
                   integrity_issues: { type: integer, format: int64, description: Number of aggregate streams with missing or inconsistent event versions, including events without a stream row. }
+                  integrity_streams:
+                    type: array
+                    description: First 20 affected aggregate streams, with observed event-version metadata.
+                    items:
+                      type: object
+                      required: [aggregate_type, aggregate_id, issue, event_count]
+                      properties:
+                        aggregate_type: { type: string }
+                        aggregate_id: { type: string, format: uuid }
+                        issue: { type: string, enum: [stream_version_mismatch, orphaned_event_stream] }
+                        current_version: { type: integer, format: int64, nullable: true }
+                        event_count: { type: integer, format: int64 }
+                        first_event_version: { type: integer, format: int64, nullable: true }
+                        last_event_version: { type: integer, format: int64, nullable: true }
         "401": { description: Authentication required }
         "403": { description: Inventory management permission required }
         "503": { description: Synchronization service unavailable }
