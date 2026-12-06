@@ -981,6 +981,10 @@ async fn scan_once(config: &Config, connection: &mut Connection, claim_job: bool
 #[tokio::main]
 async fn main() -> Result<()> {
     let command = env::args().nth(1).unwrap_or_else(|| "scan".to_owned());
+    if command == "version" || command == "--version" {
+        println!("sai-scanner {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     if command == "provision" {
         return provision_token();
     }

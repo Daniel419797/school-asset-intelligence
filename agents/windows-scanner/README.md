@@ -55,6 +55,16 @@ The agent reports observations as untrusted discovery evidence. It never creates
 
 For a temporary isolated test LAN without TLS, pass `-AllowInsecureLan`. This permits bearer tokens to traverse the network in clear text and is not suitable for production. When upgrading from the retired `sai-agent`, the installer stops its scheduled task, imports an existing `Agent\agent-state.db` or `agent.db` outbox, and only then unregisters the old task. The legacy database is retained for rollback and manual verification. The installer does not require a USB drive; the executable can be read from a school LAN share. A managed remote deployment mechanism (Group Policy or authenticated PowerShell Remoting) is still needed to install on many laptops without visiting each machine.
 
+### Signed scanner updates
+
+Use `scripts\\Update-SaiScanner.ps1` from an elevated PowerShell session with a release executable signed by the approved SAI code-signing certificate:
+
+```powershell
+.\\scripts\\Update-SaiScanner.ps1 -CandidateExecutable .\\releases\\sai-scanner.exe -ExpectedSignerThumbprint YOUR_40_HEX_CERTIFICATE_THUMBPRINT
+```
+
+The scanner exposes its Cargo package version through `sai-scanner version`; bump the package version for each release. The publisher thumbprint is an explicit deployment input; do not use a thumbprint copied from an untrusted release or commit it as an assumed production identity. The updater rejects invalid signatures, unapproved publishers, unparseable or non-forward versions, and staged/installed SHA-256 mismatches. It stops both scheduled tasks, retains the existing executable as a rollback copy, verifies the replacement, runs an offline local-queue health check, and restarts the tasks. On failure it restores the previous executable and attempts to restart the previous scanner. The updater does not modify the SQLite queue, DPAPI token, or scanner configuration. A signed release and actual Windows execution are still required before production rollout.
+
 To remove the scanner, run `scripts\\Uninstall-SaiScanner.ps1` from an elevated PowerShell session. It removes the scheduled task, executable, and local DPAPI credential. The local outbox is preserved unless `-PurgeLocalData` is explicitly supplied. Revoke the agent in the server administrator console as a separate step.
 
 
