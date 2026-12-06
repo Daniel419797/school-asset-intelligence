@@ -28,7 +28,8 @@ The agent refuses plain HTTP to non-loopback hosts by default. For an isolated t
 
 - `sai-scanner provision` — securely prompt for the one-time token and protect it with Windows DPAPI.
 - `sai-scanner provision-stdin` — accept a one-time token through standard input for non-interactive, encrypted PowerShell Remoting deployment; the token is not accepted as a command-line argument.
-- `sai-scanner scan` — collect one local observation, persist it, then attempt synchronization.
+- `sai-scanner scan` — collect one standalone local observation, persist it, then attempt synchronization.
+- `sai-scanner check-in` — poll for a batch job; collect only when a job is claimed, and synchronize any queued observations.
 - `sai-scanner sync` — deliver all queued observations.
 - `sai-scanner run` — scan and synchronize every six hours while the process remains running.
 
@@ -50,7 +51,7 @@ The agent reports observations as untrusted discovery evidence. It never creates
    .\scripts\Install-SaiScanner.ps1 -PackageSource \\school-server\packages\sai-scanner.exe -ServerUrl https://inventory.school.local
    ```
 
-4. Paste the one-time token when the hidden prompt appears. The installer creates a six-hour Windows Scheduled Task and starts the first scan through a small runtime wrapper. The wrapper reads non-secret server/queue settings from the ACL-protected ProgramData configuration file, so the scheduled process does not depend on stale service environment variables.
+4. Paste the one-time token when the hidden prompt appears. The installer creates two Windows Scheduled Tasks: a 15-minute batch check-in and a six-hour standalone inventory scan. Both use a small runtime wrapper. The wrapper reads non-secret server/queue settings from the ACL-protected ProgramData configuration file, so the scheduled process does not depend on stale service environment variables.
 
 For a temporary isolated test LAN without TLS, pass `-AllowInsecureLan`. This permits bearer tokens to traverse the network in clear text and is not suitable for production. The installer does not require a USB drive; the executable can be read from a school LAN share. A managed remote deployment mechanism (Group Policy or authenticated PowerShell Remoting) is still needed to install on many laptops without visiting each machine.
 
@@ -75,4 +76,4 @@ Run from an elevated PowerShell session:
 
 For an isolated test LAN without TLS, add -AllowInsecureLan. This sends bearer tokens over clear-text HTTP and is not suitable for production. Add -RemoveCredentialCsv to remove the local one-time credential CSV after every device succeeds. Failed devices are reported individually so the CSV can be retained securely for retries.
 
-The deployment script copies the executable through authenticated PowerShell Remoting, provisions each token through standard input, stores it with machine-scoped DPAPI, applies restrictive local ACLs, and registers a six-hour SYSTEM scheduled task that launches the same configuration wrapper. No USB drive is required.
+The deployment script copies the executable through authenticated PowerShell Remoting, provisions each token through standard input, stores it with machine-scoped DPAPI, applies restrictive local ACLs, and registers a 15-minute SYSTEM batch check-in task and a separate six-hour SYSTEM inventory task; both launch the same configuration wrapper. No USB drive is required.

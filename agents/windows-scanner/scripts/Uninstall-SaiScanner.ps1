@@ -14,8 +14,11 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 $installDirectory = Join-Path $env:ProgramFiles "SchoolAssetIntelligence"
 $dataDirectory = Join-Path $env:ProgramData "SchoolAssetIntelligence"
 
-Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
+$taskNames = @($TaskName, "$TaskName-ScheduledScan")
+foreach ($name in $taskNames) {
+    Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
+}
 
 # Remove the local machine-protected credential. Revoke the corresponding
 # server-side agent in the administrator console as a separate operation.

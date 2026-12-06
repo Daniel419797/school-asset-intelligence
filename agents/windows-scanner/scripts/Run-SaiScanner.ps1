@@ -1,3 +1,9 @@
+[CmdletBinding()]
+param(
+    [ValidateSet("check-in", "scan")]
+    [string]$Command = "check-in"
+)
+
 $ErrorActionPreference = "Stop"
 
 $configPath = Join-Path $env:ProgramData "SchoolAssetIntelligence\scanner-config.json"
@@ -17,5 +23,5 @@ if ($config.allow_insecure_lan -eq $true) {
 }
 
 $scanner = Join-Path $PSScriptRoot "sai-scanner.exe"
-& $scanner scan
+& $scanner $Command
 exit $LASTEXITCODE

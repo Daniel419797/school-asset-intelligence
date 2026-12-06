@@ -794,6 +794,10 @@ async fn scan_once(config: &Config, connection: &mut Connection, claim_job: bool
     // when the server has no batch work for this device.
     if claim_job && claimed_job.is_none() {
         println!("No batch job is currently available");
+        // Scheduled check-ins also drain observations collected during outages.
+        if let Err(error) = sync_queue(config, connection).await {
+            eprintln!("Queue sync deferred; local observations are retained: {error:#}");
+        }
         return Ok(());
     }
 
@@ -848,7 +852,8 @@ async fn main() -> Result<()> {
     let mut connection = open_queue(&config.queue_path)?;
 
     match command.as_str() {
-        "scan" => scan_once(&config, &mut connection, true).await?,
+        "scan" => scan_once(&config, &mut connection, false).await?,
+        "check-in" => scan_once(&config, &mut connection, true).await?,
         "sync" => sync_queue(&config, &mut connection).await?,
         "run" => {
             let mut scan_ticks = tokio::time::interval(SCAN_INTERVAL);
@@ -891,7 +896,7 @@ async fn main() -> Result<()> {
                 }
             }
         }
-        _ => bail!("unknown command; use scan, sync, run, or status"),
+        _ => bail!("unknown command; use scan, check-in, sync, run, or status"),
     }
 
     println!("Local queue: {}", config.queue_path.display());

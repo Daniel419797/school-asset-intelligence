@@ -2,7 +2,7 @@
 
 **Status:** Implementation checkpoint — 6 December 2026. Core product workflows are represented in the repository. The next phase is evidence-driven validation in CircleCI, followed by consolidation, deployment hardening, and a controlled school pilot. A checked box means implementation is present; it does not mean the relevant CI job or real-world acceptance test has passed.
 
-**Current validation state:** CircleCI configuration exists at `.circleci/config.yml` with five jobs. A successful full pipeline has not yet been recorded. Keep all validation claims pending until CircleCI provides a completed run and its logs have been reviewed.
+**Current validation state:** The full CircleCI pipeline and Vercel check passed on commit `f925a8b` (6 December 2026): Rust workspace, PostgreSQL integration, scanner checks, Windows GNU cross-check, web checks, and Vercel. A subsequent scanner deployment-scheduling change is being validated and has not yet passed CI. Green CI is not Windows-host or school-LAN acceptance evidence.
 
 **Commit discipline:** Commit complete, reviewable milestones—not individual edits. Group implementation, tests, and documentation for one coherent change. Avoid commit-per-step behaviour.
 
@@ -47,7 +47,7 @@
 
 ## M3 — Windows discovery agent
 
-**Consolidation issue:** Two scanner codebases currently exist (`crates/agent` and `agents/windows-scanner`). Before extending scanner features, select one authoritative implementation, merge unique capabilities, and align packaging, deployment scripts, documentation, and CI around that binary. Do not ship or support two competing scanner distributions.
+**Consolidation issue:** `agents/windows-scanner` is the selected canonical implementation because it provides DPAPI token protection, HTTPS enforcement, durable scan-run history, and the stronger SQLite outbox. `crates/agent` and `deploy/windows/` are legacy and must not be used for new installations. The old updater/rollback workflow and any existing legacy queue migration still require an explicit replacement or retirement decision before deleting the old agent.
 
 
 - [x] Define an initial allowlist of collected hardware attributes (hostname, OS, CPU model, memory, and disk capacity).
@@ -176,16 +176,14 @@ Every milestone must include:
 
 The repository has enough implemented surface area to begin validation now. Run the existing CircleCI pipeline, use failures to identify concrete defects, and fix them in grouped milestones.
 
-### V1 — Run and stabilize CircleCI (current)
+### V1 — Run and stabilize CircleCI
 
-- [ ] Confirm the CircleCI project is connected to this GitHub repository and that the `main` branch is being built.
-- [ ] Trigger the configured `full-validation` workflow on the current repository head.
-- [ ] Review all five jobs: Rust workspace, PostgreSQL synchronization and backup/restore, Windows scanner workspace, Windows GNU cross-check, and Next.js type-check/build.
-- [ ] Record each job as passed, failed, or blocked, with links/log references and the first actionable failure.
-- [ ] Fix failures in grouped commits; rerun the complete workflow after fixes.
-- [ ] Add no GitHub Actions dependency. CircleCI remains the CI system of record.
+- [x] Confirm CircleCI is connected to the repository and builds `main`.
+- [x] Trigger and review a complete five-job `full-validation` workflow on commit `f925a8b`; all five jobs passed and Vercel passed.
+- [ ] Run the complete workflow again after the current scanner deployment-scheduling changes.
+- [x] Keep GitHub Actions out of the delivery path; CircleCI remains the CI system of record.
 
-**Exit gate:** One complete CircleCI run is green on the intended branch, with no skipped required job. This does not replace real Windows or school-LAN acceptance testing.
+**Exit gate:** The current repository head has one complete green CircleCI run, with no skipped required job. This does not replace real Windows or school-LAN acceptance testing.
 
 ### V2 — Inspect and demonstrate the current UI
 
@@ -197,14 +195,18 @@ The repository has enough implemented surface area to begin validation now. Run 
 
 **Exit gate:** The production build succeeds and primary staff workflows can be demonstrated without mock-only UI state.
 
-### V3 — Consolidate the Windows scanner
+### V3 — Consolidate the Windows scanner (current)
 
-- [ ] Compare `crates/agent` and `agents/windows-scanner` feature-by-feature.
-- [ ] Choose one canonical scanner workspace and merge unique hardware enrichment, DPAPI provisioning, durable queue, scan-run history, retry, updater, and bulk-deployment functionality.
-- [ ] Remove duplicate build/deployment paths only after replacement coverage is in place.
-- [ ] Align CircleCI, install/update/uninstall scripts, release documentation, and operator instructions.
+- [x] Compare the two implementations and select `agents/windows-scanner` as canonical.
+- [x] Port batch-job claiming/completion, retry/backoff, queue status, and hardware enrichment parity.
+- [x] Restore independent six-hour scan, 15-minute job check-in, and 60-second in-process queue-sync cadences.
+- [ ] Validate the installer and bulk-deployment scripts' 15-minute batch check-in plus six-hour standalone scan tasks in the next CI run and on a real Windows host.
+- [ ] Port or formally retire the legacy Authenticode updater/rollback workflow.
+- [ ] Decide and document migration handling for existing `crates/agent` SQLite outboxes before deleting the old agent.
+- [ ] Remove duplicate build/deployment paths only after replacement coverage and migration decisions are complete.
+- [ ] Align CircleCI, release artifacts, install/update/uninstall scripts, and operator instructions.
 
-**Exit gate:** One documented scanner artifact is built by CI and is the only supported Windows deployment path.
+**Exit gate:** One documented scanner artifact is built by CI and is the only supported new Windows deployment path; existing legacy installations have a safe migration/retirement procedure.
 
 ### V4 — Production server and security readiness
 

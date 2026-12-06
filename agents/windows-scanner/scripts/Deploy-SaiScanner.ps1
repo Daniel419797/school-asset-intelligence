@@ -129,14 +129,19 @@ $results = foreach ($device in $devices) {
 
             $powershell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
             $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $runnerPath + '"'
-            $action = New-ScheduledTaskAction -Execute $powershell -Argument $arguments
-            $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Hours 6) -RepetitionDuration (New-TimeSpan -Days 3650)
             $taskPrincipal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
             $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -MultipleInstances IgnoreNew
-            Register-ScheduledTask -TaskName $ScheduledTaskName -Action $action -Trigger $trigger -Principal $taskPrincipal -Settings $settings -Force | Out-Null
+            $checkInAction = New-ScheduledTaskAction -Execute $powershell -Argument ($arguments + ' -Command check-in')
+            $checkInTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 15) -RepetitionDuration (New-TimeSpan -Days 3650)
+            Register-ScheduledTask -TaskName $ScheduledTaskName -Action $checkInAction -Trigger $checkInTrigger -Principal $taskPrincipal -Settings $settings -Force | Out-Null
+            $scanTaskName = "$ScheduledTaskName-ScheduledScan"
+            $scanAction = New-ScheduledTaskAction -Execute $powershell -Argument ($arguments + ' -Command scan')
+            $scanTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Hours 6) -RepetitionDuration (New-TimeSpan -Days 3650)
+            Register-ScheduledTask -TaskName $scanTaskName -Action $scanAction -Trigger $scanTrigger -Principal $taskPrincipal -Settings $settings -Force | Out-Null
             Start-ScheduledTask -TaskName $ScheduledTaskName
+            Start-ScheduledTask -TaskName $scanTaskName
 
-            "Installed; scheduled scan every six hours."
+            "Installed; batch check-in every 15 minutes and standalone scan every six hours."
         }
 
         [pscustomobject]@{ ComputerName = $device.ComputerName; Status = "Installed"; Message = [string]$message }

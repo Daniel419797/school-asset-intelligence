@@ -2,7 +2,7 @@
 
 This workspace contains endpoint-side components that run on managed school devices.
 
-- `windows-scanner/` — Windows hardware observation agent with a durable SQLite outbox, idempotent LAN submission, machine-scoped DPAPI token protection, and six-hour Task Scheduler integration.
+- `windows-scanner/` — Windows hardware observation agent with a durable SQLite outbox, idempotent LAN submission, machine-scoped DPAPI token protection, and 15-minute batch check-in and six-hour standalone scan Task Scheduler integration.
 
 The endpoint workspace is separate from the server workspace under `crates/`. Build it with:
 
