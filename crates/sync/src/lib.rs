@@ -59,6 +59,9 @@ pub struct SyncStatus {
     pub aggregate_streams: i64,
     pub consumer_checkpoints: i64,
     pub last_processed_at: Option<DateTime<Utc>>,
+    pub oldest_pending_at: Option<DateTime<Utc>>,
+    pub pending_age_seconds: Option<i64>,
+    pub stalled: bool,
 }
 
 #[derive(Clone)]
@@ -178,7 +181,20 @@ impl PgSyncRepository {
     pub async fn status(&self, consumer_name: &str) -> Result<SyncStatus, SyncError> {
         validate_consumer_name(consumer_name)?;
         Ok(sqlx::query_as::<_, SyncStatus>(
-            r#"SELECT
+            r#"WITH pending AS (
+                 SELECT MIN(e.occurred_at) AS oldest_pending_at
+                 FROM domain_events e
+                 LEFT JOIN sync_consumer_inbox i
+                   ON i.event_id = e.event_id AND i.consumer_name = $1
+                 WHERE i.event_id IS NULL
+               ), lag AS (
+                 SELECT oldest_pending_at,
+                        CASE WHEN oldest_pending_at IS NULL THEN NULL
+                             ELSE GREATEST(0, EXTRACT(EPOCH FROM (clock_timestamp() - oldest_pending_at))::bigint)
+                        END AS pending_age_seconds
+                 FROM pending
+               )
+               SELECT
                  (SELECT COUNT(*) FROM domain_events e
                    LEFT JOIN sync_consumer_inbox i
                      ON i.event_id = e.event_id AND i.consumer_name = $1
@@ -186,7 +202,11 @@ impl PgSyncRepository {
                  (SELECT COUNT(*) FROM sync_consumer_inbox WHERE consumer_name = $1)::bigint AS archived_events,
                  (SELECT COUNT(*) FROM domain_event_streams)::bigint AS aggregate_streams,
                  (SELECT COUNT(*) FROM sync_consumer_checkpoints WHERE consumer_name = $1)::bigint AS consumer_checkpoints,
-                 (SELECT MAX(processed_at) FROM sync_consumer_inbox WHERE consumer_name = $1) AS last_processed_at"#
+                 (SELECT MAX(processed_at) FROM sync_consumer_inbox WHERE consumer_name = $1) AS last_processed_at,
+                 lag.oldest_pending_at,
+                 lag.pending_age_seconds,
+                 COALESCE(lag.pending_age_seconds >= 60, false) AS stalled
+               FROM lag"#
         )
         .bind(consumer_name)
         .fetch_one(&self.pool)
