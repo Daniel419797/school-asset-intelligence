@@ -301,5 +301,26 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
     assert!(status.oldest_pending_at.is_some());
     assert!(status.stalled);
 
+    // Deliberately model a corrupted stream whose first persisted event is
+    // version 2. The status query must expose it instead of reporting only lag.
+    let broken_aggregate = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO domain_event_streams (aggregate_type, aggregate_id, current_version) VALUES ('sync_integrity_test', $1, 2)",
+    )
+    .bind(broken_aggregate)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO domain_events (event_id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, actor_kind, payload) VALUES ($1, 'sync_integrity_test', $2, 2, 'sync.integrity_test', 1, 'system', '{}'::jsonb)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(broken_aggregate)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let integrity_status = restarted_repository.status(&failure_consumer).await.unwrap();
+    assert!(integrity_status.integrity_issues >= 1);
+
     pool.close().await;
 }
