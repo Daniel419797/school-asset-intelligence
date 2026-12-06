@@ -878,7 +878,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [pending_events, archived_events, aggregate_streams, consumer_checkpoints, oldest_pending_at, pending_age_seconds, stalled, integrity_issues]
+                required: [pending_events, archived_events, aggregate_streams, consumer_checkpoints, oldest_pending_at, pending_age_seconds, stalled, integrity_issues, integrity_streams]
                 properties:
                   pending_events: { type: integer, format: int64 }
                   archived_events: { type: integer, format: int64 }
