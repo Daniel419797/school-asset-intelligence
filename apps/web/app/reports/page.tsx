@@ -64,6 +64,7 @@ type SyncStatus = {
   oldest_pending_at: string | null;
   pending_age_seconds: number | null;
   stalled: boolean;
+  integrity_issues: number;
 };
 
 async function fetchAllAssets(): Promise<Asset[]> {
@@ -425,6 +426,11 @@ export default function ReportsPage() {
             <div><span>AGGREGATE STREAMS</span><strong>{syncStatus.aggregate_streams}</strong></div>
             <div><span>CONSUMER CHECKPOINTS</span><strong>{syncStatus.consumer_checkpoints}</strong></div>
           </div>
+          {syncStatus.integrity_issues > 0 && (
+            <p className="form-error" role="alert">
+              {syncStatus.integrity_issues} event stream(s) failed integrity checks. Processing may be blocked by a missing or inconsistent aggregate version. Do not skip events automatically; investigate and repair from an authoritative backup.
+            </p>
+          )}
           <p className={syncStatus.stalled ? "form-error" : "muted-copy"} role={syncStatus.stalled ? "alert" : undefined}>
             {syncStatus.stalled
               ? `Processing appears stalled: the oldest pending event is ${Math.floor((syncStatus.pending_age_seconds ?? 0) / 60)}m ${(syncStatus.pending_age_seconds ?? 0) % 60}s old.`
