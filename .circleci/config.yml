@@ -87,7 +87,6 @@ jobs:
             export SAI_TEST_SOURCE_SERVICE=sai-backup-test
             export SAI_TEST_RESTORE_SERVICE=sai-restore-test
             bash deploy/database/test-backup-restore.sh
-            dropdb --maintenance-db="service=sai-restore-test" sai_backup_test
 
   scanner-checks:
     docker:
