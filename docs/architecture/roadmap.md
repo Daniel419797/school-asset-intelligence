@@ -104,6 +104,7 @@
 - [x] Implement transactional domain-event outbox across inventory, discovery, staff identity, audit workflows, notifications, and reporting write paths.
 - [x] Add immutable consumer inbox receipts, payload-hash deduplication, per-aggregate checkpoints, and a multi-instance-safe local archive consumer.
 - [x] Expose authenticated synchronization backlog status for inventory managers and administrators.
+- [x] Expose oldest pending event age and a 60-second stalled-consumer warning in the API and reporting dashboard.
 - [x] Emit staff bootstrap, creation, role-change, and deactivation events without credentials or session secrets.
 - [x] Emit audit-run, finding-workflow, duplicate-investigation, and exception events in the originating transaction.
 - [x] Emit report-schedule creation/pause/resume and scheduled-archive events in the originating transaction.
