@@ -423,6 +423,46 @@ impl PgSyncRepository {
                   AND s.aggregate_id = e.aggregate_id
                  WHERE s.aggregate_id IS NULL
                  GROUP BY e.aggregate_type, e.aggregate_id
+                 UNION ALL
+                 SELECT e.aggregate_type, e.aggregate_id, s.current_version,
+                        COUNT(*) FILTER (
+                          WHERE e.event_hash <> domain_event_integrity_hash(
+                            e.event_id, e.aggregate_type, e.aggregate_id,
+                            e.aggregate_version, e.event_type, e.schema_version,
+                            e.occurred_at, e.actor_kind, e.actor_id,
+                            e.causation_id, e.correlation_id, e.payload
+                          )
+                        )::bigint AS event_count,
+                        MIN(e.aggregate_version) FILTER (
+                          WHERE e.event_hash <> domain_event_integrity_hash(
+                            e.event_id, e.aggregate_type, e.aggregate_id,
+                            e.aggregate_version, e.event_type, e.schema_version,
+                            e.occurred_at, e.actor_kind, e.actor_id,
+                            e.causation_id, e.correlation_id, e.payload
+                          )
+                        ) AS first_event_version,
+                        MAX(e.aggregate_version) FILTER (
+                          WHERE e.event_hash <> domain_event_integrity_hash(
+                            e.event_id, e.aggregate_type, e.aggregate_id,
+                            e.aggregate_version, e.event_type, e.schema_version,
+                            e.occurred_at, e.actor_kind, e.actor_id,
+                            e.causation_id, e.correlation_id, e.payload
+                          )
+                        ) AS last_event_version,
+                        'event_hash_mismatch'::text AS issue
+                 FROM domain_events e
+                 LEFT JOIN domain_event_streams s
+                   ON s.aggregate_type = e.aggregate_type
+                  AND s.aggregate_id = e.aggregate_id
+                 GROUP BY e.aggregate_type, e.aggregate_id, s.current_version
+                 HAVING COUNT(*) FILTER (
+                   WHERE e.event_hash <> domain_event_integrity_hash(
+                     e.event_id, e.aggregate_type, e.aggregate_id,
+                     e.aggregate_version, e.event_type, e.schema_version,
+                     e.occurred_at, e.actor_kind, e.actor_id,
+                     e.causation_id, e.correlation_id, e.payload
+                   )
+                 ) > 0
                ), integrity AS (
                  SELECT
                    (SELECT COUNT(*) FROM broken_streams)::bigint AS integrity_issues,
