@@ -813,6 +813,7 @@ impl From<IdentityError> for ApiError {
                 Self::new(StatusCode::UNAUTHORIZED, "invalid credentials")
             }
             IdentityError::Database(_)
+            | IdentityError::Migration(_)
             | IdentityError::PasswordHash
             | IdentityError::Serialization(_) => {
                 Self::new(StatusCode::INTERNAL_SERVER_ERROR, "staff operation failed")
@@ -2186,7 +2187,7 @@ async fn update_location(
                 asset_id,
                 &request.location,
                 &request.reason,
-                AuditActor::staff(actor.id),
+                staff_actor(&actor),
                 request.expected_updated_at,
                 request.mutation_id,
             )

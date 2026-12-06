@@ -379,11 +379,34 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    sqlx::query("UPDATE domain_events SET occurred_at = clock_timestamp() - INTERVAL '2 minutes' WHERE event_id = $1")
-        .bind(aged_event.event_id)
-        .execute(&pool)
+    // Temporarily remove the append-only guard so the test can age this event.
+    // The hash trigger remains active and recomputes the integrity digest.
+    let mut age_event_tx = pool.begin().await.unwrap();
+    sqlx::query("DROP TRIGGER domain_events_immutable ON domain_events")
+        .execute(&mut *age_event_tx)
         .await
         .unwrap();
+    sqlx::query(
+        "UPDATE domain_events SET occurred_at = clock_timestamp() - INTERVAL '2 minutes' WHERE event_id = $1",
+    )
+    .bind(aged_event.event_id)
+    .execute(&mut *age_event_tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE domain_events SET event_hash = domain_event_integrity_hash(event_id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, occurred_at, actor_kind, actor_id, causation_id, correlation_id, payload) WHERE event_id = $1",
+    )
+    .bind(aged_event.event_id)
+    .execute(&mut *age_event_tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "CREATE TRIGGER domain_events_immutable BEFORE UPDATE OR DELETE ON domain_events FOR EACH ROW EXECUTE FUNCTION prevent_domain_event_change()",
+    )
+    .execute(&mut *age_event_tx)
+    .await
+    .unwrap();
+    age_event_tx.commit().await.unwrap();
     let status = restarted_repository
         .status(&failure_consumer)
         .await
