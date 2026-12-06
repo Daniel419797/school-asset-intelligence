@@ -137,6 +137,7 @@
 
 - Perform LAN load and reliability tests.
 - [x] Add checksum-verified PostgreSQL custom-format backups, retention, overlap protection, daily systemd scheduling, and non-destructive restore into a new database.
+- [x] Add synthetic PostgreSQL backup/restore integration coverage for successful restore, checksum rejection, and existing-target protection; CircleCI execution evidence is pending.
 - [ ] Perform and record a restore rehearsal; test upgrade/rollback.
 - Review authentication, authorization, secrets, and agent update security.
 - Validate usability with school staff.
