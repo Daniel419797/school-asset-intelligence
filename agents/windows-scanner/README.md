@@ -36,7 +36,7 @@ A failed network request does not discard queued observations. Scan-run UUIDs an
 
 ## Collected fields
 
-Hostname, operating-system name/version, CPU model, total physical memory, and total storage capacity. Manufacturer/model are left empty in this initial cross-platform build. Serial numbers, MAC addresses, hardware UUIDs, user accounts, documents, browser data, screenshots, keystrokes, and network traffic are not collected.
+Hostname, operating-system name/version, CPU model, total physical memory, and total storage capacity. On Windows, manufacturer and model are collected from the read-only `Win32_ComputerSystem` CIM provider when firmware values are usable. Generic placeholders and unavailable values remain unset; non-Windows builds leave these fields unset. Serial numbers, MAC addresses, hardware UUIDs, user accounts, documents, browser data, screenshots, keystrokes, and network traffic are not collected.
 
 The agent reports observations as untrusted discovery evidence. It never creates or changes canonical inventory assets.
 

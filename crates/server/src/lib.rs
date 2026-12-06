@@ -2618,8 +2618,8 @@ mod tests {
             location: location.into(),
             condition: AssetCondition::Good,
             lifecycle: AssetLifecycle::Active,
-            created_at: now.clone(),
-            updated_at: now.clone(),
+            created_at: now,
+            updated_at: now,
         };
 
         let snapshot = build_constellation(

@@ -10,8 +10,61 @@ use chrono::{DateTime, Utc};
 use reqwest::{Client, Url};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
+#[cfg(windows)]
+use std::process::Command;
 use sysinfo::{Disks, System};
 use uuid::Uuid;
+
+#[cfg(windows)]
+#[derive(Debug, Deserialize)]
+struct WindowsSystemIdentity {
+    manufacturer: Option<String>,
+    model: Option<String>,
+}
+
+#[cfg(windows)]
+fn collect_device_identity() -> (Option<String>, Option<String>) {
+    // Static PowerShell command: no user-controlled input is interpolated.
+    let output = Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "$ErrorActionPreference='Stop'; Get-CimInstance -ClassName Win32_ComputerSystem | Select-Object Manufacturer,Model | ConvertTo-Json -Compress",
+        ])
+        .output();
+    let Ok(output) = output else {
+        return (None, None);
+    };
+    if !output.status.success() {
+        return (None, None);
+    }
+    let Ok(identity) = serde_json::from_slice::<WindowsSystemIdentity>(&output.stdout) else {
+        return (None, None);
+    };
+    let clean = |value: Option<String>| {
+        value.and_then(|item| {
+            let item = item.trim().to_owned();
+            if item.is_empty()
+                || item.eq_ignore_ascii_case("system manufacturer")
+                || item.eq_ignore_ascii_case("system product name")
+                || item.eq_ignore_ascii_case("to be filled by o.e.m.")
+                || item.eq_ignore_ascii_case("default string")
+                || item.eq_ignore_ascii_case("not specified")
+            {
+                None
+            } else {
+                Some(item)
+            }
+        })
+    };
+    (clean(identity.manufacturer), clean(identity.model))
+}
+
+#[cfg(not(windows))]
+fn collect_device_identity() -> (Option<String>, Option<String>) {
+    (None, None)
+}
 
 #[cfg(windows)]
 mod token_protection {
@@ -337,6 +390,7 @@ fn collect_local_observation() -> ObservationInput {
         .first()
         .map(|cpu| cpu.brand().trim().to_owned());
 
+    let (manufacturer, model) = collect_device_identity();
     let disks = Disks::new_with_refreshed_list();
     let storage_bytes = disks
         .list()
@@ -350,8 +404,8 @@ fn collect_local_observation() -> ObservationInput {
         idempotency_key: Uuid::new_v4(),
         observed_at: Utc::now(),
         hostname,
-        manufacturer: None,
-        model: None,
+        manufacturer,
+        model,
         os_name,
         os_version,
         cpu_name,
