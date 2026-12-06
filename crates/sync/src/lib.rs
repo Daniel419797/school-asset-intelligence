@@ -62,6 +62,7 @@ pub struct SyncStatus {
     pub oldest_pending_at: Option<DateTime<Utc>>,
     pub pending_age_seconds: Option<i64>,
     pub stalled: bool,
+    pub integrity_issues: i64,
 }
 
 #[derive(Clone)]
@@ -187,6 +188,27 @@ impl PgSyncRepository {
                  LEFT JOIN sync_consumer_inbox i
                    ON i.event_id = e.event_id AND i.consumer_name = $1
                  WHERE i.event_id IS NULL
+               ), integrity AS (
+                 SELECT COUNT(*)::bigint AS integrity_issues
+                 FROM (
+                   SELECT s.aggregate_type, s.aggregate_id
+                   FROM domain_event_streams s
+                   LEFT JOIN domain_events e
+                     ON e.aggregate_type = s.aggregate_type
+                    AND e.aggregate_id = s.aggregate_id
+                   GROUP BY s.aggregate_type, s.aggregate_id, s.current_version
+                   HAVING COUNT(e.event_id) <> s.current_version
+                       OR COALESCE(MIN(e.aggregate_version), 0) <> 1
+                       OR COALESCE(MAX(e.aggregate_version), 0) <> s.current_version
+                   UNION ALL
+                   SELECT e.aggregate_type, e.aggregate_id
+                   FROM domain_events e
+                   LEFT JOIN domain_event_streams s
+                     ON s.aggregate_type = e.aggregate_type
+                    AND s.aggregate_id = e.aggregate_id
+                   WHERE s.aggregate_id IS NULL
+                   GROUP BY e.aggregate_type, e.aggregate_id
+                 ) broken_streams
                ), lag AS (
                  SELECT oldest_pending_at,
                         CASE WHEN oldest_pending_at IS NULL THEN NULL
@@ -205,8 +227,9 @@ impl PgSyncRepository {
                  (SELECT MAX(processed_at) FROM sync_consumer_inbox WHERE consumer_name = $1) AS last_processed_at,
                  lag.oldest_pending_at,
                  lag.pending_age_seconds,
-                 COALESCE(lag.pending_age_seconds >= 60, false) AS stalled
-               FROM lag"#
+                 COALESCE(lag.pending_age_seconds >= 60, false) AS stalled,
+                 integrity.integrity_issues
+               FROM lag CROSS JOIN integrity"#
         )
         .bind(consumer_name)
         .fetch_one(&self.pool)
