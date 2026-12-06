@@ -2036,20 +2036,28 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
         tokio::spawn(async move {
             let mut shutdown = sync_shutdown_rx;
             let mut ticker = tokio::time::interval(std::time::Duration::from_secs(1));
-            loop {
+            'worker: loop {
                 tokio::select! {
                     _ = &mut shutdown => {
-                        info!("domain event consumer stopping after current transaction");
+                        info!("domain event consumer stopped");
                         break;
                     }
                     _ = ticker.tick() => {
                         for _ in 0..100 {
-                            match sync.process_next("local_archive").await {
-                                Ok(Some(_event)) => {}
-                                Ok(None) => break,
-                                Err(error) => {
-                                    warn!(%error, "domain event consumer paused; event remains pending");
-                                    break;
+                            tokio::select! {
+                                _ = &mut shutdown => {
+                                    info!("domain event consumer stopped between transactions");
+                                    break 'worker;
+                                }
+                                result = sync.process_next("local_archive") => {
+                                    match result {
+                                        Ok(Some(_event)) => {}
+                                        Ok(None) => break,
+                                        Err(error) => {
+                                            warn!(%error, "domain event consumer paused; event remains pending");
+                                            break;
+                                        }
+                                    }
                                 }
                             }
                         }
