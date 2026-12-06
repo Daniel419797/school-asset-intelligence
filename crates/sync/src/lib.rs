@@ -52,6 +52,15 @@ pub struct DomainEvent {
     pub payload: serde_json::Value,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StreamRecoveryResult {
+    pub aggregate_type: String,
+    pub aggregate_id: Uuid,
+    pub previous_version: Option<i64>,
+    pub restored_version: i64,
+    pub recovery_event_id: Uuid,
+}
+
 #[derive(Debug, Clone, Serialize, FromRow)]
 pub struct SyncStatus {
     pub pending_events: i64,
@@ -178,6 +187,106 @@ impl PgSyncRepository {
 
         tx.commit().await?;
         Ok(Some(event))
+    }
+
+    /// Rebuild only stream metadata when the immutable event history proves a
+    /// complete sequence from version 1 through N. Event rows and consumer
+    /// receipts are never changed or discarded.
+    pub async fn repair_stream_metadata(
+        &self,
+        aggregate_type: &str,
+        aggregate_id: Uuid,
+        expected_current_version: Option<i64>,
+        reason: &str,
+        actor_id: Uuid,
+    ) -> Result<StreamRecoveryResult, SyncError> {
+        let aggregate_type = aggregate_type.trim();
+        let reason = reason.trim();
+        if aggregate_type.is_empty() || aggregate_type.len() > 80 {
+            return Err(SyncError::Validation("aggregate type must be 1-80 characters".into()));
+        }
+        if reason.len() < 10 || reason.len() > 1000 {
+            return Err(SyncError::Validation("recovery reason must be 10-1000 characters".into()));
+        }
+
+        let mut tx = self.pool.begin().await?;
+        let lock_material = format!("{aggregate_type}:{aggregate_id}");
+        let lock_key = advisory_key(&lock_material);
+        sqlx::query("SELECT pg_advisory_xact_lock($1)")
+            .bind(lock_key)
+            .execute(&mut *tx)
+            .await?;
+
+        let (previous_version, event_count, first_version, last_version): (Option<i64>, i64, Option<i64>, Option<i64>) =
+            sqlx::query_as(
+                r#"SELECT
+                     (SELECT current_version FROM domain_event_streams
+                      WHERE aggregate_type = $1 AND aggregate_id = $2),
+                     COUNT(*)::bigint, MIN(aggregate_version), MAX(aggregate_version)
+                   FROM domain_events
+                   WHERE aggregate_type = $1 AND aggregate_id = $2"#,
+            )
+            .bind(aggregate_type)
+            .bind(aggregate_id)
+            .fetch_one(&mut *tx)
+            .await?;
+
+        if previous_version != expected_current_version {
+            return Err(SyncError::Validation("stream metadata changed since it was inspected; refresh diagnostics before retrying".into()));
+        }
+        let Some(restored_version) = last_version else {
+            return Err(SyncError::Validation("no immutable events exist for this aggregate; automatic metadata recovery is unsafe".into()));
+        };
+        if event_count <= 0 || first_version != Some(1) || restored_version != event_count {
+            return Err(SyncError::Validation("event history contains a version gap or invalid range; automatic metadata recovery is unsafe".into()));
+        }
+        if previous_version == Some(restored_version) {
+            return Err(SyncError::Validation("stream metadata already matches the immutable event history".into()));
+        }
+
+        sqlx::query(
+            r#"INSERT INTO domain_event_streams (aggregate_type, aggregate_id, current_version)
+               VALUES ($1, $2, $3)
+               ON CONFLICT (aggregate_type, aggregate_id)
+               DO UPDATE SET current_version = EXCLUDED.current_version"#,
+        )
+        .bind(aggregate_type)
+        .bind(aggregate_id)
+        .bind(restored_version)
+        .execute(&mut *tx)
+        .await?;
+
+        let recovery_event = append_event(
+            &mut tx,
+            NewDomainEvent {
+                aggregate_type: "sync.recovery".into(),
+                aggregate_id,
+                event_type: "sync.stream_metadata_repaired".into(),
+                schema_version: 1,
+                actor_kind: "staff".into(),
+                actor_id: Some(actor_id),
+                causation_id: None,
+                correlation_id: Some(aggregate_id),
+                payload: serde_json::json!({
+                    "target_aggregate_type": aggregate_type,
+                    "target_aggregate_id": aggregate_id,
+                    "previous_version": previous_version,
+                    "restored_version": restored_version,
+                    "event_count": event_count,
+                    "reason": reason
+                }),
+            },
+        )
+        .await?;
+
+        tx.commit().await?;
+        Ok(StreamRecoveryResult {
+            aggregate_type: aggregate_type.to_string(),
+            aggregate_id,
+            previous_version,
+            restored_version,
+            recovery_event_id: recovery_event.event_id,
+        })
     }
 
     pub async fn status(&self, consumer_name: &str) -> Result<SyncStatus, SyncError> {
