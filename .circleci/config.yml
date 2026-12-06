@@ -33,7 +33,7 @@ jobs:
   sync-postgres-integration:
     docker:
       - image: rust:1.99-slim
-      - image: postgres:16-alpine
+      - image: postgres:17-alpine
         environment:
           POSTGRES_DB: sai_test
           POSTGRES_USER: sai

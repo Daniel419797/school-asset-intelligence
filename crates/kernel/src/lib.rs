@@ -313,11 +313,18 @@ mod tests {
                 manifest("inventory", &[]),
             ])
             .unwrap();
-        let names: Vec<_> = registry
+        let names: Vec<String> = registry
             .startup_order()
-            .iter()
-            .map(|id| id.0.as_str())
+            .into_iter()
+            .map(|id| id.0)
             .collect();
-        assert_eq!(names, vec!["inventory", "audit", "reports"]);
+        assert_eq!(
+            names,
+            vec![
+                "inventory".to_owned(),
+                "audit".to_owned(),
+                "reports".to_owned()
+            ]
+        );
     }
 }
