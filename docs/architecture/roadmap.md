@@ -106,6 +106,7 @@
 - [x] Expose authenticated synchronization backlog status for inventory managers and administrators.
 - [x] Expose oldest pending event age and a 60-second stalled-consumer warning in the API and reporting dashboard.
 - [x] Detect missing/inconsistent aggregate event versions and orphaned event streams; surface integrity warnings without automatically skipping events.
+- [x] Add manager-authorized stream-metadata recovery guarded by contiguous immutable event history, expected-version concurrency checks, and an actor-attributed recovery event.
 - [x] Emit staff bootstrap, creation, role-change, and deactivation events without credentials or session secrets.
 - [x] Emit audit-run, finding-workflow, duplicate-investigation, and exception events in the originating transaction.
 - [x] Emit report-schedule creation/pause/resume and scheduled-archive events in the originating transaction.
