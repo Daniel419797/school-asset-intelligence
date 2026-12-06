@@ -324,21 +324,21 @@ impl PgSyncRepository {
                  WHERE s.aggregate_id IS NULL
                  GROUP BY e.aggregate_type, e.aggregate_id
                ), integrity AS (
-                 SELECT COUNT(*)::bigint AS integrity_issues,
-                        COALESCE(
-                          jsonb_agg(jsonb_build_object(
-                            'aggregate_type', aggregate_type,
-                            'aggregate_id', aggregate_id,
-                            'issue', issue,
-                            'current_version', current_version,
-                            'event_count', event_count,
-                            'first_event_version', first_event_version,
-                            'last_event_version', last_event_version
-                          ) ORDER BY aggregate_type, aggregate_id)
-                          FILTER (WHERE aggregate_type IS NOT NULL),
-                          '[]'::jsonb
-                        ) AS integrity_streams
-                 FROM (SELECT * FROM broken_streams ORDER BY aggregate_type, aggregate_id LIMIT 20) limited_broken_streams
+                 SELECT
+                   (SELECT COUNT(*) FROM broken_streams)::bigint AS integrity_issues,
+                   COALESCE(
+                     (SELECT jsonb_agg(jsonb_build_object(
+                       'aggregate_type', aggregate_type,
+                       'aggregate_id', aggregate_id,
+                       'issue', issue,
+                       'current_version', current_version,
+                       'event_count', event_count,
+                       'first_event_version', first_event_version,
+                       'last_event_version', last_event_version
+                     ) ORDER BY aggregate_type, aggregate_id)
+                      FROM (SELECT * FROM broken_streams ORDER BY aggregate_type, aggregate_id LIMIT 20) limited_broken_streams),
+                     '[]'::jsonb
+                   ) AS integrity_streams
                ), lag AS (
                  SELECT oldest_pending_at,
                         CASE WHEN oldest_pending_at IS NULL THEN NULL
