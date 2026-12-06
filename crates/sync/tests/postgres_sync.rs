@@ -441,7 +441,7 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
     let tampered_aggregate = Uuid::new_v4();
     for version in 1..=2 {
         sqlx::query(
-            "INSERT INTO domain_events (event_id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, actor_kind, payload) VALUES ($1, 'sync_tamper_test', $2, $3, 'sync.tamper_test', 1, 'system', '{}'::jsonb)",
+            "INSERT INTO domain_events (event_id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, actor_kind, payload) VALUES ($1, 'aaa_sync_tamper_test', $2, $3, 'sync.tamper_test', 1, 'system', '{}'::jsonb)",
         )
         .bind(Uuid::new_v4())
         .bind(tampered_aggregate)
@@ -455,7 +455,7 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
         .await
         .unwrap();
     sqlx::query(
-        "UPDATE domain_events SET payload = '{\"tampered\": true}'::jsonb WHERE aggregate_type = 'sync_tamper_test' AND aggregate_id = $1 AND aggregate_version = 2",
+        "UPDATE domain_events SET payload = '{\"tampered\": true}'::jsonb WHERE aggregate_type = 'aaa_sync_tamper_test' AND aggregate_id = $1 AND aggregate_version = 2",
     )
     .bind(tampered_aggregate)
     .execute(&pool)
@@ -467,9 +467,19 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
     .execute(&pool)
     .await
     .unwrap();
+    let tampered_status = restarted_repository.status(&failure_consumer).await.unwrap();
+    assert!(tampered_status.integrity_issues > 0);
+    assert!(tampered_status.integrity_streams.as_array().unwrap().iter().any(|stream| {
+        stream["aggregate_type"] == "aaa_sync_tamper_test"
+            && stream["aggregate_id"] == tampered_aggregate.to_string()
+            && stream["issue"] == "event_hash_mismatch"
+            && stream["event_count"] == 1
+            && stream["first_event_version"] == 2
+            && stream["last_event_version"] == 2
+    }));
     let tampered_recovery = restarted_repository
         .repair_stream_metadata(
-            "sync_tamper_test",
+            "aaa_sync_tamper_test",
             tampered_aggregate,
             None,
             "Reject recovery when an event envelope hash is invalid",
