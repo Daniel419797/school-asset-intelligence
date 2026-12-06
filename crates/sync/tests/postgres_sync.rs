@@ -206,5 +206,76 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
     .await;
     assert!(invalid_checkpoint.is_err());
 
+    // Simulate a failure after the inbox insert but before checkpoint commit.
+    // The transaction must roll back both writes so a later retry is safe.
+    let failure_aggregate = Uuid::new_v4();
+    let failure_consumer = format!("sync-failure-test-{}", Uuid::new_v4());
+    let mut tx = pool.begin().await.unwrap();
+    append_event(&mut tx, event(failure_aggregate, 1))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    sqlx::query(
+        r#"CREATE FUNCTION sai_test_reject_checkpoint_advance()
+           RETURNS TRIGGER AS $
+           BEGIN
+               IF NEW.consumer_name LIKE 'sync-failure-test-%' THEN
+                   RAISE EXCEPTION 'injected checkpoint failure';
+               END IF;
+               RETURN NEW;
+           END;
+           $ LANGUAGE plpgsql"#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        r#"CREATE TRIGGER sai_test_checkpoint_failure
+           BEFORE INSERT OR UPDATE ON sync_consumer_checkpoints
+           FOR EACH ROW EXECUTE FUNCTION sai_test_reject_checkpoint_advance()"#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let failed = restarted_repository
+        .process_next(&failure_consumer)
+        .await;
+    assert!(failed.is_err());
+    let receipts_after_failure: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sync_consumer_inbox WHERE consumer_name = $1",
+    )
+    .bind(&failure_consumer)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let checkpoints_after_failure: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sync_consumer_checkpoints WHERE consumer_name = $1",
+    )
+    .bind(&failure_consumer)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(receipts_after_failure, 0);
+    assert_eq!(checkpoints_after_failure, 0);
+
+    sqlx::query("DROP TRIGGER sai_test_checkpoint_failure ON sync_consumer_checkpoints")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DROP FUNCTION sai_test_reject_checkpoint_advance()")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let recovered = restarted_repository
+        .process_next(&failure_consumer)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(recovered.aggregate_id, failure_aggregate);
+    assert_eq!(recovered.aggregate_version, 1);
+
     pool.close().await;
 }
