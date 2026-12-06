@@ -321,6 +321,16 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
     .unwrap();
     let integrity_status = restarted_repository.status(&failure_consumer).await.unwrap();
     assert!(integrity_status.integrity_issues >= 1);
+    let affected_streams = integrity_status.integrity_streams.as_array().unwrap();
+    assert!(affected_streams.iter().any(|stream| {
+        stream["aggregate_type"] == "sync_integrity_test"
+            && stream["aggregate_id"] == broken_aggregate.to_string()
+            && stream["issue"] == "stream_version_mismatch"
+            && stream["current_version"] == 2
+            && stream["event_count"] == 1
+            && stream["first_event_version"] == 2
+            && stream["last_event_version"] == 2
+    }));
 
     pool.close().await;
 }
