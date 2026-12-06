@@ -479,7 +479,7 @@ export default function ReportsPage() {
               </table>
               {recoveryError && <p className="form-error" role="alert">{recoveryError}</p>}
               {recoveryNotice && <p className="muted-copy" role="status">{recoveryNotice}</p>}
-                            {syncStatus.integrity_issues > syncStatus.integrity_streams.length && (
+              {syncStatus.integrity_issues > syncStatus.integrity_streams.length && (
                 <p className="muted-copy">Showing the first {syncStatus.integrity_streams.length} affected streams.</p>
               )}
             </div>
