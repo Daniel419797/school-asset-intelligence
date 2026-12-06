@@ -824,11 +824,33 @@ impl PgDiscoveryRepository {
         // whose last agent disappeared after its final lease could remain "running"
         // forever if no agent checked in again.
         let mut tx = self.pool.begin().await?;
-        sqlx::query(
+        let expired_jobs = sqlx::query_as::<_, (Uuid, Uuid, Uuid, i32)>(
             r#"UPDATE discovery_scan_jobs
                SET status = 'failed', completed_at = NOW(), lease_expires_at = NULL
-               WHERE status = 'leased' AND lease_expires_at < NOW() AND attempts >= 5"#
-        ).execute(&mut *tx).await?;
+               WHERE status = 'leased' AND lease_expires_at < NOW() AND attempts >= 5
+               RETURNING id, batch_id, agent_id, attempts"#
+        ).fetch_all(&mut *tx).await?;
+        for (job_id, batch_id, agent_id, attempts) in expired_jobs {
+            sai_sync::append_event(
+                &mut tx,
+                sai_sync::NewDomainEvent {
+                    aggregate_type: "scan_batch".into(),
+                    aggregate_id: batch_id,
+                    event_type: "discovery.scan_job_failed".into(),
+                    schema_version: 1,
+                    actor_kind: "system".into(),
+                    actor_id: None,
+                    causation_id: Some(job_id),
+                    correlation_id: Some(batch_id),
+                    payload: serde_json::json!({
+                        "job_id": job_id,
+                        "agent_id": agent_id,
+                        "attempts": attempts,
+                        "failure_reason": "lease_expired_max_attempts",
+                    }),
+                },
+            ).await?;
+        }
 
         sqlx::query(
             r#"UPDATE discovery_scan_batches b
@@ -874,9 +896,30 @@ impl PgDiscoveryRepository {
 
     pub async fn claim_scan_job(&self, agent_id: Uuid) -> Result<Option<ClaimedScanJob>, DiscoveryError> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query(
-            "UPDATE discovery_scan_jobs SET status = 'failed', completed_at = NOW(), lease_expires_at = NULL WHERE agent_id = $1 AND status = 'leased' AND lease_expires_at < NOW() AND attempts >= 5"
-        ).bind(agent_id).execute(&mut *tx).await?;
+        let expired_jobs = sqlx::query_as::<_, (Uuid, Uuid, Uuid, i32)>(
+            "UPDATE discovery_scan_jobs SET status = 'failed', completed_at = NOW(), lease_expires_at = NULL WHERE agent_id = $1 AND status = 'leased' AND lease_expires_at < NOW() AND attempts >= 5 RETURNING id, batch_id, agent_id, attempts"
+        ).bind(agent_id).fetch_all(&mut *tx).await?;
+        for (job_id, batch_id, expired_agent_id, attempts) in expired_jobs {
+            sai_sync::append_event(
+                &mut tx,
+                sai_sync::NewDomainEvent {
+                    aggregate_type: "scan_batch".into(),
+                    aggregate_id: batch_id,
+                    event_type: "discovery.scan_job_failed".into(),
+                    schema_version: 1,
+                    actor_kind: "system".into(),
+                    actor_id: None,
+                    causation_id: Some(job_id),
+                    correlation_id: Some(batch_id),
+                    payload: serde_json::json!({
+                        "job_id": job_id,
+                        "agent_id": expired_agent_id,
+                        "attempts": attempts,
+                        "failure_reason": "lease_expired_max_attempts",
+                    }),
+                },
+            ).await?;
+        }
         sqlx::query(
             r#"UPDATE discovery_scan_batches b
                SET completed_agents = counts.completed, failed_agents = counts.failed,
