@@ -21,7 +21,7 @@ use sai_kernel::{
     module::{KernelModule, ModuleError, ModuleHealth, ModuleState},
     ModuleOrchestrator,
 };
-use sai_sync::{PgSyncRepository, SyncStatus};
+use sai_sync::{PgSyncRepository, SyncStatus, StreamRecoveryResult};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{collections::BTreeMap, env, time::{SystemTime, UNIX_EPOCH}};
@@ -375,6 +375,44 @@ async fn sync_status(
     repository.status("local_archive").await
         .map(Json)
         .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "synchronization status unavailable"))
+}
+
+#[derive(Debug, Deserialize)]
+struct SyncStreamRecoveryRequest {
+    aggregate_type: String,
+    aggregate_id: Uuid,
+    expected_current_version: Option<i64>,
+    reason: String,
+}
+
+async fn recover_sync_stream(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(request): Json<SyncStreamRecoveryRequest>,
+) -> Result<Json<StreamRecoveryResult>, ApiError> {
+    let manager = require_inventory_manager(&state, &headers).await?;
+    let repository = state.sync.as_ref().ok_or(ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "synchronization service is unavailable",
+    ))?;
+    repository
+        .repair_stream_metadata(
+            &request.aggregate_type,
+            request.aggregate_id,
+            request.expected_current_version,
+            &request.reason,
+            manager.id,
+        )
+        .await
+        .map(Json)
+        .map_err(|error| {
+            let message = error.to_string();
+            if message.starts_with("invalid synchronization input:") {
+                ApiError::new(StatusCode::CONFLICT, "stream cannot be safely recovered; refresh diagnostics and inspect the event history")
+            } else {
+                ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "synchronization recovery failed")
+            }
+        })
 }
 
 async fn metrics(State(state): State<AppState>) -> (
@@ -1921,6 +1959,7 @@ fn build_router(state: AppState) -> Router {
         .route("/metrics", get(metrics))
         .route("/api/v1/system/modules", get(list_modules))
         .route("/api/v1/sync/status", get(sync_status))
+        .route("/api/v1/sync/recover-stream", axum::routing::post(recover_sync_stream))
         .with_state(state)
 }
 
