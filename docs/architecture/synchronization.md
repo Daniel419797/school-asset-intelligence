@@ -100,9 +100,14 @@ Implemented:
 - Durable consumer inbox receipts, payload hashes, per-aggregate checkpoints, and a multi-instance-safe local archive worker.
 - Authenticated synchronization backlog/status endpoint.
 
+Test coverage added (CircleCI execution pending):
+- PostgreSQL integration test for transactional outbox rollback.
+- Concurrent writers allocating gap-free aggregate versions.
+- Competing server consumers sharing an inbox/checkpoint without duplicate acknowledgement.
+
 Not yet implemented:
 - Remote synchronization endpoint or multi-site replication.
-- Automated outage/reconnect, duplicate-delivery, and partial-failure integration tests.
+- End-to-end client outage/reconnect and partial-failure integration tests.
 
 
 The current system is a single-authority LAN application with resilient client queues, not a distributed multi-master platform.
