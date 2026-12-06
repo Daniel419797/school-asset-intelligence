@@ -10,7 +10,8 @@ set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORK_DIR="$(mktemp -d)"
-RESTORE_DB="sai_restore_test_$$_${RANDOM}"
+RESTORE_DB="sai_restore_test_$_${RANDOM}"
+SOURCE_DB="${SAI_TEST_SOURCE_DATABASE:-sai_backup_test}"
 EXISTING_DB="${RESTORE_DB}_existing"
 BACKUP_FILE=""
 cleanup() {
@@ -19,6 +20,7 @@ cleanup() {
   fi
   dropdb --maintenance-db="service=$SAI_TEST_RESTORE_SERVICE" --if-exists "$RESTORE_DB" >/dev/null 2>&1 || true
   dropdb --maintenance-db="service=$SAI_TEST_RESTORE_SERVICE" --if-exists "$EXISTING_DB" >/dev/null 2>&1 || true
+  dropdb --maintenance-db="service=$SAI_TEST_RESTORE_SERVICE" --if-exists "$SOURCE_DB" >/dev/null 2>&1 || true
   rm -rf "$WORK_DIR"
 }
 trap cleanup EXIT
