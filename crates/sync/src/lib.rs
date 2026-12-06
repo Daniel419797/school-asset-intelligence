@@ -63,6 +63,7 @@ pub struct SyncStatus {
     pub pending_age_seconds: Option<i64>,
     pub stalled: bool,
     pub integrity_issues: i64,
+    pub integrity_streams: serde_json::Value,
 }
 
 #[derive(Clone)]
@@ -188,27 +189,47 @@ impl PgSyncRepository {
                  LEFT JOIN sync_consumer_inbox i
                    ON i.event_id = e.event_id AND i.consumer_name = $1
                  WHERE i.event_id IS NULL
+               ), broken_streams AS (
+                 SELECT s.aggregate_type, s.aggregate_id, s.current_version,
+                        COUNT(e.event_id)::bigint AS event_count,
+                        MIN(e.aggregate_version) AS first_event_version,
+                        MAX(e.aggregate_version) AS last_event_version,
+                        'stream_version_mismatch'::text AS issue
+                 FROM domain_event_streams s
+                 LEFT JOIN domain_events e
+                   ON e.aggregate_type = s.aggregate_type
+                  AND e.aggregate_id = s.aggregate_id
+                 GROUP BY s.aggregate_type, s.aggregate_id, s.current_version
+                 HAVING COUNT(e.event_id) <> s.current_version
+                     OR COALESCE(MIN(e.aggregate_version), 0) <> 1
+                     OR COALESCE(MAX(e.aggregate_version), 0) <> s.current_version
+                 UNION ALL
+                 SELECT e.aggregate_type, e.aggregate_id, NULL::bigint,
+                        COUNT(e.event_id)::bigint,
+                        MIN(e.aggregate_version), MAX(e.aggregate_version),
+                        'orphaned_event_stream'::text
+                 FROM domain_events e
+                 LEFT JOIN domain_event_streams s
+                   ON s.aggregate_type = e.aggregate_type
+                  AND s.aggregate_id = e.aggregate_id
+                 WHERE s.aggregate_id IS NULL
+                 GROUP BY e.aggregate_type, e.aggregate_id
                ), integrity AS (
-                 SELECT COUNT(*)::bigint AS integrity_issues
-                 FROM (
-                   SELECT s.aggregate_type, s.aggregate_id
-                   FROM domain_event_streams s
-                   LEFT JOIN domain_events e
-                     ON e.aggregate_type = s.aggregate_type
-                    AND e.aggregate_id = s.aggregate_id
-                   GROUP BY s.aggregate_type, s.aggregate_id, s.current_version
-                   HAVING COUNT(e.event_id) <> s.current_version
-                       OR COALESCE(MIN(e.aggregate_version), 0) <> 1
-                       OR COALESCE(MAX(e.aggregate_version), 0) <> s.current_version
-                   UNION ALL
-                   SELECT e.aggregate_type, e.aggregate_id
-                   FROM domain_events e
-                   LEFT JOIN domain_event_streams s
-                     ON s.aggregate_type = e.aggregate_type
-                    AND s.aggregate_id = e.aggregate_id
-                   WHERE s.aggregate_id IS NULL
-                   GROUP BY e.aggregate_type, e.aggregate_id
-                 ) broken_streams
+                 SELECT COUNT(*)::bigint AS integrity_issues,
+                        COALESCE(
+                          jsonb_agg(jsonb_build_object(
+                            'aggregate_type', aggregate_type,
+                            'aggregate_id', aggregate_id,
+                            'issue', issue,
+                            'current_version', current_version,
+                            'event_count', event_count,
+                            'first_event_version', first_event_version,
+                            'last_event_version', last_event_version
+                          ) ORDER BY aggregate_type, aggregate_id)
+                          FILTER (WHERE aggregate_type IS NOT NULL),
+                          '[]'::jsonb
+                        ) AS integrity_streams
+                 FROM (SELECT * FROM broken_streams ORDER BY aggregate_type, aggregate_id LIMIT 20) limited_broken_streams
                ), lag AS (
                  SELECT oldest_pending_at,
                         CASE WHEN oldest_pending_at IS NULL THEN NULL
@@ -228,7 +249,8 @@ impl PgSyncRepository {
                  lag.oldest_pending_at,
                  lag.pending_age_seconds,
                  COALESCE(lag.pending_age_seconds >= 60, false) AS stalled,
-                 integrity.integrity_issues
+                 integrity.integrity_issues,
+                 integrity.integrity_streams
                FROM lag CROSS JOIN integrity"#
         )
         .bind(consumer_name)
