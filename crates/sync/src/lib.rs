@@ -316,6 +316,30 @@ impl PgSyncRepository {
         if event_count <= 0 || first_version != Some(1) || restored_version != event_count {
             return Err(SyncError::Validation("event history contains a version gap or invalid range; automatic metadata recovery is unsafe".into()));
         }
+
+        // Contiguous version numbers are not sufficient proof of integrity:
+        // verify every persisted envelope against its database-computed hash
+        // before using the history to reconstruct stream metadata.
+        let hash_mismatches: i64 = sqlx::query_scalar(
+            r#"SELECT COUNT(*)::bigint
+               FROM domain_events
+               WHERE aggregate_type = $1 AND aggregate_id = $2
+                 AND event_hash <> domain_event_integrity_hash(
+                     event_id, aggregate_type, aggregate_id, aggregate_version,
+                     event_type, schema_version, occurred_at, actor_kind,
+                     actor_id, causation_id, correlation_id, payload
+                 )"#
+        )
+        .bind(aggregate_type)
+        .bind(aggregate_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if hash_mismatches > 0 {
+            return Err(SyncError::Validation(format!(
+                "event history contains {hash_mismatches} integrity hash mismatch(es); automatic metadata recovery is unsafe"
+            )));
+        }
+
         if previous_version == Some(restored_version) {
             return Err(SyncError::Validation("stream metadata already matches the immutable event history".into()));
         }
