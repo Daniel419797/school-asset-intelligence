@@ -175,5 +175,36 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
     assert_eq!(final_checkpoint, Some(11));
     assert_eq!(final_receipts, 11);
 
+    // Database constraints must reject receipts/checkpoints that point at a
+    // real event UUID but claim a different aggregate envelope.
+    let final_event_id: Uuid = sqlx::query_scalar(
+        "SELECT event_id FROM domain_events WHERE aggregate_type = 'sync_integration_test' AND aggregate_id = $1 AND aggregate_version = 11",
+    )
+    .bind(aggregate_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let mismatched_aggregate = Uuid::new_v4();
+    let invalid_receipt = sqlx::query(
+        "INSERT INTO sync_consumer_inbox (consumer_name, event_id, aggregate_type, aggregate_id, aggregate_version, payload_hash) VALUES ($1, $2, 'sync_integration_test', $3, 11, $4)",
+    )
+    .bind(&consumer)
+    .bind(final_event_id)
+    .bind(mismatched_aggregate)
+    .bind(vec![0_u8; 32])
+    .execute(&pool)
+    .await;
+    assert!(invalid_receipt.is_err());
+
+    let invalid_checkpoint = sqlx::query(
+        "INSERT INTO sync_consumer_checkpoints (consumer_name, aggregate_type, aggregate_id, last_version, last_event_id) VALUES ($1, 'sync_integration_test', $2, 11, $3)",
+    )
+    .bind(&consumer)
+    .bind(mismatched_aggregate)
+    .bind(final_event_id)
+    .execute(&pool)
+    .await;
+    assert!(invalid_checkpoint.is_err());
+
     pool.close().await;
 }
