@@ -105,3 +105,7 @@ The target name must be a new, simple PostgreSQL identifier. The source database
 - Perform and record a restore rehearsal at least monthly and after major schema or PostgreSQL upgrades. A backup is not considered recoverable until a restore has been tested.
 
 No backup or restore command has been run against the user's database as part of this repository change.
+
+## Automated safety checks
+
+`deploy/database/test-backup-restore.sh` runs against a disposable PostgreSQL database with synthetic asset rows. It verifies that a custom-format backup can be restored into a new database, that restored inventory rows are present, that a checksum-mismatched archive is rejected, and that an existing target database is never overwritten. CircleCI runs this script in the PostgreSQL integration job. These checks exercise the scripts and PostgreSQL client behaviour; they do not replace an off-host backup replication test or a restore rehearsal using a representative, school-approved staging backup.
