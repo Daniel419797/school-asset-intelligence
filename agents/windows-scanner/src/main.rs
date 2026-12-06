@@ -8,7 +8,7 @@ use std::{
 use anyhow::{anyhow, bail, Context, Result};
 use chrono::{DateTime, Utc};
 use reqwest::{Client, Url};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 #[cfg(windows)]
 use std::process::Command;
@@ -222,6 +222,17 @@ struct Rejection {
 }
 
 #[derive(Debug)]
+struct LegacyQueueRow {
+    idempotency_key: String,
+    payload: String,
+    state: String,
+    last_error: Option<String>,
+    attempts: i64,
+    next_attempt_at: String,
+    queued_at: String,
+}
+
+#[derive(Debug)]
 struct LocalScanRun {
     external_run_id: Uuid,
     started_at: DateTime<Utc>,
@@ -423,6 +434,144 @@ fn open_queue(path: &Path) -> Result<Connection> {
         }
     }
     Ok(connection)
+}
+
+fn import_legacy_queue(source_path: &Path, target_path: &Path) -> Result<usize> {
+    if !source_path.is_file() {
+        bail!(
+            "legacy queue database does not exist: {}",
+            source_path.display()
+        );
+    }
+    let source_identity = source_path
+        .canonicalize()
+        .with_context(|| format!("could not resolve legacy queue {}", source_path.display()))?;
+    if target_path.exists()
+        && source_identity
+            == target_path
+                .canonicalize()
+                .unwrap_or_else(|_| target_path.to_path_buf())
+    {
+        bail!("legacy source and canonical queue refer to the same file");
+    }
+
+    let legacy = Connection::open_with_flags(
+        source_path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .with_context(|| {
+        format!(
+            "could not open legacy queue {} read-only",
+            source_path.display()
+        )
+    })?;
+    let mut statement = legacy.prepare(
+        "SELECT idempotency_key, payload, state, last_error, attempts, next_attempt_at, queued_at
+         FROM observation_queue ORDER BY queued_at ASC",
+    ).context("legacy database does not contain the expected observation_queue schema")?;
+    let rows = statement.query_map([], |row| {
+        Ok(LegacyQueueRow {
+            idempotency_key: row.get(0)?,
+            payload: row.get(1)?,
+            state: row.get(2)?,
+            last_error: row.get(3)?,
+            attempts: row.get(4)?,
+            next_attempt_at: row.get(5)?,
+            queued_at: row.get(6)?,
+        })
+    })?;
+    let mut imported_rows = Vec::new();
+    for row in rows {
+        let row = row?;
+        let payload: ObservationInput = serde_json::from_str(&row.payload).with_context(|| {
+            format!(
+                "legacy observation {} has an invalid payload",
+                row.idempotency_key
+            )
+        })?;
+        if payload.idempotency_key.to_string() != row.idempotency_key {
+            bail!(
+                "legacy observation key does not match its payload: {}",
+                row.idempotency_key
+            );
+        }
+        if row.state != "pending" && row.state != "rejected" {
+            bail!(
+                "legacy observation {} has unsupported state '{}'",
+                row.idempotency_key,
+                row.state
+            );
+        }
+        imported_rows.push((row, payload));
+    }
+    drop(statement);
+    drop(legacy);
+
+    let mut target = open_queue(target_path)?;
+    target.execute_batch(
+        "CREATE TABLE IF NOT EXISTS legacy_queue_imports (
+            source_path TEXT PRIMARY KEY NOT NULL,
+            imported_at TEXT NOT NULL,
+            imported_count INTEGER NOT NULL
+        );",
+    )?;
+    let already_imported: bool = target.query_row(
+        "SELECT EXISTS(SELECT 1 FROM legacy_queue_imports WHERE source_path = ?1)",
+        [source_identity.to_string_lossy().as_ref()],
+        |row| row.get(0),
+    )?;
+    if already_imported {
+        bail!("this legacy queue has already been imported; refusing a duplicate migration");
+    }
+
+    let external_run_id = Uuid::new_v4();
+    let started_at = Utc::now();
+    let transaction = target.transaction()?;
+    transaction.execute(
+        "INSERT INTO local_scan_runs (external_run_id, started_at) VALUES (?1, ?2)",
+        params![external_run_id.to_string(), started_at.to_rfc3339()],
+    )?;
+    for (row, payload) in &imported_rows {
+        let existing: Option<String> = transaction
+            .query_row(
+                "SELECT payload_json FROM pending_observations WHERE idempotency_key = ?1",
+                [&row.idempotency_key],
+                |record| record.get(0),
+            )
+            .optional()?;
+        let payload_json = serde_json::to_string(payload)?;
+        if let Some(existing_payload) = existing {
+            if existing_payload != payload_json {
+                bail!(
+                    "idempotency key collision with different payload: {}",
+                    row.idempotency_key
+                );
+            }
+            continue;
+        }
+        transaction.execute(
+            "INSERT INTO pending_observations (
+                idempotency_key, external_run_id, payload_json, status, last_error,
+                created_at, attempts, next_attempt_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                row.idempotency_key,
+                external_run_id.to_string(),
+                payload_json,
+                row.state,
+                row.last_error,
+                row.queued_at,
+                row.attempts.max(0),
+                row.next_attempt_at,
+            ],
+        )?;
+    }
+    transaction.execute(
+        "INSERT INTO legacy_queue_imports (source_path, imported_at, imported_count) VALUES (?1, ?2, ?3)",
+        params![source_identity.to_string_lossy(), Utc::now().to_rfc3339(), imported_rows.len() as i64],
+    )?;
+    transaction.commit()?;
+    Ok(imported_rows.len())
 }
 
 fn collect_local_observation() -> ObservationInput {
@@ -839,6 +988,21 @@ async fn main() -> Result<()> {
         return provision_token_from_stdin();
     }
 
+    if command == "import-legacy" {
+        let source = env::args()
+            .nth(2)
+            .context("usage: sai-scanner import-legacy <legacy-agent.db>")?;
+        let target = env::var_os("SAI_AGENT_QUEUE_PATH")
+            .map(PathBuf::from)
+            .unwrap_or_else(default_queue_path);
+        let imported = import_legacy_queue(Path::new(&source), &target)?;
+        println!(
+            "Imported {imported} legacy observation(s) into {}",
+            target.display()
+        );
+        return Ok(());
+    }
+
     if command == "status" || command == "--status" {
         let path = env::var_os("SAI_AGENT_QUEUE_PATH")
             .map(PathBuf::from)
@@ -896,7 +1060,9 @@ async fn main() -> Result<()> {
                 }
             }
         }
-        _ => bail!("unknown command; use scan, check-in, sync, run, or status"),
+        _ => {
+            bail!("unknown command; use scan, check-in, sync, run, status, or import-legacy <path>")
+        }
     }
 
     println!("Local queue: {}", config.queue_path.display());
@@ -964,6 +1130,77 @@ mod tests {
         let _ = fs::remove_file(&path);
         let _ = fs::remove_file(path.with_extension("sqlite-wal"));
         let _ = fs::remove_file(path.with_extension("sqlite-shm"));
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_agent_outbox_import_preserves_pending_and_rejected_rows() -> Result<()> {
+        let source = temp_db("legacy-agent");
+        let target = temp_db("canonical-import");
+        let legacy = Connection::open(&source)?;
+        legacy.execute_batch(
+            "CREATE TABLE observation_queue (
+                idempotency_key TEXT PRIMARY KEY NOT NULL,
+                payload TEXT NOT NULL,
+                state TEXT NOT NULL DEFAULT 'pending',
+                last_error TEXT,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                next_attempt_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                queued_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );",
+        )?;
+        for (state, error, attempts) in [
+            ("pending", None, 4_i64),
+            ("rejected", Some("invalid model"), 7_i64),
+        ] {
+            let observation = ObservationInput {
+                idempotency_key: Uuid::new_v4(),
+                observed_at: Utc::now(),
+                hostname: format!("legacy-{state}"),
+                manufacturer: Some("Vendor".into()),
+                model: Some("Laptop".into()),
+                os_name: Some("Windows".into()),
+                os_version: Some("11".into()),
+                cpu_name: Some("CPU".into()),
+                memory_bytes: 8_000_000_000,
+                storage_bytes: 256_000_000_000,
+            };
+            legacy.execute(
+                "INSERT INTO observation_queue (idempotency_key, payload, state, last_error, attempts, next_attempt_at, queued_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, '2000-01-01 00:00:00', '2025-01-01 00:00:00')",
+                params![observation.idempotency_key.to_string(), serde_json::to_string(&observation)?, state, error, attempts],
+            )?;
+        }
+        drop(legacy);
+
+        assert_eq!(import_legacy_queue(&source, &target)?, 2);
+        let imported = open_queue(&target)?;
+        let counts: (i64, i64) = imported.query_row(
+            "SELECT SUM(status = 'pending'), SUM(status = 'rejected') FROM pending_observations",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        assert_eq!(counts, (1, 1));
+        let metadata: (i64, String, Option<String>) = imported.query_row(
+            "SELECT attempts, next_attempt_at, last_error FROM pending_observations WHERE status = 'rejected'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        assert_eq!(
+            metadata,
+            (
+                7,
+                "2000-01-01 00:00:00".into(),
+                Some("invalid model".into())
+            )
+        );
+        assert!(import_legacy_queue(&source, &target).is_err());
+        drop(imported);
+        for path in [&source, &target] {
+            let _ = fs::remove_file(path);
+            let _ = fs::remove_file(path.with_extension("sqlite-wal"));
+            let _ = fs::remove_file(path.with_extension("sqlite-shm"));
+        }
         Ok(())
     }
 

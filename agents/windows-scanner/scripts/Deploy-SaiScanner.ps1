@@ -127,6 +127,37 @@ $results = foreach ($device in $devices) {
                 throw "DPAPI token provisioning failed with exit code $LASTEXITCODE"
             }
 
+            # Quiesce the retired task before opening its queue read-only.
+            $legacyTaskName = "School Asset Intelligence Discovery"
+            $legacyTask = Get-ScheduledTask -TaskName $legacyTaskName -ErrorAction SilentlyContinue
+            if ($legacyTask) {
+                Stop-ScheduledTask -TaskName $legacyTaskName -ErrorAction SilentlyContinue
+                $deadline = (Get-Date).AddSeconds(45)
+                do {
+                    Start-Sleep -Milliseconds 500
+                    $legacyTask = Get-ScheduledTask -TaskName $legacyTaskName -ErrorAction SilentlyContinue
+                } while ($legacyTask -and $legacyTask.State -eq "Running" -and (Get-Date) -lt $deadline)
+                if ($legacyTask -and $legacyTask.State -eq "Running") {
+                    throw "Legacy scanner task did not stop; refusing to migrate a live SQLite queue."
+                }
+            }
+            $legacyQueueCandidates = @(
+                (Join-Path $env:ProgramData "SchoolAssetIntelligence\Agent\agent-state.db"),
+                (Join-Path $env:ProgramData "SchoolAssetIntelligence\agent.db")
+            )
+            foreach ($legacyQueue in $legacyQueueCandidates) {
+                if ((Test-Path -LiteralPath $legacyQueue -PathType Leaf) -and ($legacyQueue -ne $queueFile)) {
+                    & $executable import-legacy $legacyQueue
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "Legacy outbox migration failed for '$legacyQueue'. The original database has been preserved."
+                    }
+                    Write-Output "Imported legacy outbox from $legacyQueue; original database retained."
+                }
+            }
+            if ($legacyTask) {
+                Unregister-ScheduledTask -TaskName $legacyTaskName -Confirm:$false -ErrorAction SilentlyContinue
+            }
+
             $powershell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
             $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $runnerPath + '"'
             $taskPrincipal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
