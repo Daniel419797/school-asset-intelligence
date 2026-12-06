@@ -332,6 +332,53 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
             && stream["last_event_version"] == 2
     }));
 
+    // A contiguous immutable history can safely reconstruct missing stream
+    // metadata. The recovery itself must append an actor-attributed event.
+    let repair_aggregate = Uuid::new_v4();
+    for version in 1..=2 {
+        sqlx::query(
+            "INSERT INTO domain_events (event_id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, actor_kind, payload) VALUES ($1, 'sync_repair_test', $2, $3, 'sync.repair_test', 1, 'system', '{}'::jsonb)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(repair_aggregate)
+        .bind(version)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let recovery_actor = Uuid::new_v4();
+    let repaired = restarted_repository
+        .repair_stream_metadata(
+            "sync_repair_test",
+            repair_aggregate,
+            None,
+            "Restore stream metadata after verified contiguous history",
+            recovery_actor,
+        )
+        .await
+        .unwrap();
+    assert_eq!(repaired.previous_version, None);
+    assert_eq!(repaired.restored_version, 2);
+    let repair_event_actor: Option<Uuid> = sqlx::query_scalar(
+        "SELECT actor_id FROM domain_events WHERE event_id = $1 AND event_type = 'sync.stream_metadata_repaired'",
+    )
+    .bind(repaired.recovery_event_id)
+    .fetch_optional(&pool)
+    .await
+    .unwrap();
+    assert_eq!(repair_event_actor, Some(recovery_actor));
+
+    let unsafe_repair = restarted_repository
+        .repair_stream_metadata(
+            "sync_integrity_test",
+            broken_aggregate,
+            Some(2),
+            "Attempt repair of a stream with a missing version",
+            recovery_actor,
+        )
+        .await;
+    assert!(unsafe_repair.is_err());
+
     let orphan_aggregate = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO domain_events (event_id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, actor_kind, payload) VALUES ($1, 'sync_orphan_test', $2, 1, 'sync.orphan_test', 1, 'system', '{}'::jsonb)",
