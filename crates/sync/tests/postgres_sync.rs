@@ -297,9 +297,7 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    let second_payload_hash = Sha256::digest(
-        serde_json::to_vec(&second_checkpoint_event).unwrap()
-    ).to_vec();
+    let second_payload_hash = vec![0_u8; 32];
     sqlx::query(
         "INSERT INTO sync_consumer_inbox (consumer_name, event_id, aggregate_type, aggregate_id, aggregate_version, payload_hash) VALUES ($1, $2, $3, $4, 2, $5)",
     )
