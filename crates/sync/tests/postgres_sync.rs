@@ -436,6 +436,48 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
         .await
         .unwrap();
     }
+    // Recovery must reject a contiguous event sequence if an administrator
+    // bypassed the append-only trigger and changed an event envelope.
+    let tampered_aggregate = Uuid::new_v4();
+    for version in 1..=2 {
+        sqlx::query(
+            "INSERT INTO domain_events (event_id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, actor_kind, payload) VALUES ($1, 'sync_tamper_test', $2, $3, 'sync.tamper_test', 1, 'system', '{}'::jsonb)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(tampered_aggregate)
+        .bind(version)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    sqlx::query("DROP TRIGGER domain_events_immutable ON domain_events")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE domain_events SET payload = '{\"tampered\": true}'::jsonb WHERE aggregate_type = 'sync_tamper_test' AND aggregate_id = $1 AND aggregate_version = 2",
+    )
+    .bind(tampered_aggregate)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "CREATE TRIGGER domain_events_immutable BEFORE UPDATE OR DELETE ON domain_events FOR EACH ROW EXECUTE FUNCTION prevent_domain_event_change()",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let tampered_recovery = restarted_repository
+        .repair_stream_metadata(
+            "sync_tamper_test",
+            tampered_aggregate,
+            None,
+            "Reject recovery when an event envelope hash is invalid",
+            Uuid::new_v4(),
+        )
+        .await;
+    assert!(tampered_recovery.is_err());
+
     let recovery_actor = Uuid::new_v4();
     sqlx::query(
         r#"CREATE FUNCTION sai_test_reject_sync_recovery()
