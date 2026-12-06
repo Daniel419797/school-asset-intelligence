@@ -451,9 +451,6 @@ export default function ReportsPage() {
               )}
             </div>
           )}
-          {/*
-
-          )}
           <p className={syncStatus.stalled ? "form-error" : "muted-copy"} role={syncStatus.stalled ? "alert" : undefined}>
             {syncStatus.stalled
               ? `Processing appears stalled: the oldest pending event is ${Math.floor((syncStatus.pending_age_seconds ?? 0) / 60)}m ${(syncStatus.pending_age_seconds ?? 0) % 60}s old.`
