@@ -62,6 +62,32 @@ jobs:
       - run:
           name: Test transactional synchronization against PostgreSQL
           command: cargo test --manifest-path crates/Cargo.toml -p sai-sync --test postgres_sync
+      - run:
+          name: Exercise PostgreSQL backup and restore safety
+          command: |
+            export PGSERVICEFILE="$HOME/sai-test-pg-service.conf"
+            export PGPASSFILE="$HOME/sai-test-pgpass"
+            cat > "$PGSERVICEFILE" <<'EOF'
+            [sai-backup-test]
+            host=localhost
+            port=5432
+            dbname=sai_backup_test
+            user=sai
+
+            [sai-restore-test]
+            host=localhost
+            port=5432
+            dbname=postgres
+            user=sai
+            EOF
+            printf 'localhost:5432:*:sai:sai\n' > "$PGPASSFILE"
+            chmod 600 "$PGPASSFILE"
+            dropdb --maintenance-db="service=sai-restore-test" --if-exists sai_backup_test
+            createdb --maintenance-db="service=sai-restore-test" sai_backup_test
+            export SAI_TEST_SOURCE_SERVICE=sai-backup-test
+            export SAI_TEST_RESTORE_SERVICE=sai-restore-test
+            bash deploy/database/test-backup-restore.sh
+            dropdb --maintenance-db="service=sai-restore-test" sai_backup_test
 
   scanner-checks:
     docker:
