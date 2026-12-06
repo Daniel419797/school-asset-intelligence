@@ -983,7 +983,7 @@ impl PgDiscoveryRepository {
                      FROM discovery_scan_jobs GROUP BY batch_id) counts
                WHERE b.id = counts.batch_id"
         ).execute(&mut *tx).await?;
-        let claimed_job: Option<ClaimedScanJob> = sqlx::query_as::<_, ClaimedScanJob>(
+        match sqlx::query_as::<_, ClaimedScanJob>(
             r#"WITH candidate AS (
                    SELECT j.id
                    FROM discovery_scan_jobs j
@@ -1000,29 +1000,42 @@ impl PgDiscoveryRepository {
                    lease_expires_at = NOW() + INTERVAL '3 minutes'
                FROM candidate c, discovery_scan_batches b
                WHERE j.id = c.id AND b.id = j.batch_id
-               RETURNING j.id AS job_id, j.batch_id, j.id AS external_run_id, b.name AS batch_name"#
-        ).bind(agent_id).fetch_optional(&mut *tx).await?;
-        if let Some(job) = &claimed_job {
-            sqlx::query("UPDATE discovery_scan_batches SET status = 'running' WHERE id = $1 AND status = 'queued'")
-                .bind(job.batch_id).execute(&mut *tx).await?;
-            sai_sync::append_event(
-                &mut tx,
-                sai_sync::NewDomainEvent {
-                    aggregate_type: "scan_batch".into(),
-                    aggregate_id: job.batch_id,
-                    event_type: "discovery.scan_job_leased".into(),
-                    schema_version: 1,
-                    actor_kind: "agent".into(),
-                    actor_id: Some(agent_id),
-                    causation_id: Some(job.job_id),
-                    correlation_id: Some(job.batch_id),
-                    payload: serde_json::to_value(job)?,
-                },
-            )
-            .await?;
+               RETURNING j.id AS job_id, j.batch_id, j.id AS external_run_id, b.name AS batch_name"#,
+        )
+        .bind(agent_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        {
+            Some(job) => {
+                sqlx::query(
+                    "UPDATE discovery_scan_batches SET status = 'running' WHERE id = $1 AND status = 'queued'",
+                )
+                .bind(job.batch_id)
+                .execute(&mut *tx)
+                .await?;
+                sai_sync::append_event(
+                    &mut tx,
+                    sai_sync::NewDomainEvent {
+                        aggregate_type: "scan_batch".into(),
+                        aggregate_id: job.batch_id,
+                        event_type: "discovery.scan_job_leased".into(),
+                        schema_version: 1,
+                        actor_kind: "agent".into(),
+                        actor_id: Some(agent_id),
+                        causation_id: Some(job.job_id),
+                        correlation_id: Some(job.batch_id),
+                        payload: serde_json::to_value(&job)?,
+                    },
+                )
+                .await?;
+                tx.commit().await?;
+                Ok(Some(job))
+            }
+            None => {
+                tx.commit().await?;
+                Ok(None)
+            }
         }
-        tx.commit().await?;
-        Ok(claimed_job)
     }
 
     pub async fn complete_scan_job(
