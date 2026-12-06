@@ -375,6 +375,13 @@ pub async fn append_event(
     tx: &mut Transaction<'_, Postgres>,
     event: NewDomainEvent,
 ) -> Result<DomainEvent, sqlx::Error> {
+    let aggregate_type = event.aggregate_type.trim();
+    let lock_key = advisory_key(&format!("{aggregate_type}:{}", event.aggregate_id));
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(lock_key)
+        .execute(&mut **tx)
+        .await?;
+
     let version: i64 = sqlx::query_scalar(
         r#"INSERT INTO domain_event_streams (aggregate_type, aggregate_id, current_version)
            VALUES ($1, $2, 1)
@@ -382,7 +389,7 @@ pub async fn append_event(
            DO UPDATE SET current_version = domain_event_streams.current_version + 1
            RETURNING current_version"#
     )
-    .bind(event.aggregate_type.trim())
+    .bind(aggregate_type)
     .bind(event.aggregate_id)
     .fetch_one(&mut **tx)
     .await?;
