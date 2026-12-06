@@ -98,6 +98,10 @@ export default function ReportsPage() {
   const [archiveAccess, setArchiveAccess] = useState<ArchiveAccessEvent[]>([]);
   const [exportHistory, setExportHistory] = useState<ReportExportEvent[]>([]);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
+  const [recoveryReasons, setRecoveryReasons] = useState<Record<string, string>>({});
+  const [recoveryBusy, setRecoveryBusy] = useState("");
+  const [recoveryError, setRecoveryError] = useState("");
+  const [recoveryNotice, setRecoveryNotice] = useState("");
   const [scheduleName, setScheduleName] = useState("Weekly management report");
   const [scheduleInterval, setScheduleInterval] = useState(10080);
   const [scheduleBusy, setScheduleBusy] = useState(false);
@@ -214,6 +218,22 @@ export default function ReportsPage() {
     return () => { active = false; window.clearInterval(interval); };
   }, [staff]);
 
+  async function recoverSyncStream(stream: SyncStatus["integrity_streams"][number]) {
+    const key = stream.aggregate_type + ":" + stream.aggregate_id;
+    const reason = recoveryReasons[key]?.trim() ?? "";
+    if (reason.length < 10) { setRecoveryError("Enter a recovery reason of at least 10 characters."); return; }
+    setRecoveryBusy(key); setRecoveryError(""); setRecoveryNotice("");
+    try {
+      const response = await fetch("/api/sync/recover-stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ aggregate_type: stream.aggregate_type, aggregate_id: stream.aggregate_id, expected_current_version: stream.current_version, reason }) });
+      if (!response.ok) { const body = await response.json().catch(() => null) as { error?: string; message?: string } | null; throw new Error(body?.message ?? body?.error ?? "Stream recovery was rejected. Refresh diagnostics and inspect the event history."); }
+      const result = await response.json() as { restored_version: number; recovery_event_id: string };
+      setRecoveryNotice("Recovered " + stream.aggregate_type + " at version " + result.restored_version + ". Recovery event: " + result.recovery_event_id);
+      setRecoveryReasons((current) => ({ ...current, [key]: "" }));
+      const statusResponse = await fetch("/api/sync/status", { cache: "no-store" });
+      if (statusResponse.ok) setSyncStatus(await statusResponse.json() as SyncStatus);
+    } catch (caught) { setRecoveryError(caught instanceof Error ? caught.message : "Stream recovery failed."); }
+    finally { setRecoveryBusy(""); }
+  }
   const rows = useMemo<ReportRow[]>(() => {
     const network = new Map<string, string>();
     for (const group of snapshot?.groups ?? []) {
