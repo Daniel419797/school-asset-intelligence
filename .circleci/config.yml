@@ -160,38 +160,9 @@ jobs:
           paths:
             - apps/web/node_modules
 
-
-  rust-format-artifacts:
-    docker:
-      - image: rust:1.99-slim
-    working_directory: ~/project
-    steps:
-      - checkout
-      - run:
-          name: Install Git and Rust formatting tools
-          command: |
-            apt-get update
-            apt-get install -y --no-install-recommends git
-            rustup component add rustfmt
-      - run:
-          name: Format Rust workspaces and generate reproducible lockfiles
-          command: |
-            cargo fmt --manifest-path crates/Cargo.toml --all
-            cargo fmt --manifest-path agents/Cargo.toml --all
-            cargo generate-lockfile --manifest-path crates/Cargo.toml
-            cargo generate-lockfile --manifest-path agents/Cargo.toml
-            mkdir -p /tmp/sai-generated/crates /tmp/sai-generated/agents
-            git diff --binary > /tmp/sai-generated/rust-format.patch
-            cp crates/Cargo.lock /tmp/sai-generated/crates/Cargo.lock
-            cp agents/Cargo.lock /tmp/sai-generated/agents/Cargo.lock
-      - store_artifacts:
-          path: /tmp/sai-generated
-          destination: rust-generated
-
 workflows:
   full-validation:
     jobs:
-      - rust-format-artifacts
       - rust-checks
       - sync-postgres-integration
       - scanner-checks

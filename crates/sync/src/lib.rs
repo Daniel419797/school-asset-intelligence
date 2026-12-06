@@ -8,7 +8,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{postgres::PgPoolOptions, FromRow, PgPool, Postgres, Transaction};
+use sqlx::{FromRow, PgPool, Postgres, Transaction, postgres::PgPoolOptions};
 use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error)]
@@ -131,7 +131,7 @@ impl PgSyncRepository {
                    OR COALESCE(MAX(i.aggregate_version), 0) <> c.last_version
                    OR NOT BOOL_OR(i.event_id = c.last_event_id
                                   AND i.aggregate_version = c.last_version)
-               LIMIT 1"#
+               LIMIT 1"#,
         )
         .bind(consumer_name)
         .fetch_optional(&mut *tx)
@@ -158,7 +158,7 @@ impl PgSyncRepository {
                 AND i.aggregate_version = c.last_version
                 AND i.event_id = c.last_event_id
                JOIN domain_events e ON e.event_id = i.event_id
-               WHERE c.consumer_name = $1"#
+               WHERE c.consumer_name = $1"#,
         )
         .bind(consumer_name)
         .fetch_all(&mut *tx)
@@ -202,7 +202,7 @@ impl PgSyncRepository {
                WHERE e.aggregate_version = COALESCE(c.last_version, 0) + 1
                ORDER BY e.occurred_at, e.event_id
                LIMIT 1
-               FOR UPDATE OF e SKIP LOCKED"#
+               FOR UPDATE OF e SKIP LOCKED"#,
         )
         .bind(consumer_name)
         .fetch_optional(&mut *tx)
@@ -218,7 +218,7 @@ impl PgSyncRepository {
             r#"INSERT INTO sync_consumer_inbox
                (consumer_name, event_id, aggregate_type, aggregate_id,
                 aggregate_version, payload_hash)
-               VALUES ($1, $2, $3, $4, $5, $6)"#
+               VALUES ($1, $2, $3, $4, $5, $6)"#,
         )
         .bind(consumer_name)
         .bind(event.event_id)
@@ -258,7 +258,9 @@ impl PgSyncRepository {
         .await?
         .is_some();
         if !checkpoint_updated {
-            return Err(SyncError::Validation("consumer checkpoint did not advance to the processed event".into()));
+            return Err(SyncError::Validation(
+                "consumer checkpoint did not advance to the processed event".into(),
+            ));
         }
 
         tx.commit().await?;
@@ -279,10 +281,14 @@ impl PgSyncRepository {
         let aggregate_type = aggregate_type.trim();
         let reason = reason.trim();
         if aggregate_type.is_empty() || aggregate_type.len() > 80 {
-            return Err(SyncError::Validation("aggregate type must be 1-80 characters".into()));
+            return Err(SyncError::Validation(
+                "aggregate type must be 1-80 characters".into(),
+            ));
         }
         if reason.len() < 10 || reason.len() > 1000 {
-            return Err(SyncError::Validation("recovery reason must be 10-1000 characters".into()));
+            return Err(SyncError::Validation(
+                "recovery reason must be 10-1000 characters".into(),
+            ));
         }
 
         let mut tx = self.pool.begin().await?;
@@ -293,19 +299,23 @@ impl PgSyncRepository {
             .execute(&mut *tx)
             .await?;
 
-        let (previous_version, event_count, first_version, last_version): (Option<i64>, i64, Option<i64>, Option<i64>) =
-            sqlx::query_as(
-                r#"SELECT
+        let (previous_version, event_count, first_version, last_version): (
+            Option<i64>,
+            i64,
+            Option<i64>,
+            Option<i64>,
+        ) = sqlx::query_as(
+            r#"SELECT
                      (SELECT current_version FROM domain_event_streams
                       WHERE aggregate_type = $1 AND aggregate_id = $2),
                      COUNT(*)::bigint, MIN(aggregate_version), MAX(aggregate_version)
                    FROM domain_events
                    WHERE aggregate_type = $1 AND aggregate_id = $2"#,
-            )
-            .bind(aggregate_type)
-            .bind(aggregate_id)
-            .fetch_one(&mut *tx)
-            .await?;
+        )
+        .bind(aggregate_type)
+        .bind(aggregate_id)
+        .fetch_one(&mut *tx)
+        .await?;
 
         if previous_version != expected_current_version {
             return Err(SyncError::Validation("stream metadata changed since it was inspected; refresh diagnostics before retrying".into()));
@@ -328,7 +338,7 @@ impl PgSyncRepository {
                      event_id, aggregate_type, aggregate_id, aggregate_version,
                      event_type, schema_version, occurred_at, actor_kind,
                      actor_id, causation_id, correlation_id, payload
-                 )"#
+                 )"#,
         )
         .bind(aggregate_type)
         .bind(aggregate_id)
@@ -341,7 +351,9 @@ impl PgSyncRepository {
         }
 
         if previous_version == Some(restored_version) {
-            return Err(SyncError::Validation("stream metadata already matches the immutable event history".into()));
+            return Err(SyncError::Validation(
+                "stream metadata already matches the immutable event history".into(),
+            ));
         }
 
         sqlx::query(
@@ -527,7 +539,7 @@ pub async fn append_event(
            VALUES ($1, $2, 1)
            ON CONFLICT (aggregate_type, aggregate_id)
            DO UPDATE SET current_version = domain_event_streams.current_version + 1
-           RETURNING current_version"#
+           RETURNING current_version"#,
     )
     .bind(aggregate_type)
     .bind(event.aggregate_id)
@@ -542,7 +554,7 @@ pub async fn append_event(
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
            RETURNING event_id, aggregate_type, aggregate_id, aggregate_version,
                      event_type, schema_version, occurred_at, actor_kind, actor_id,
-                     causation_id, correlation_id, payload"#
+                     causation_id, correlation_id, payload"#,
     )
     .bind(Uuid::new_v4())
     .bind(event.aggregate_type.trim())
@@ -564,9 +576,13 @@ pub async fn append_event(
 fn validate_consumer_name(name: &str) -> Result<(), SyncError> {
     if name.trim().is_empty()
         || name.len() > 100
-        || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
     {
-        return Err(SyncError::Validation("consumer name must be 1-100 ASCII letters, digits, '.', '_' or '-'".into()));
+        return Err(SyncError::Validation(
+            "consumer name must be 1-100 ASCII letters, digits, '.', '_' or '-'".into(),
+        ));
     }
     Ok(())
 }

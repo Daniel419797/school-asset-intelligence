@@ -2,12 +2,12 @@
 
 use std::time::Duration;
 
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
-use rand::{rngs::OsRng, RngCore};
+use rand::{RngCore, rngs::OsRng};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{postgres::PgPoolOptions, FromRow, PgPool};
+use sqlx::{FromRow, PgPool, postgres::PgPoolOptions};
 use uuid::Uuid;
 
 const MAX_BATCH_SIZE: usize = 100;
@@ -288,7 +288,7 @@ impl PgDiscoveryRepository {
                VALUES ($1, $2, $3, $4, $5, $6, $7)
                RETURNING id, name, department, location, enrolled_by, enrollment_reason,
                          agent_version, created_at, last_seen_at, revoked_at, revoked_by,
-                         revocation_reason"#
+                         revocation_reason"#,
         )
         .bind(id)
         .bind(name.trim())
@@ -314,7 +314,8 @@ impl PgDiscoveryRepository {
                 correlation_id: Some(id),
                 payload: serde_json::to_value(&agent)?,
             },
-        ).await?;
+        )
+        .await?;
 
         transaction.commit().await?;
         Ok(AgentEnrollment { token, agent })
@@ -379,7 +380,8 @@ impl PgDiscoveryRepository {
                     correlation_id: Some(agent.id),
                     payload: serde_json::to_value(&agent)?,
                 },
-            ).await?;
+            )
+            .await?;
             enrollments.push(AgentEnrollment { token, agent });
         }
 
@@ -400,10 +402,7 @@ impl PgDiscoveryRepository {
         .await?)
     }
 
-    pub async fn authenticate_agent(
-        &self,
-        token: &str,
-    ) -> Result<AgentPrincipal, DiscoveryError> {
+    pub async fn authenticate_agent(&self, token: &str) -> Result<AgentPrincipal, DiscoveryError> {
         if token.len() < 32 || token.len() > 128 {
             return Err(DiscoveryError::Unauthorized);
         }
@@ -445,7 +444,7 @@ impl PgDiscoveryRepository {
             r#"SELECT id, name, department, location, enrolled_by, enrollment_reason,
                       agent_version, created_at, last_seen_at, revoked_at, revoked_by,
                       revocation_reason
-               FROM discovery_agents WHERE id = $1 FOR UPDATE"#
+               FROM discovery_agents WHERE id = $1 FOR UPDATE"#,
         )
         .bind(agent_id)
         .fetch_optional(&mut *transaction)
@@ -463,7 +462,7 @@ impl PgDiscoveryRepository {
                WHERE id = $1
                RETURNING id, name, department, location, enrolled_by, enrollment_reason,
                          agent_version, created_at, last_seen_at, revoked_at, revoked_by,
-                         revocation_reason"#
+                         revocation_reason"#,
         )
         .bind(agent_id)
         .bind(actor_staff_id)
@@ -484,7 +483,8 @@ impl PgDiscoveryRepository {
                 correlation_id: Some(agent_id),
                 payload: serde_json::json!({ "agent": updated, "reason": reason.trim() }),
             },
-        ).await?;
+        )
+        .await?;
 
         transaction.commit().await?;
         Ok(updated)
@@ -513,7 +513,7 @@ impl PgDiscoveryRepository {
                WHERE id = $4 AND revoked_at IS NULL
                ON CONFLICT (agent_id, external_run_id) DO NOTHING
                RETURNING id, agent_id, external_run_id, status, started_at,
-                         completed_at, accepted_count, duplicate_count, rejected_count"#
+                         completed_at, accepted_count, duplicate_count, rejected_count"#,
         )
         .bind(Uuid::new_v4())
         .bind(external_run_id)
@@ -536,7 +536,8 @@ impl PgDiscoveryRepository {
                     correlation_id: Some(scan.id),
                     payload: serde_json::to_value(&scan)?,
                 },
-            ).await?;
+            )
+            .await?;
             transaction.commit().await?;
             return Ok(scan);
         }
@@ -545,7 +546,7 @@ impl PgDiscoveryRepository {
             r#"SELECT id, agent_id, external_run_id, status, started_at,
                       completed_at, accepted_count, duplicate_count, rejected_count
                FROM discovery_scan_runs
-               WHERE agent_id = $1 AND external_run_id = $2"#
+               WHERE agent_id = $1 AND external_run_id = $2"#,
         )
         .bind(agent_id)
         .bind(external_run_id)
@@ -665,7 +666,8 @@ impl PgDiscoveryRepository {
                             "observation": observation,
                         }),
                     },
-                ).await?;
+                )
+                .await?;
             } else {
                 let existing_hash: Vec<u8> = sqlx::query_scalar(
                     "SELECT payload_hash FROM device_observations WHERE agent_id = $1 AND idempotency_key = $2",
@@ -718,7 +720,7 @@ impl PgDiscoveryRepository {
                    completed_at = COALESCE(completed_at, NOW())
                WHERE id = $1 AND agent_id = $2 AND status = 'running'
                RETURNING id, agent_id, external_run_id, status, started_at,
-                         completed_at, accepted_count, duplicate_count, rejected_count"#
+                         completed_at, accepted_count, duplicate_count, rejected_count"#,
         )
         .bind(scan_run_id)
         .bind(agent_id)
@@ -739,7 +741,8 @@ impl PgDiscoveryRepository {
                     correlation_id: Some(scan.id),
                     payload: serde_json::to_value(&scan)?,
                 },
-            ).await?;
+            )
+            .await?;
             transaction.commit().await?;
             return Ok(scan);
         }
@@ -748,7 +751,7 @@ impl PgDiscoveryRepository {
             r#"SELECT id, agent_id, external_run_id, status, started_at,
                       completed_at, accepted_count, duplicate_count, rejected_count
                FROM discovery_scan_runs
-               WHERE id = $1 AND agent_id = $2"#
+               WHERE id = $1 AND agent_id = $2"#,
         )
         .bind(scan_run_id)
         .bind(agent_id)
@@ -769,18 +772,27 @@ impl PgDiscoveryRepository {
         validate_text("batch name", name, 120)?;
         validate_text("batch reason", reason, 500)?;
         if agent_ids.is_empty() || agent_ids.len() > 500 {
-            return Err(DiscoveryError::Validation("scan batch must target between 1 and 500 agents".into()));
+            return Err(DiscoveryError::Validation(
+                "scan batch must target between 1 and 500 agents".into(),
+            ));
         }
         let mut unique = std::collections::HashSet::new();
         if agent_ids.iter().any(|id| !unique.insert(*id)) {
-            return Err(DiscoveryError::Validation("scan batch contains duplicate agent IDs".into()));
+            return Err(DiscoveryError::Validation(
+                "scan batch contains duplicate agent IDs".into(),
+            ));
         }
         let mut tx = self.pool.begin().await?;
         let active_ids: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM discovery_agents WHERE id = ANY($1) AND revoked_at IS NULL FOR SHARE"
-        ).bind(agent_ids.to_vec()).fetch_all(&mut *tx).await?;
+            "SELECT id FROM discovery_agents WHERE id = ANY($1) AND revoked_at IS NULL FOR SHARE",
+        )
+        .bind(agent_ids.to_vec())
+        .fetch_all(&mut *tx)
+        .await?;
         if active_ids.len() != agent_ids.len() {
-            return Err(DiscoveryError::Validation("one or more selected agents are missing or revoked".into()));
+            return Err(DiscoveryError::Validation(
+                "one or more selected agents are missing or revoked".into(),
+            ));
         }
         let batch_id = Uuid::new_v4();
         let batch = sqlx::query_as::<_, ScanBatchSummary>(
@@ -788,15 +800,24 @@ impl PgDiscoveryRepository {
                (id, name, reason, status, expected_agents, created_by)
                VALUES ($1, $2, $3, 'queued', $4, $5)
                RETURNING id, name, reason, status, expected_agents, completed_agents,
-                         failed_agents, created_by, created_at, completed_at"#
-        ).bind(batch_id).bind(name.trim()).bind(reason.trim())
-          .bind(agent_ids.len() as i32).bind(actor_staff_id)
-          .fetch_one(&mut *tx).await?;
+                         failed_agents, created_by, created_at, completed_at"#,
+        )
+        .bind(batch_id)
+        .bind(name.trim())
+        .bind(reason.trim())
+        .bind(agent_ids.len() as i32)
+        .bind(actor_staff_id)
+        .fetch_one(&mut *tx)
+        .await?;
         for agent_id in agent_ids {
             sqlx::query(
-                "INSERT INTO discovery_scan_jobs (id, batch_id, agent_id) VALUES ($1, $2, $3)"
-            ).bind(Uuid::new_v4()).bind(batch_id).bind(agent_id)
-             .execute(&mut *tx).await?;
+                "INSERT INTO discovery_scan_jobs (id, batch_id, agent_id) VALUES ($1, $2, $3)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(batch_id)
+            .bind(agent_id)
+            .execute(&mut *tx)
+            .await?;
         }
         sai_sync::append_event(
             &mut tx,
@@ -814,12 +835,16 @@ impl PgDiscoveryRepository {
                     "selected_agent_ids": agent_ids,
                 }),
             },
-        ).await?;
+        )
+        .await?;
         tx.commit().await?;
         Ok(batch)
     }
 
-    pub async fn list_scan_batches(&self, limit: i64) -> Result<Vec<ScanBatchSummary>, DiscoveryError> {
+    pub async fn list_scan_batches(
+        &self,
+        limit: i64,
+    ) -> Result<Vec<ScanBatchSummary>, DiscoveryError> {
         // Reconcile expired jobs before presenting progress. Without this, a batch
         // whose last agent disappeared after its final lease could remain "running"
         // forever if no agent checked in again.
@@ -828,8 +853,10 @@ impl PgDiscoveryRepository {
             r#"UPDATE discovery_scan_jobs
                SET status = 'failed', completed_at = NOW(), lease_expires_at = NULL
                WHERE status = 'leased' AND lease_expires_at < NOW() AND attempts >= 5
-               RETURNING id, batch_id, agent_id, attempts"#
-        ).fetch_all(&mut *tx).await?;
+               RETURNING id, batch_id, agent_id, attempts"#,
+        )
+        .fetch_all(&mut *tx)
+        .await?;
         for (job_id, batch_id, agent_id, attempts) in expired_jobs {
             sai_sync::append_event(
                 &mut tx,
@@ -849,7 +876,8 @@ impl PgDiscoveryRepository {
                         "failure_reason": "lease_expired_max_attempts",
                     }),
                 },
-            ).await?;
+            )
+            .await?;
         }
 
         sqlx::query(
@@ -875,26 +903,40 @@ impl PgDiscoveryRepository {
                  FROM discovery_scan_jobs
                  GROUP BY batch_id
                ) counts
-               WHERE b.id = counts.batch_id"#
-        ).execute(&mut *tx).await?;
+               WHERE b.id = counts.batch_id"#,
+        )
+        .execute(&mut *tx)
+        .await?;
 
         let batches = sqlx::query_as::<_, ScanBatchSummary>(
             r#"SELECT id, name, reason, status, expected_agents, completed_agents, failed_agents,
                       created_by, created_at, completed_at
-               FROM discovery_scan_batches ORDER BY created_at DESC LIMIT $1"#
-        ).bind(limit.clamp(1, 100)).fetch_all(&mut *tx).await?;
+               FROM discovery_scan_batches ORDER BY created_at DESC LIMIT $1"#,
+        )
+        .bind(limit.clamp(1, 100))
+        .fetch_all(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(batches)
     }
 
-    pub async fn scan_batch_jobs(&self, batch_id: Uuid) -> Result<Vec<AgentScanJob>, DiscoveryError> {
+    pub async fn scan_batch_jobs(
+        &self,
+        batch_id: Uuid,
+    ) -> Result<Vec<AgentScanJob>, DiscoveryError> {
         Ok(sqlx::query_as::<_, AgentScanJob>(
             r#"SELECT id, batch_id, agent_id, status, attempts, lease_expires_at, scan_run_id
-               FROM discovery_scan_jobs WHERE batch_id = $1 ORDER BY created_at, id"#
-        ).bind(batch_id).fetch_all(&self.pool).await?)
+               FROM discovery_scan_jobs WHERE batch_id = $1 ORDER BY created_at, id"#,
+        )
+        .bind(batch_id)
+        .fetch_all(&self.pool)
+        .await?)
     }
 
-    pub async fn claim_scan_job(&self, agent_id: Uuid) -> Result<Option<ClaimedScanJob>, DiscoveryError> {
+    pub async fn claim_scan_job(
+        &self,
+        agent_id: Uuid,
+    ) -> Result<Option<ClaimedScanJob>, DiscoveryError> {
         let mut tx = self.pool.begin().await?;
         let expired_jobs = sqlx::query_as::<_, (Uuid, Uuid, Uuid, i32)>(
             "UPDATE discovery_scan_jobs SET status = 'failed', completed_at = NOW(), lease_expires_at = NULL WHERE agent_id = $1 AND status = 'leased' AND lease_expires_at < NOW() AND attempts >= 5 RETURNING id, batch_id, agent_id, attempts"
@@ -918,7 +960,8 @@ impl PgDiscoveryRepository {
                         "failure_reason": "lease_expired_max_attempts",
                     }),
                 },
-            ).await?;
+            )
+            .await?;
         }
         sqlx::query(
             r#"UPDATE discovery_scan_batches b
@@ -967,7 +1010,8 @@ impl PgDiscoveryRepository {
                     correlation_id: Some(job.batch_id),
                     payload: serde_json::to_value(job)?,
                 },
-            ).await?;
+            )
+            .await?;
         }
         tx.commit().await?;
         Ok(claimed)
@@ -1022,7 +1066,8 @@ impl PgDiscoveryRepository {
                     "discovery.scan_job_completed"
                 } else {
                     "discovery.scan_job_failed"
-                }.into(),
+                }
+                .into(),
                 schema_version: 1,
                 actor_kind: "agent".into(),
                 actor_id: Some(agent_id),
@@ -1034,7 +1079,8 @@ impl PgDiscoveryRepository {
                     "succeeded": succeeded,
                 }),
             },
-        ).await?;
+        )
+        .await?;
         tx.commit().await?;
         Ok(job)
     }
@@ -1057,12 +1103,11 @@ impl PgDiscoveryRepository {
         if active_agent.is_none() {
             return Err(DiscoveryError::AgentNotFound);
         }
-        let existing_asset: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM inventory_assets WHERE id = $1 FOR SHARE",
-        )
-        .bind(asset_id)
-        .fetch_optional(&mut *transaction)
-        .await?;
+        let existing_asset: Option<Uuid> =
+            sqlx::query_scalar("SELECT id FROM inventory_assets WHERE id = $1 FOR SHARE")
+                .bind(asset_id)
+                .fetch_optional(&mut *transaction)
+                .await?;
         if existing_asset.is_none() {
             return Err(DiscoveryError::AssetNotFound);
         }
@@ -1119,12 +1164,11 @@ impl PgDiscoveryRepository {
     ) -> Result<Uuid, DiscoveryError> {
         validate_text("unlink reason", reason, 500)?;
         let mut transaction = self.pool.begin().await?;
-        let agent_exists: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM discovery_agents WHERE id = $1 FOR UPDATE"
-        )
-        .bind(agent_id)
-        .fetch_optional(&mut *transaction)
-        .await?;
+        let agent_exists: Option<Uuid> =
+            sqlx::query_scalar("SELECT id FROM discovery_agents WHERE id = $1 FOR UPDATE")
+                .bind(agent_id)
+                .fetch_optional(&mut *transaction)
+                .await?;
         if agent_exists.is_none() {
             return Err(DiscoveryError::AgentNotFound);
         }
@@ -1182,9 +1226,7 @@ impl PgDiscoveryRepository {
         .await?)
     }
 
-    pub async fn linked_observations(
-        &self,
-    ) -> Result<Vec<LinkedAgentObservation>, DiscoveryError> {
+    pub async fn linked_observations(&self) -> Result<Vec<LinkedAgentObservation>, DiscoveryError> {
         Ok(sqlx::query_as::<_, LinkedAgentObservation>(
             r#"
             SELECT l.asset_id, a.id AS agent_id, a.name AS agent_name,
@@ -1220,13 +1262,14 @@ impl PgDiscoveryRepository {
             JOIN discovery_agents agent ON agent.id = run.agent_id
             ORDER BY run.started_at DESC, run.id DESC
             LIMIT $1
-            "#
-        ).bind(limit).fetch_all(&self.pool).await?)
+            "#,
+        )
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?)
     }
 
-    pub async fn latest_observations(
-        &self,
-    ) -> Result<Vec<LatestAgentObservation>, DiscoveryError> {
+    pub async fn latest_observations(&self) -> Result<Vec<LatestAgentObservation>, DiscoveryError> {
         Ok(sqlx::query_as::<_, LatestAgentObservation>(
             r#"
             SELECT DISTINCT ON (a.id)
@@ -1356,14 +1399,12 @@ fn validate_text(field: &str, value: &str, max: usize) -> Result<(), DiscoveryEr
     Ok(())
 }
 
-fn validate_optional_text(
-    field: &str,
-    value: Option<&str>,
-    max: usize,
-) -> Result<(), String> {
+fn validate_optional_text(field: &str, value: Option<&str>, max: usize) -> Result<(), String> {
     if let Some(value) = value {
         if value.trim().is_empty() || value.len() > max || value.chars().any(char::is_control) {
-            return Err(format!("{field} must be non-empty, contain no control characters, and be at most {max} bytes"));
+            return Err(format!(
+                "{field} must be non-empty, contain no control characters, and be at most {max} bytes"
+            ));
         }
     }
     Ok(())

@@ -1,5 +1,5 @@
-use sai_sync::{append_event, NewDomainEvent, PgSyncRepository};
-use sqlx::{postgres::PgPoolOptions, PgPool};
+use sai_sync::{NewDomainEvent, PgSyncRepository, append_event};
+use sqlx::{PgPool, postgres::PgPoolOptions};
 use uuid::Uuid;
 
 async fn test_pool() -> Option<PgPool> {
@@ -47,13 +47,12 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
         .await
         .unwrap();
     rolled_back.rollback().await.unwrap();
-    let discarded_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM domain_events WHERE event_id = $1",
-    )
-    .bind(discarded.event_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let discarded_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM domain_events WHERE event_id = $1")
+            .bind(discarded.event_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(discarded_count, 0);
 
     // Concurrent writers to one aggregate must receive a gap-free, monotonic
@@ -149,11 +148,13 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
         .unwrap()
         .unwrap();
     assert_eq!(resumed.aggregate_version, 11);
-    assert!(restarted_repository
-        .process_next(&consumer)
-        .await
-        .unwrap()
-        .is_none());
+    assert!(
+        restarted_repository
+            .process_next(&consumer)
+            .await
+            .unwrap()
+            .is_none()
+    );
 
     let final_checkpoint: Option<i64> = sqlx::query_scalar(
         "SELECT last_version FROM sync_consumer_checkpoints WHERE consumer_name = $1 AND aggregate_type = 'sync_integration_test' AND aggregate_id = $2",
@@ -211,7 +212,9 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
     let hash_aggregate = Uuid::new_v4();
     let hash_consumer = format!("sync-hash-test-{}", Uuid::new_v4());
     let mut tx = pool.begin().await.unwrap();
-    let hash_event = append_event(&mut tx, event(hash_aggregate, 1)).await.unwrap();
+    let hash_event = append_event(&mut tx, event(hash_aggregate, 1))
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     sqlx::query(
         "INSERT INTO sync_consumer_inbox (consumer_name, event_id, aggregate_type, aggregate_id, aggregate_version, payload_hash) VALUES ($1, $2, $3, $4, 1, $5)",
@@ -280,17 +283,14 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
     .await
     .unwrap();
 
-    let failed = restarted_repository
-        .process_next(&failure_consumer)
-        .await;
+    let failed = restarted_repository.process_next(&failure_consumer).await;
     assert!(failed.is_err());
-    let receipts_after_failure: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM sync_consumer_inbox WHERE consumer_name = $1",
-    )
-    .bind(&failure_consumer)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let receipts_after_failure: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM sync_consumer_inbox WHERE consumer_name = $1")
+            .bind(&failure_consumer)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     let checkpoints_after_failure: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM sync_consumer_checkpoints WHERE consumer_name = $1",
     )
@@ -316,13 +316,12 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
         .unwrap()
         .unwrap();
     assert_eq!(recovered.aggregate_version, 1);
-    let recovered_receipts: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM sync_consumer_inbox WHERE consumer_name = $1",
-    )
-    .bind(&failure_consumer)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let recovered_receipts: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM sync_consumer_inbox WHERE consumer_name = $1")
+            .bind(&failure_consumer)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(recovered_receipts, 1);
 
     // A checkpoint must not be trusted if its inbox history has a gap.
@@ -385,7 +384,10 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
         .execute(&pool)
         .await
         .unwrap();
-    let status = restarted_repository.status(&failure_consumer).await.unwrap();
+    let status = restarted_repository
+        .status(&failure_consumer)
+        .await
+        .unwrap();
     assert!(status.pending_events > 0);
     assert!(status.pending_age_seconds.unwrap_or_default() >= 60);
     assert!(status.oldest_pending_at.is_some());
@@ -409,7 +411,10 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
     .execute(&pool)
     .await
     .unwrap();
-    let integrity_status = restarted_repository.status(&failure_consumer).await.unwrap();
+    let integrity_status = restarted_repository
+        .status(&failure_consumer)
+        .await
+        .unwrap();
     assert!(integrity_status.integrity_issues >= 1);
     let affected_streams = integrity_status.integrity_streams.as_array().unwrap();
     assert!(affected_streams.iter().any(|stream| {
@@ -467,16 +472,26 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
     .execute(&pool)
     .await
     .unwrap();
-    let tampered_status = restarted_repository.status(&failure_consumer).await.unwrap();
+    let tampered_status = restarted_repository
+        .status(&failure_consumer)
+        .await
+        .unwrap();
     assert!(tampered_status.integrity_issues > 0);
-    assert!(tampered_status.integrity_streams.as_array().unwrap().iter().any(|stream| {
-        stream["aggregate_type"] == "aaa_sync_tamper_test"
-            && stream["aggregate_id"] == tampered_aggregate.to_string()
-            && stream["issue"] == "event_hash_mismatch"
-            && stream["event_count"] == 1
-            && stream["first_event_version"] == 2
-            && stream["last_event_version"] == 2
-    }));
+    assert!(
+        tampered_status
+            .integrity_streams
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|stream| {
+                stream["aggregate_type"] == "aaa_sync_tamper_test"
+                    && stream["aggregate_id"] == tampered_aggregate.to_string()
+                    && stream["issue"] == "event_hash_mismatch"
+                    && stream["event_count"] == 1
+                    && stream["first_event_version"] == 2
+                    && stream["last_event_version"] == 2
+            })
+    );
     let tampered_recovery = restarted_repository
         .repair_stream_metadata(
             "aaa_sync_tamper_test",
@@ -606,10 +621,19 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
         .await
         .unwrap();
     }
-    let limited_status = restarted_repository.status(&failure_consumer).await.unwrap();
+    let limited_status = restarted_repository
+        .status(&failure_consumer)
+        .await
+        .unwrap();
     assert!(limited_status.integrity_issues >= 21);
-    assert_eq!(limited_status.integrity_streams.as_array().unwrap().len(), 20);
-    assert!(limited_status.integrity_issues > limited_status.integrity_streams.as_array().unwrap().len() as i64);
+    assert_eq!(
+        limited_status.integrity_streams.as_array().unwrap().len(),
+        20
+    );
+    assert!(
+        limited_status.integrity_issues
+            > limited_status.integrity_streams.as_array().unwrap().len() as i64
+    );
 
     let orphan_aggregate = Uuid::new_v4();
     sqlx::query(
@@ -620,14 +644,24 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
     .execute(&pool)
     .await
     .unwrap();
-    let orphan_status = restarted_repository.status(&failure_consumer).await.unwrap();
-    assert!(orphan_status.integrity_streams.as_array().unwrap().iter().any(|stream| {
-        stream["aggregate_type"] == "sync_orphan_test"
-            && stream["aggregate_id"] == orphan_aggregate.to_string()
-            && stream["issue"] == "orphaned_event_stream"
-            && stream["current_version"].is_null()
-            && stream["event_count"] == 1
-    }));
+    let orphan_status = restarted_repository
+        .status(&failure_consumer)
+        .await
+        .unwrap();
+    assert!(
+        orphan_status
+            .integrity_streams
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|stream| {
+                stream["aggregate_type"] == "sync_orphan_test"
+                    && stream["aggregate_id"] == orphan_aggregate.to_string()
+                    && stream["issue"] == "orphaned_event_stream"
+                    && stream["current_version"].is_null()
+                    && stream["event_count"] == 1
+            })
+    );
 
     pool.close().await;
 }

@@ -23,8 +23,8 @@ impl ServerConfig {
     /// The default bind address is loopback-only. LAN deployments must
     /// explicitly set SAI_BIND_ADDRESS to the host's LAN interface.
     pub fn from_env() -> Result<Self, ConfigError> {
-        let bind_address = env::var("SAI_BIND_ADDRESS")
-            .unwrap_or_else(|_| "127.0.0.1:8080".to_owned());
+        let bind_address =
+            env::var("SAI_BIND_ADDRESS").unwrap_or_else(|_| "127.0.0.1:8080".to_owned());
         let log_level = env::var("SAI_LOG_LEVEL").unwrap_or_else(|_| "info".to_owned());
         let mut config = Self::from_values(&bind_address, &log_level)?;
         config.database_url = env::var("SAI_DATABASE_URL")

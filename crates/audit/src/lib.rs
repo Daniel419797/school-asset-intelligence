@@ -5,7 +5,7 @@ use std::time::Duration;
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{postgres::PgPoolOptions, FromRow, PgPool};
+use sqlx::{FromRow, PgPool, postgres::PgPoolOptions};
 use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error)]
@@ -118,7 +118,6 @@ struct DuplicateProfileRow {
     hostnames: Vec<String>,
 }
 
-
 #[derive(Debug, FromRow)]
 struct HardwareProfileChangeRow {
     agent_id: Uuid,
@@ -221,7 +220,10 @@ impl PgAuditRepository {
         .fetch_optional(&mut *transaction)
         .await?;
 
-        let previous_status = current.as_ref().map(|value| value.status.as_str()).unwrap_or("open");
+        let previous_status = current
+            .as_ref()
+            .map(|value| value.status.as_str())
+            .unwrap_or("open");
         if previous_status == status {
             let existing = current.ok_or(AuditError::InvalidWorkflowTransition)?;
             transaction.commit().await?;
@@ -289,7 +291,8 @@ impl PgAuditRepository {
                     "actor_staff_id": actor_staff_id,
                 }),
             },
-        ).await?;
+        )
+        .await?;
 
         transaction.commit().await?;
         Ok(updated)
@@ -329,7 +332,10 @@ impl PgAuditRepository {
     }
 
     /// Persist a point-in-time audit result. Each run and its evidence are immutable.
-    pub async fn create_run(&self, actor_staff_id: Option<Uuid>) -> Result<AuditRunDetail, AuditError> {
+    pub async fn create_run(
+        &self,
+        actor_staff_id: Option<Uuid>,
+    ) -> Result<AuditRunDetail, AuditError> {
         let snapshot = self.snapshot().await?;
         let run_id = Uuid::new_v4();
         let mut transaction = self.pool.begin().await?;
@@ -396,13 +402,19 @@ impl PgAuditRepository {
                 aggregate_id: run_id,
                 event_type: "audit.run_created".into(),
                 schema_version: 1,
-                actor_kind: if actor_staff_id.is_some() { "staff" } else { "system" }.into(),
+                actor_kind: if actor_staff_id.is_some() {
+                    "staff"
+                } else {
+                    "system"
+                }
+                .into(),
                 actor_id: actor_staff_id,
                 causation_id: None,
                 correlation_id: Some(run_id),
                 payload: serde_json::json!({ "run": run, "findings": snapshot.findings }),
             },
-        ).await?;
+        )
+        .await?;
 
         transaction.commit().await?;
         Ok(AuditRunDetail {
@@ -809,7 +821,11 @@ impl PgAuditRepository {
                 title: "Asset reported as damaged".into(),
                 description: format!(
                     "{} ({}) in {} / {} is marked damaged. Last updated at {}.",
-                    asset.asset_name, asset.asset_code, asset.department, asset.location, asset.updated_at
+                    asset.asset_name,
+                    asset.asset_code,
+                    asset.department,
+                    asset.location,
+                    asset.updated_at
                 ),
                 asset_id: Some(asset.asset_id),
                 asset_code: Some(asset.asset_code),
@@ -825,12 +841,18 @@ impl PgAuditRepository {
                 .then_with(|| right.detected_at.cmp(&left.detected_at))
         });
 
-        let high = findings.iter().filter(|finding| finding.severity == "high").count();
+        let high = findings
+            .iter()
+            .filter(|finding| finding.severity == "high")
+            .count();
         let medium = findings
             .iter()
             .filter(|finding| finding.severity == "medium")
             .count();
-        let low = findings.iter().filter(|finding| finding.severity == "low").count();
+        let low = findings
+            .iter()
+            .filter(|finding| finding.severity == "low")
+            .count();
         let total_findings = findings.len();
 
         Ok(AuditSummary {
@@ -885,8 +907,14 @@ mod tests {
 
     #[test]
     fn finding_stream_ids_are_stable_and_distinct() {
-        assert_eq!(stable_finding_id("finding-a"), stable_finding_id("finding-a"));
-        assert_ne!(stable_finding_id("finding-a"), stable_finding_id("finding-b"));
+        assert_eq!(
+            stable_finding_id("finding-a"),
+            stable_finding_id("finding-a")
+        );
+        assert_ne!(
+            stable_finding_id("finding-a"),
+            stable_finding_id("finding-b")
+        );
         assert!(!stable_finding_id("finding-a").is_nil());
     }
 
@@ -921,29 +949,48 @@ mod tests {
 
     #[test]
     fn scheduled_report_intervals_are_bounded_and_names_are_required() {
-        assert!(CreateScheduledReportSchedule {
-            name: "Daily inventory".into(),
-            interval_minutes: 1440,
-        }.validate().is_ok());
-        assert!(CreateScheduledReportSchedule {
-            name: "Weekly inventory".into(),
-            interval_minutes: 10080,
-        }.validate().is_ok());
-        assert!(CreateScheduledReportSchedule {
-            name: "Too frequent".into(),
-            interval_minutes: 59,
-        }.validate().is_err());
-        assert!(CreateScheduledReportSchedule {
-            name: "Too slow".into(),
-            interval_minutes: 10081,
-        }.validate().is_err());
-        assert!(CreateScheduledReportSchedule {
-            name: "   ".into(),
-            interval_minutes: 1440,
-        }.validate().is_err());
+        assert!(
+            CreateScheduledReportSchedule {
+                name: "Daily inventory".into(),
+                interval_minutes: 1440,
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            CreateScheduledReportSchedule {
+                name: "Weekly inventory".into(),
+                interval_minutes: 10080,
+            }
+            .validate()
+            .is_ok()
+        );
+        assert!(
+            CreateScheduledReportSchedule {
+                name: "Too frequent".into(),
+                interval_minutes: 59,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            CreateScheduledReportSchedule {
+                name: "Too slow".into(),
+                interval_minutes: 10081,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            CreateScheduledReportSchedule {
+                name: "   ".into(),
+                interval_minutes: 1440,
+            }
+            .validate()
+            .is_err()
+        );
     }
 }
-
 
 #[derive(Debug, Clone, Serialize, FromRow)]
 pub struct DuplicateInvestigation {
@@ -967,7 +1014,6 @@ pub struct DuplicateInvestigationEvent {
     pub follow_up_at: Option<DateTime<Utc>>,
     pub recorded_at: DateTime<Utc>,
 }
-
 
 #[derive(Debug, Clone, Serialize, FromRow)]
 pub struct DuplicateCandidateEvidence {
@@ -1005,23 +1051,41 @@ impl PgAuditRepository {
     ) -> Result<DuplicateInvestigation, AuditError> {
         let key = finding_key.trim();
         let reason = reason.trim();
-        if key.is_empty() || key.len() > 500 || reason.is_empty() || reason.len() > 500
-            || !matches!(classification, "same_physical_device" | "distinct_devices" | "false_positive" | "physical_inspection_required")
+        if key.is_empty()
+            || key.len() > 500
+            || reason.is_empty()
+            || reason.len() > 500
+            || !matches!(
+                classification,
+                "same_physical_device"
+                    | "distinct_devices"
+                    | "false_positive"
+                    | "physical_inspection_required"
+            )
             || !matches!(status, "reviewed" | "follow_up_required")
-            || (status == "follow_up_required" && (follow_up_at.is_none() || classification != "physical_inspection_required"))
-            || (status == "reviewed" && (follow_up_at.is_some() || classification == "physical_inspection_required"))
+            || (status == "follow_up_required"
+                && (follow_up_at.is_none() || classification != "physical_inspection_required"))
+            || (status == "reviewed"
+                && (follow_up_at.is_some() || classification == "physical_inspection_required"))
         {
             return Err(AuditError::InvalidInvestigationInput);
         }
 
         let mut tx = self.pool.begin().await?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 99173411))")
-            .bind(key).execute(&mut *tx).await?;
+            .bind(key)
+            .execute(&mut *tx)
+            .await?;
         let finding_type: Option<String> = sqlx::query_scalar(
             "SELECT finding_type FROM audit_run_findings WHERE finding_key = $1 ORDER BY recorded_at DESC LIMIT 1"
         ).bind(key).fetch_optional(&mut *tx).await?;
-        let Some(finding_type) = finding_type else { return Err(AuditError::FindingNotFound); };
-        if !matches!(finding_type.as_str(), "possible_duplicate_hostname" | "similar_hardware_profile") {
+        let Some(finding_type) = finding_type else {
+            return Err(AuditError::FindingNotFound);
+        };
+        if !matches!(
+            finding_type.as_str(),
+            "possible_duplicate_hostname" | "similar_hardware_profile"
+        ) {
             return Err(AuditError::NotDuplicateFinding);
         }
 
@@ -1039,16 +1103,31 @@ impl PgAuditRepository {
                 follow_up_at = EXCLUDED.follow_up_at
             RETURNING finding_key, classification, status, reviewed_by_staff_id,
                       reviewed_at, reason, follow_up_at
-            "#
-        ).bind(key).bind(classification).bind(status).bind(actor_staff_id)
-         .bind(reason).bind(follow_up_at.clone()).fetch_one(&mut *tx).await?;
+            "#,
+        )
+        .bind(key)
+        .bind(classification)
+        .bind(status)
+        .bind(actor_staff_id)
+        .bind(reason)
+        .bind(follow_up_at.clone())
+        .fetch_one(&mut *tx)
+        .await?;
 
         sqlx::query(
             r#"INSERT INTO duplicate_investigation_events
                 (id, finding_key, actor_staff_id, classification, status, reason, follow_up_at)
-               VALUES ($1, $2, $3, $4, $5, $6, $7)"#
-        ).bind(Uuid::new_v4()).bind(key).bind(actor_staff_id).bind(classification)
-         .bind(status).bind(reason).bind(follow_up_at).execute(&mut *tx).await?;
+               VALUES ($1, $2, $3, $4, $5, $6, $7)"#,
+        )
+        .bind(Uuid::new_v4())
+        .bind(key)
+        .bind(actor_staff_id)
+        .bind(classification)
+        .bind(status)
+        .bind(reason)
+        .bind(follow_up_at)
+        .execute(&mut *tx)
+        .await?;
         sai_sync::append_event(
             &mut tx,
             sai_sync::NewDomainEvent {
@@ -1068,13 +1147,17 @@ impl PgAuditRepository {
     }
 
     pub async fn duplicate_investigation(
-        &self, finding_key: &str
+        &self,
+        finding_key: &str,
     ) -> Result<Option<DuplicateInvestigation>, AuditError> {
         Ok(sqlx::query_as::<_, DuplicateInvestigation>(
             r#"SELECT finding_key, classification, status, reviewed_by_staff_id,
                       reviewed_at, reason, follow_up_at
-               FROM duplicate_investigations WHERE finding_key = $1"#
-        ).bind(finding_key).fetch_optional(&self.pool).await?)
+               FROM duplicate_investigations WHERE finding_key = $1"#,
+        )
+        .bind(finding_key)
+        .fetch_optional(&self.pool)
+        .await?)
     }
 
     /// Return the latest available evidence for each agent in a persisted duplicate finding.
@@ -1085,8 +1168,13 @@ impl PgAuditRepository {
         let finding_type: Option<String> = sqlx::query_scalar(
             "SELECT finding_type FROM audit_run_findings WHERE finding_key = $1 ORDER BY recorded_at DESC LIMIT 1"
         ).bind(finding_key).fetch_optional(&self.pool).await?;
-        let Some(finding_type) = finding_type else { return Err(AuditError::FindingNotFound); };
-        if !matches!(finding_type.as_str(), "possible_duplicate_hostname" | "similar_hardware_profile") {
+        let Some(finding_type) = finding_type else {
+            return Err(AuditError::FindingNotFound);
+        };
+        if !matches!(
+            finding_type.as_str(),
+            "possible_duplicate_hostname" | "similar_hardware_profile"
+        ) {
             return Err(AuditError::NotDuplicateFinding);
         }
         let finding: serde_json::Value = sqlx::query_scalar(
@@ -1117,19 +1205,26 @@ impl PgAuditRepository {
             LEFT JOIN inventory_assets asset ON asset.id = link.asset_id
             WHERE a.id = ANY($1)
             ORDER BY a.department, a.location, a.name, a.id
-            "#
-        ).bind(finding.agent_ids).fetch_all(&self.pool).await?)
+            "#,
+        )
+        .bind(finding.agent_ids)
+        .fetch_all(&self.pool)
+        .await?)
     }
 
     pub async fn duplicate_investigation_history(
-        &self, finding_key: &str
+        &self,
+        finding_key: &str,
     ) -> Result<Vec<DuplicateInvestigationEvent>, AuditError> {
         Ok(sqlx::query_as::<_, DuplicateInvestigationEvent>(
             r#"SELECT id, finding_key, actor_staff_id, classification, status,
                       reason, follow_up_at, recorded_at
                FROM duplicate_investigation_events
-               WHERE finding_key = $1 ORDER BY recorded_at DESC, id DESC"#
-        ).bind(finding_key).fetch_all(&self.pool).await?)
+               WHERE finding_key = $1 ORDER BY recorded_at DESC, id DESC"#,
+        )
+        .bind(finding_key)
+        .fetch_all(&self.pool)
+        .await?)
     }
 }
 
@@ -1169,22 +1264,39 @@ impl PgAuditRepository {
     ) -> Result<AuditFindingException, AuditError> {
         let key = finding_key.trim();
         let reason = reason.trim();
-        if key.is_empty() || key.len() > 500 || reason.is_empty() || reason.len() > 500
+        if key.is_empty()
+            || key.len() > 500
+            || reason.is_empty()
+            || reason.len() > 500
             || expires_at <= Utc::now()
         {
             return Err(AuditError::InvalidExceptionInput);
         }
         let mut tx = self.pool.begin().await?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 44190217))")
-            .bind(key).execute(&mut *tx).await?;
+            .bind(key)
+            .execute(&mut *tx)
+            .await?;
         let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM audit_run_findings WHERE finding_key = $1)"
-        ).bind(key).fetch_one(&mut *tx).await?;
-        if !exists { return Err(AuditError::FindingNotFound); }
+            "SELECT EXISTS (SELECT 1 FROM audit_run_findings WHERE finding_key = $1)",
+        )
+        .bind(key)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !exists {
+            return Err(AuditError::FindingNotFound);
+        }
         let previous: Option<String> = sqlx::query_scalar(
-            "SELECT status FROM audit_finding_exceptions WHERE finding_key = $1 FOR UPDATE"
-        ).bind(key).fetch_optional(&mut *tx).await?;
-        let action = if previous.is_some() { "renewed" } else { "created" };
+            "SELECT status FROM audit_finding_exceptions WHERE finding_key = $1 FOR UPDATE",
+        )
+        .bind(key)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let action = if previous.is_some() {
+            "renewed"
+        } else {
+            "created"
+        };
         let exception = sqlx::query_as::<_, AuditFindingException>(
             r#"
             INSERT INTO audit_finding_exceptions
@@ -1235,7 +1347,9 @@ impl PgAuditRepository {
         }
         let mut tx = self.pool.begin().await?;
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 44190217))")
-            .bind(key).execute(&mut *tx).await?;
+            .bind(key)
+            .execute(&mut *tx)
+            .await?;
         let exception = sqlx::query_as::<_, AuditFindingException>(
             r#"
             UPDATE audit_finding_exceptions
@@ -1244,9 +1358,14 @@ impl PgAuditRepository {
             WHERE finding_key = $1 AND status = 'active' AND expires_at > NOW()
             RETURNING finding_key, status, reason, created_by_staff_id, updated_by_staff_id,
                       created_at, updated_at, expires_at, revoked_at, FALSE AS is_active
-            "#
-        ).bind(key).bind(actor_staff_id).bind(reason).fetch_optional(&mut *tx).await?
-         .ok_or(AuditError::InvalidExceptionInput)?;
+            "#,
+        )
+        .bind(key)
+        .bind(actor_staff_id)
+        .bind(reason)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(AuditError::InvalidExceptionInput)?;
         sqlx::query(
             "INSERT INTO audit_finding_exception_events (id, finding_key, actor_staff_id, action, reason, expires_at) VALUES ($1, $2, $3, 'revoked', $4, $5)"
         ).bind(Uuid::new_v4()).bind(key).bind(actor_staff_id).bind(reason)
@@ -1264,7 +1383,8 @@ impl PgAuditRepository {
                 correlation_id: Some(stable_finding_id(key)),
                 payload: serde_json::json!({ "finding_key": key, "exception": exception }),
             },
-        ).await?;
+        )
+        .await?;
         tx.commit().await?;
         Ok(exception)
     }
@@ -1277,8 +1397,11 @@ impl PgAuditRepository {
             r#"SELECT finding_key, status, reason, created_by_staff_id, updated_by_staff_id,
                       created_at, updated_at, expires_at, revoked_at,
                       (status = 'active' AND expires_at > NOW()) AS is_active
-               FROM audit_finding_exceptions WHERE finding_key = $1"#
-        ).bind(finding_key).fetch_optional(&self.pool).await?)
+               FROM audit_finding_exceptions WHERE finding_key = $1"#,
+        )
+        .bind(finding_key)
+        .fetch_optional(&self.pool)
+        .await?)
     }
 
     pub async fn finding_exception_history(
@@ -1288,11 +1411,13 @@ impl PgAuditRepository {
         Ok(sqlx::query_as::<_, AuditFindingExceptionEvent>(
             r#"SELECT id, finding_key, actor_staff_id, action, reason, expires_at, recorded_at
                FROM audit_finding_exception_events
-               WHERE finding_key = $1 ORDER BY recorded_at DESC, id DESC"#
-        ).bind(finding_key).fetch_all(&self.pool).await?)
+               WHERE finding_key = $1 ORDER BY recorded_at DESC, id DESC"#,
+        )
+        .bind(finding_key)
+        .fetch_all(&self.pool)
+        .await?)
     }
 }
-
 
 #[derive(Debug, Clone, Serialize, FromRow)]
 pub struct LifecycleTrendPoint {
@@ -1488,7 +1613,11 @@ impl PgAuditRepository {
         .fetch_all(&self.pool)
         .await?;
 
-        Ok(OperationalTrends { days, lifecycle, audit })
+        Ok(OperationalTrends {
+            days,
+            lifecycle,
+            audit,
+        })
     }
 
     /// List actionable high/medium findings for the authenticated staff member.
@@ -1531,7 +1660,7 @@ impl PgAuditRepository {
                SELECT id, $2, NOW()
                FROM staff_notifications WHERE id = $1
                ON CONFLICT (notification_id, staff_id) DO NOTHING
-               RETURNING read_at"#
+               RETURNING read_at"#,
         )
         .bind(notification_id)
         .bind(staff_id)
@@ -1593,7 +1722,7 @@ impl PgAuditRepository {
                  (id, name, interval_minutes, created_by_staff_id, next_run_at)
                VALUES ($1, $2, $3, $4, NOW())
                RETURNING id, name, interval_minutes, enabled, created_by_staff_id,
-                         created_at, updated_at, next_run_at, last_run_at"#
+                         created_at, updated_at, next_run_at, last_run_at"#,
         )
         .bind(id)
         .bind(input.name.trim())
@@ -1615,7 +1744,8 @@ impl PgAuditRepository {
                 correlation_id: Some(id),
                 payload: serde_json::to_value(&schedule)?,
             },
-        ).await?;
+        )
+        .await?;
 
         transaction.commit().await?;
         Ok(schedule)
@@ -1645,7 +1775,7 @@ impl PgAuditRepository {
                    next_run_at = CASE WHEN $2 THEN NOW() ELSE next_run_at END
                WHERE id = $1
                RETURNING id, name, interval_minutes, enabled, created_by_staff_id,
-                         created_at, updated_at, next_run_at, last_run_at"#
+                         created_at, updated_at, next_run_at, last_run_at"#,
         )
         .bind(schedule_id)
         .bind(enabled)
@@ -1658,7 +1788,12 @@ impl PgAuditRepository {
                 sai_sync::NewDomainEvent {
                     aggregate_type: "report_schedule".into(),
                     aggregate_id: schedule_id,
-                    event_type: if enabled { "reports.schedule_enabled" } else { "reports.schedule_paused" }.into(),
+                    event_type: if enabled {
+                        "reports.schedule_enabled"
+                    } else {
+                        "reports.schedule_paused"
+                    }
+                    .into(),
                     schema_version: 1,
                     actor_kind: "staff".into(),
                     actor_id: Some(actor_staff_id),
@@ -1666,14 +1801,18 @@ impl PgAuditRepository {
                     correlation_id: Some(schedule_id),
                     payload: serde_json::to_value(schedule)?,
                 },
-            ).await?;
+            )
+            .await?;
         }
 
         transaction.commit().await?;
         Ok(schedule)
     }
 
-    pub async fn list_report_runs(&self, limit: i64) -> Result<Vec<ScheduledReportRunSummary>, AuditError> {
+    pub async fn list_report_runs(
+        &self,
+        limit: i64,
+    ) -> Result<Vec<ScheduledReportRunSummary>, AuditError> {
         let limit = limit.clamp(1, 200);
         Ok(sqlx::query_as::<_, ScheduledReportRunSummary>(
             r#"SELECT id, schedule_id, schedule_name, interval_minutes, scheduled_for,
@@ -1719,7 +1858,8 @@ impl PgAuditRepository {
                     correlation_id: Some(run_id),
                     payload: serde_json::to_value(access)?,
                 },
-            ).await?;
+            )
+            .await?;
         }
 
         transaction.commit().await?;
@@ -1741,7 +1881,10 @@ impl PgAuditRepository {
         .await?)
     }
 
-    pub async fn get_report_run(&self, run_id: Uuid) -> Result<Option<ScheduledReportRun>, AuditError> {
+    pub async fn get_report_run(
+        &self,
+        run_id: Uuid,
+    ) -> Result<Option<ScheduledReportRun>, AuditError> {
         Ok(sqlx::query_as::<_, ScheduledReportRun>(
             r#"SELECT id, schedule_id, schedule_name, interval_minutes, scheduled_for,
                       status, payload, error_message, total_findings, high_findings,
@@ -1754,7 +1897,9 @@ impl PgAuditRepository {
     }
 
     /// Execute one due schedule. Row locking makes this safe across multiple server instances.
-    pub async fn execute_one_due_report(&self) -> Result<Option<ScheduledReportRunSummary>, AuditError> {
+    pub async fn execute_one_due_report(
+        &self,
+    ) -> Result<Option<ScheduledReportRunSummary>, AuditError> {
         let mut transaction = self.pool.begin().await?;
         let due = sqlx::query_as::<_, DueScheduleRow>(
             r#"SELECT id, name, interval_minutes, next_run_at
@@ -1773,11 +1918,13 @@ impl PgAuditRepository {
 
         let run_id = Uuid::new_v4();
         let started_at = Utc::now();
-        let (status, payload, error_message, total, high, medium, low) =
-            match self.create_run(None).await {
-                Ok(audit_run) => match self.operational_trends(30).await {
-                    Ok(trends) => {
-                        let assets = sqlx::query_as::<_, ScheduledAssetSummary>(
+        let (status, payload, error_message, total, high, medium, low) = match self
+            .create_run(None)
+            .await
+        {
+            Ok(audit_run) => match self.operational_trends(30).await {
+                Ok(trends) => {
+                    let assets = sqlx::query_as::<_, ScheduledAssetSummary>(
                             r#"SELECT COUNT(*)::int AS total_assets,
                                       COUNT(*) FILTER (WHERE condition = 'good')::int AS good_condition,
                                       COUNT(*) FILTER (WHERE condition = 'fair')::int AS fair_condition,
@@ -1790,29 +1937,40 @@ impl PgAuditRepository {
                         )
                         .fetch_one(&self.pool)
                         .await;
-                        match assets {
-                            Ok(assets) => {
-                                let total = audit_run.run.total_findings;
-                                let high = audit_run.run.high_findings;
-                                let medium = audit_run.run.medium_findings;
-                                let low = audit_run.run.low_findings;
-                                let payload = serde_json::json!({
-                                    "schema_version": 1,
-                                    "generated_at": audit_run.run.generated_at.clone(),
-                                    "asset_summary": assets,
-                                    "audit_run": audit_run.run,
-                                    "audit_findings": audit_run.findings,
-                                    "operational_trends": trends,
-                                });
-                                ("succeeded", Some(payload), None, total, high, medium, low)
-                            }
-                            Err(error) => ("failed", None, Some("Scheduled report generation failed; inspect server logs.".to_owned()), 0, 0, 0, 0),
+                    match assets {
+                        Ok(assets) => {
+                            let total = audit_run.run.total_findings;
+                            let high = audit_run.run.high_findings;
+                            let medium = audit_run.run.medium_findings;
+                            let low = audit_run.run.low_findings;
+                            let payload = serde_json::json!({
+                                "schema_version": 1,
+                                "generated_at": audit_run.run.generated_at.clone(),
+                                "asset_summary": assets,
+                                "audit_run": audit_run.run,
+                                "audit_findings": audit_run.findings,
+                                "operational_trends": trends,
+                            });
+                            ("succeeded", Some(payload), None, total, high, medium, low)
                         }
+                        Err(error) => (
+                            "failed",
+                            None,
+                            Some(
+                                "Scheduled report generation failed; inspect server logs."
+                                    .to_owned(),
+                            ),
+                            0,
+                            0,
+                            0,
+                            0,
+                        ),
                     }
-                    Err(error) => ("failed", None, Some(error.to_string()), 0, 0, 0, 0),
-                },
+                }
                 Err(error) => ("failed", None, Some(error.to_string()), 0, 0, 0, 0),
-            };
+            },
+            Err(error) => ("failed", None, Some(error.to_string()), 0, 0, 0, 0),
+        };
         let completed_at = Utc::now();
         let scheduled_for = schedule.next_run_at.clone();
         let row = sqlx::query_as::<_, ScheduledReportRunSummary>(
@@ -1868,7 +2026,8 @@ impl PgAuditRepository {
                 correlation_id: Some(schedule.id),
                 payload: serde_json::to_value(&row)?,
             },
-        ).await?;
+        )
+        .await?;
 
         transaction.commit().await?;
         Ok(Some(row))
@@ -1881,8 +2040,10 @@ impl PgAuditRepository {
         record_count: i32,
         filters: serde_json::Value,
     ) -> Result<ReportExportEvent, AuditError> {
-        if !matches!(export_type, "asset_csv" | "audit_csv" | "management_pdf" | "scheduled_archive_json")
-            || !(0..=100_000).contains(&record_count)
+        if !matches!(
+            export_type,
+            "asset_csv" | "audit_csv" | "management_pdf" | "scheduled_archive_json"
+        ) || !(0..=100_000).contains(&record_count)
             || !filters.is_object()
             || filters.to_string().len() > 4_000
         {
@@ -1893,7 +2054,7 @@ impl PgAuditRepository {
             r#"INSERT INTO report_export_events
                 (id, actor_staff_id, export_type, record_count, filters)
                VALUES ($1, $2, $3, $4, $5)
-               RETURNING id, actor_staff_id, export_type, record_count, filters, recorded_at"#
+               RETURNING id, actor_staff_id, export_type, record_count, filters, recorded_at"#,
         )
         .bind(Uuid::new_v4())
         .bind(actor_staff_id)
@@ -1916,7 +2077,8 @@ impl PgAuditRepository {
                 correlation_id: Some(event.id),
                 payload: serde_json::to_value(&event)?,
             },
-        ).await?;
+        )
+        .await?;
 
         transaction.commit().await?;
         Ok(event)
@@ -1930,7 +2092,7 @@ impl PgAuditRepository {
         Ok(sqlx::query_as::<_, ReportExportEvent>(
             r#"SELECT id, actor_staff_id, export_type, record_count, filters, recorded_at
                FROM report_export_events
-               ORDER BY recorded_at DESC, id DESC LIMIT $1"#
+               ORDER BY recorded_at DESC, id DESC LIMIT $1"#,
         )
         .bind(limit)
         .fetch_all(&self.pool)

@@ -38,7 +38,9 @@ impl EventBus {
     }
 
     pub fn subscribe(&self) -> EventSubscription {
-        EventSubscription { receiver: self.sender.subscribe() }
+        EventSubscription {
+            receiver: self.sender.subscribe(),
+        }
     }
 
     /// Successful publication means at least one receiver accepted the event.
@@ -69,7 +71,10 @@ impl EventBus {
             payload,
         };
 
-        self.sender.send(event).map(|_| event_id).map_err(|_| PublishError::NoActiveSubscribers)
+        self.sender
+            .send(event)
+            .map(|_| event_id)
+            .map_err(|_| PublishError::NoActiveSubscribers)
     }
 
     pub fn subscriber_count(&self) -> usize {
@@ -96,14 +101,16 @@ mod tests {
         let mut subscription = bus.subscribe();
         let correlation_id = Uuid::new_v4();
 
-        let event_id = bus.publish(
-            "inventory.asset_registered",
-            1,
-            ModuleId("inventory".into()),
-            correlation_id,
-            None,
-            serde_json::json!({"asset_id": "asset-test-001"}),
-        ).expect("subscriber is active");
+        let event_id = bus
+            .publish(
+                "inventory.asset_registered",
+                1,
+                ModuleId("inventory".into()),
+                correlation_id,
+                None,
+                serde_json::json!({"asset_id": "asset-test-001"}),
+            )
+            .expect("subscriber is active");
 
         let received = subscription.recv().await.expect("event should arrive");
         assert_eq!(received.event_id, event_id);

@@ -1,6 +1,5 @@
 use std::{
-    env,
-    fs,
+    env, fs,
     io::Read,
     path::{Path, PathBuf},
     time::Duration,
@@ -14,7 +13,6 @@ use serde::{Deserialize, Serialize};
 use sysinfo::{Disks, System};
 use uuid::Uuid;
 
-
 #[cfg(windows)]
 mod token_protection {
     use std::{
@@ -24,10 +22,10 @@ mod token_protection {
     };
 
     use anyhow::{bail, Result};
-    use windows_sys::Win32::Foundation::{GetLastError, HLOCAL, LocalFree};
+    use windows_sys::Win32::Foundation::{GetLastError, LocalFree, HLOCAL};
     use windows_sys::Win32::Security::Cryptography::{
-        CryptProtectData, CryptUnprotectData, CRYPT_INTEGER_BLOB,
-        CRYPTPROTECT_LOCAL_MACHINE, CRYPTPROTECT_UI_FORBIDDEN,
+        CryptProtectData, CryptUnprotectData, CRYPTPROTECT_LOCAL_MACHINE,
+        CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
     };
 
     pub fn protect(plain: &[u8]) -> Result<Vec<u8>> {
@@ -57,7 +55,8 @@ mod token_protection {
             });
         }
 
-        let protected = unsafe { slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec() };
+        let protected =
+            unsafe { slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec() };
         unsafe {
             LocalFree(output.pbData as HLOCAL);
         }
@@ -92,7 +91,8 @@ mod token_protection {
             });
         }
 
-        let plain = unsafe { slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec() };
+        let plain =
+            unsafe { slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec() };
         unsafe {
             LocalFree(output.pbData as HLOCAL);
             if !description.is_null() {
@@ -255,7 +255,10 @@ fn store_agent_token(token: &str) -> Result<()> {
     }
     let protected = token_protection::protect(token.as_bytes())?;
     let path = token_file_path();
-    if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
         fs::create_dir_all(parent)?;
     }
     fs::write(&path, protected)
@@ -284,7 +287,10 @@ fn endpoint(base: &Url, path: &str) -> Result<Url> {
 }
 
 fn open_queue(path: &Path) -> Result<Connection> {
-    if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
         fs::create_dir_all(parent)
             .with_context(|| format!("could not create queue directory {}", parent.display()))?;
     }
@@ -326,7 +332,10 @@ fn collect_local_observation() -> ObservationInput {
     let hostname = System::host_name().unwrap_or_else(|| "unknown-host".to_owned());
     let os_name = System::name();
     let os_version = System::os_version();
-    let cpu_name = system.cpus().first().map(|cpu| cpu.brand().trim().to_owned());
+    let cpu_name = system
+        .cpus()
+        .first()
+        .map(|cpu| cpu.brand().trim().to_owned());
 
     let disks = Disks::new_with_refreshed_list();
     let storage_bytes = disks
@@ -437,9 +446,7 @@ fn pending_observations(
 }
 
 async fn sync_queue(config: &Config, connection: &mut Connection) -> Result<()> {
-    let client = Client::builder()
-        .timeout(Duration::from_secs(20))
-        .build()?;
+    let client = Client::builder().timeout(Duration::from_secs(20)).build()?;
 
     for run in pending_scan_runs(connection)? {
         let scan_id = match run.server_scan_id {

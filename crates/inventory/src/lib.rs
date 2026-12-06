@@ -4,12 +4,12 @@
 //! It deliberately excludes automatic hardware identity matching; discovery
 //! evidence will be reconciled with assets by the audit-intelligence module.
 
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Utc};
-use rand::{rngs::OsRng, RngCore};
+use rand::{RngCore, rngs::OsRng};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{postgres::PgPoolOptions, FromRow, PgPool, Postgres, Transaction};
+use sqlx::{FromRow, PgPool, Postgres, Transaction, postgres::PgPoolOptions};
 use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error)]
@@ -23,7 +23,10 @@ pub enum InventoryError {
     #[error("idempotency key was already used with a different request")]
     IdempotencyConflict,
     #[error("invalid asset lifecycle transition from {from:?} to {to:?}")]
-    InvalidLifecycleTransition { from: AssetLifecycle, to: AssetLifecycle },
+    InvalidLifecycleTransition {
+        from: AssetLifecycle,
+        to: AssetLifecycle,
+    },
     #[error("asset code already exists: {0}")]
     DuplicateAssetCode(String),
     #[error("database operation failed: {0}")]
@@ -94,7 +97,10 @@ pub struct AuditActor {
 
 impl AuditActor {
     pub fn system() -> Self {
-        Self { kind: ActorKind::System, id: None }
+        Self {
+            kind: ActorKind::System,
+            id: None,
+        }
     }
 }
 
@@ -128,7 +134,9 @@ impl CreateAsset {
 fn validate_required(field: &str, value: &str, max: usize) -> Result<(), InventoryError> {
     let normalized = value.trim();
     if normalized.is_empty() {
-        return Err(InventoryError::Validation(format!("{field} must not be empty")));
+        return Err(InventoryError::Validation(format!(
+            "{field} must not be empty"
+        )));
     }
     if normalized.len() > max {
         return Err(InventoryError::Validation(format!(
@@ -147,17 +155,14 @@ fn validate_reason(reason: &str) -> Result<(), InventoryError> {
     let reason = reason.trim();
     if reason.is_empty() || reason.len() > 500 || reason.chars().any(char::is_control) {
         return Err(InventoryError::Validation(
-            "reason must be non-empty, contain no control characters, and be at most 500 bytes".into(),
+            "reason must be non-empty, contain no control characters, and be at most 500 bytes"
+                .into(),
         ));
     }
     Ok(())
 }
 
-fn validate_optional(
-    field: &str,
-    value: Option<&str>,
-    max: usize,
-) -> Result<(), InventoryError> {
+fn validate_optional(field: &str, value: Option<&str>, max: usize) -> Result<(), InventoryError> {
     if let Some(value) = value {
         if value.trim().is_empty() || value.len() > max || value.chars().any(char::is_control) {
             return Err(InventoryError::Validation(format!(
@@ -252,17 +257,27 @@ pub struct CreateMaintenanceRecord {
 
 impl CreateMaintenanceRecord {
     pub fn validate(&self) -> Result<(), InventoryError> {
-        if !matches!(self.maintenance_type.as_str(), "inspection" | "preventive" | "repair" | "replacement" | "other") {
-            return Err(InventoryError::Validation("unsupported maintenance type".into()));
+        if !matches!(
+            self.maintenance_type.as_str(),
+            "inspection" | "preventive" | "repair" | "replacement" | "other"
+        ) {
+            return Err(InventoryError::Validation(
+                "unsupported maintenance type".into(),
+            ));
         }
         validate_required("description", &self.description, 2000)?;
         validate_optional("performed_by", self.performed_by.as_deref(), 160)?;
         validate_optional("vendor", self.vendor.as_deref(), 160)?;
         if self.cost_minor_units.is_some_and(|amount| amount < 0) {
-            return Err(InventoryError::Validation("cost_minor_units must be non-negative".into()));
+            return Err(InventoryError::Validation(
+                "cost_minor_units must be non-negative".into(),
+            ));
         }
-        if self.currency.len() != 3 || !self.currency.bytes().all(|byte| byte.is_ascii_uppercase()) {
-            return Err(InventoryError::Validation("currency must be a three-letter uppercase code".into()));
+        if self.currency.len() != 3 || !self.currency.bytes().all(|byte| byte.is_ascii_uppercase())
+        {
+            return Err(InventoryError::Validation(
+                "currency must be a three-letter uppercase code".into(),
+            ));
         }
         Ok(())
     }
@@ -276,7 +291,10 @@ pub struct AssetPage {
 
 impl Default for AssetPage {
     fn default() -> Self {
-        Self { limit: 50, offset: 0 }
+        Self {
+            limit: 50,
+            offset: 0,
+        }
     }
 }
 
@@ -357,7 +375,8 @@ impl PgInventoryRepository {
                 correlation_id: None,
                 payload: serde_json::to_value(&inserted)?,
             },
-        ).await?;
+        )
+        .await?;
 
         transaction.commit().await?;
         Ok(inserted)
@@ -421,7 +440,9 @@ impl PgInventoryRepository {
     ) -> Result<Asset, InventoryError> {
         validate_reason(reason)?;
         let mut transaction = self.pool.begin().await?;
-        let staff_id = actor.id.ok_or_else(|| InventoryError::Validation("staff actor required for idempotent asset mutation".into()))?;
+        let staff_id = actor.id.ok_or_else(|| {
+            InventoryError::Validation("staff actor required for idempotent asset mutation".into())
+        })?;
         let (request_hash, replay) = prepare_mutation(
             &mut transaction,
             staff_id,
@@ -452,7 +473,16 @@ impl PgInventoryRepository {
             return Err(InventoryError::Conflict);
         }
         if previous.condition == condition {
-            store_mutation_receipt(&mut transaction, staff_id, "condition", mutation_id, id, &request_hash, &previous).await?;
+            store_mutation_receipt(
+                &mut transaction,
+                staff_id,
+                "condition",
+                mutation_id,
+                id,
+                &request_hash,
+                &previous,
+            )
+            .await?;
             transaction.commit().await?;
             return Ok(previous);
         }
@@ -495,9 +525,19 @@ impl PgInventoryRepository {
                 correlation_id: Some(mutation_id),
                 payload: serde_json::to_value(&updated)?,
             },
-        ).await?;
+        )
+        .await?;
 
-        store_mutation_receipt(&mut transaction, staff_id, "condition", mutation_id, id, &request_hash, &updated).await?;
+        store_mutation_receipt(
+            &mut transaction,
+            staff_id,
+            "condition",
+            mutation_id,
+            id,
+            &request_hash,
+            &updated,
+        )
+        .await?;
         transaction.commit().await?;
         Ok(updated)
     }
@@ -514,7 +554,9 @@ impl PgInventoryRepository {
         validate_required("location", location, 120)?;
         validate_required("reason", reason, 500)?;
         let mut transaction = self.pool.begin().await?;
-        let staff_id = actor.id.ok_or_else(|| InventoryError::Validation("staff actor required for idempotent asset mutation".into()))?;
+        let staff_id = actor.id.ok_or_else(|| {
+            InventoryError::Validation("staff actor required for idempotent asset mutation".into())
+        })?;
         let (request_hash, replay) = prepare_mutation(
             &mut transaction,
             staff_id,
@@ -545,7 +587,16 @@ impl PgInventoryRepository {
             return Err(InventoryError::Conflict);
         }
         if previous.location == location.trim() {
-            store_mutation_receipt(&mut transaction, staff_id, "location", mutation_id, id, &request_hash, &previous).await?;
+            store_mutation_receipt(
+                &mut transaction,
+                staff_id,
+                "location",
+                mutation_id,
+                id,
+                &request_hash,
+                &previous,
+            )
+            .await?;
             transaction.commit().await?;
             return Ok(previous);
         }
@@ -588,9 +639,19 @@ impl PgInventoryRepository {
                 correlation_id: Some(mutation_id),
                 payload: serde_json::to_value(&updated)?,
             },
-        ).await?;
+        )
+        .await?;
 
-        store_mutation_receipt(&mut transaction, staff_id, "location", mutation_id, id, &request_hash, &updated).await?;
+        store_mutation_receipt(
+            &mut transaction,
+            staff_id,
+            "location",
+            mutation_id,
+            id,
+            &request_hash,
+            &updated,
+        )
+        .await?;
         transaction.commit().await?;
         Ok(updated)
     }
@@ -606,7 +667,9 @@ impl PgInventoryRepository {
     ) -> Result<Asset, InventoryError> {
         validate_reason(reason)?;
         let mut transaction = self.pool.begin().await?;
-        let staff_id = actor.id.ok_or_else(|| InventoryError::Validation("staff actor required for idempotent asset mutation".into()))?;
+        let staff_id = actor.id.ok_or_else(|| {
+            InventoryError::Validation("staff actor required for idempotent asset mutation".into())
+        })?;
         let (request_hash, replay) = prepare_mutation(
             &mut transaction,
             staff_id,
@@ -637,7 +700,16 @@ impl PgInventoryRepository {
             return Err(InventoryError::Conflict);
         }
         if previous.lifecycle == lifecycle {
-            store_mutation_receipt(&mut transaction, staff_id, "lifecycle", mutation_id, id, &request_hash, &previous).await?;
+            store_mutation_receipt(
+                &mut transaction,
+                staff_id,
+                "lifecycle",
+                mutation_id,
+                id,
+                &request_hash,
+                &previous,
+            )
+            .await?;
             transaction.commit().await?;
             return Ok(previous);
         }
@@ -686,9 +758,19 @@ impl PgInventoryRepository {
                 correlation_id: Some(mutation_id),
                 payload: serde_json::to_value(&updated)?,
             },
-        ).await?;
+        )
+        .await?;
 
-        store_mutation_receipt(&mut transaction, staff_id, "lifecycle", mutation_id, id, &request_hash, &updated).await?;
+        store_mutation_receipt(
+            &mut transaction,
+            staff_id,
+            "lifecycle",
+            mutation_id,
+            id,
+            &request_hash,
+            &updated,
+        )
+        .await?;
         transaction.commit().await?;
         Ok(updated)
     }
@@ -788,7 +870,8 @@ impl PgInventoryRepository {
                     "action": "issued",
                 }),
             },
-        ).await?;
+        )
+        .await?;
 
         transaction.commit().await?;
         Ok(IssuedQrLabel {
@@ -843,12 +926,11 @@ impl PgInventoryRepository {
     ) -> Result<(), InventoryError> {
         validate_required("QR revocation reason", reason, 500)?;
         let mut transaction = self.pool.begin().await?;
-        let asset_exists: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM inventory_assets WHERE id = $1 FOR UPDATE"
-        )
-        .bind(asset_id)
-        .fetch_optional(&mut *transaction)
-        .await?;
+        let asset_exists: Option<Uuid> =
+            sqlx::query_scalar("SELECT id FROM inventory_assets WHERE id = $1 FOR UPDATE")
+                .bind(asset_id)
+                .fetch_optional(&mut *transaction)
+                .await?;
         if asset_exists.is_none() {
             return Err(InventoryError::NotFound(asset_id));
         }
@@ -896,10 +978,7 @@ impl PgInventoryRepository {
         Ok(())
     }
 
-    pub async fn qr_history(
-        &self,
-        asset_id: Uuid,
-    ) -> Result<Vec<AssetQrEvent>, InventoryError> {
+    pub async fn qr_history(&self, asset_id: Uuid) -> Result<Vec<AssetQrEvent>, InventoryError> {
         self.get_asset(asset_id).await?;
         Ok(sqlx::query_as::<_, AssetQrEvent>(
             r#"
@@ -925,7 +1004,7 @@ impl PgInventoryRepository {
         let asset = sqlx::query_as::<_, Asset>(
             r#"SELECT id, asset_code, name, category, manufacturer, model,
                       department, location, condition, lifecycle, created_at, updated_at
-               FROM inventory_assets WHERE id = $1 FOR UPDATE"#
+               FROM inventory_assets WHERE id = $1 FOR UPDATE"#,
         )
         .bind(asset_id)
         .fetch_optional(&mut *transaction)
@@ -940,7 +1019,7 @@ impl PgInventoryRepository {
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                RETURNING id, asset_id, maintenance_type, description, performed_by,
                          vendor, cost_minor_units, currency, occurred_at,
-                         recorded_by_staff_id, recorded_at"#
+                         recorded_by_staff_id, recorded_at"#,
         )
         .bind(Uuid::new_v4())
         .bind(asset_id)
@@ -968,7 +1047,8 @@ impl PgInventoryRepository {
                 correlation_id: Some(asset_id),
                 payload: serde_json::json!({ "asset": asset, "maintenance": record }),
             },
-        ).await?;
+        )
+        .await?;
 
         transaction.commit().await?;
         Ok(record)
@@ -985,7 +1065,7 @@ impl PgInventoryRepository {
                       recorded_by_staff_id, recorded_at
                FROM asset_maintenance_records
                WHERE asset_id = $1
-               ORDER BY occurred_at DESC, id DESC"#
+               ORDER BY occurred_at DESC, id DESC"#,
         )
         .bind(asset_id)
         .fetch_all(&self.pool)
@@ -1075,7 +1155,6 @@ async fn insert_qr_event(
     Ok(())
 }
 
-
 async fn prepare_mutation(
     transaction: &mut Transaction<'_, Postgres>,
     staff_id: Uuid,
@@ -1085,7 +1164,9 @@ async fn prepare_mutation(
     request: serde_json::Value,
 ) -> Result<(Vec<u8>, Option<Asset>), InventoryError> {
     if mutation_id.is_nil() {
-        return Err(InventoryError::Validation("mutation_id must be a non-nil UUID".into()));
+        return Err(InventoryError::Validation(
+            "mutation_id must be a non-nil UUID".into(),
+        ));
     }
     let canonical = serde_json::to_vec(&(operation, asset_id, request))?;
     let request_hash = Sha256::digest(canonical).to_vec();
@@ -1266,5 +1347,4 @@ mod tests {
             "\"in_repair\""
         );
     }
-
 }

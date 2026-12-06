@@ -3,15 +3,15 @@
 use std::time::Duration;
 
 use argon2::{
-    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
     Argon2,
+    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
 };
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
-use rand::{rngs::OsRng, RngCore};
+use rand::{RngCore, rngs::OsRng};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{postgres::PgPoolOptions, FromRow, PgPool};
+use sqlx::{FromRow, PgPool, postgres::PgPoolOptions};
 use uuid::Uuid;
 
 const SESSION_TTL_HOURS: i64 = 12;
@@ -158,7 +158,6 @@ pub struct StaffAdminEvent {
     pub recorded_at: DateTime<Utc>,
 }
 
-
 #[derive(Clone)]
 pub struct PgIdentityRepository {
     pool: PgPool,
@@ -218,12 +217,10 @@ impl PgIdentityRepository {
         .await
         .map_err(map_duplicate_email)?;
 
-        let staff_id = sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM staff_users WHERE email = $1"
-        )
-        .bind(&email)
-        .fetch_one(&mut *transaction)
-        .await?;
+        let staff_id = sqlx::query_scalar::<_, Uuid>("SELECT id FROM staff_users WHERE email = $1")
+            .bind(&email)
+            .fetch_one(&mut *transaction)
+            .await?;
         sai_sync::append_event(
             &mut transaction,
             sai_sync::NewDomainEvent {
@@ -243,7 +240,8 @@ impl PgIdentityRepository {
                     "active": true,
                 }),
             },
-        ).await?;
+        )
+        .await?;
         transaction.commit().await?;
         Ok(true)
     }
@@ -317,7 +315,8 @@ impl PgIdentityRepository {
                 correlation_id: Some(created.id),
                 payload: serde_json::to_value(&created)?,
             },
-        ).await?;
+        )
+        .await?;
 
         transaction.commit().await?;
         Ok(created)
@@ -351,7 +350,8 @@ impl PgIdentityRepository {
         if target_staff_id == actor_staff_id && previous.role != role.as_str() {
             return Err(IdentityError::SelfRoleChange);
         }
-        if previous.active && previous.role == StaffRole::Administrator.as_str()
+        if previous.active
+            && previous.role == StaffRole::Administrator.as_str()
             && role != StaffRole::Administrator
         {
             let active_administrators: i64 = sqlx::query_scalar(
@@ -405,7 +405,8 @@ impl PgIdentityRepository {
                 correlation_id: Some(target_staff_id),
                 payload: serde_json::json!({ "previous": previous, "current": updated }),
             },
-        ).await?;
+        )
+        .await?;
 
         transaction.commit().await?;
         Ok(updated)
@@ -489,7 +490,8 @@ impl PgIdentityRepository {
                 correlation_id: Some(target_staff_id),
                 payload: serde_json::json!({ "previous": previous, "current": updated }),
             },
-        ).await?;
+        )
+        .await?;
 
         transaction.commit().await?;
         Ok(updated)
@@ -499,12 +501,11 @@ impl PgIdentityRepository {
         &self,
         target_staff_id: Uuid,
     ) -> Result<Vec<StaffAdminEvent>, IdentityError> {
-        let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM staff_users WHERE id = $1)",
-        )
-        .bind(target_staff_id)
-        .fetch_one(&self.pool)
-        .await?;
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM staff_users WHERE id = $1)")
+                .bind(target_staff_id)
+                .fetch_one(&self.pool)
+                .await?;
         if !exists {
             return Err(IdentityError::NotFound);
         }
@@ -523,11 +524,7 @@ impl PgIdentityRepository {
         .await?)
     }
 
-    pub async fn login(
-        &self,
-        email: &str,
-        password: &str,
-    ) -> Result<IssuedSession, IdentityError> {
+    pub async fn login(&self, email: &str, password: &str) -> Result<IssuedSession, IdentityError> {
         let email = normalize_email(email)?;
         let credential = sqlx::query_as::<_, StaffCredential>(
             r#"
@@ -621,10 +618,7 @@ impl PgIdentityRepository {
 
     /// Resolves a bearer token on every protected request. Revocation,
     /// account deactivation, and expiry therefore take effect immediately.
-    pub async fn authenticate_session(
-        &self,
-        token: &str,
-    ) -> Result<StaffPrincipal, IdentityError> {
+    pub async fn authenticate_session(&self, token: &str) -> Result<StaffPrincipal, IdentityError> {
         if token.len() < 32 || token.len() > 128 {
             return Err(IdentityError::InvalidCredentials);
         }
@@ -668,7 +662,6 @@ impl PgIdentityRepository {
         .await?;
         Ok(())
     }
-
 }
 
 async fn insert_staff_admin_event(

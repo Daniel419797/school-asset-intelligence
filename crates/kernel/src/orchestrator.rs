@@ -11,8 +11,8 @@ use sai_contracts::{Capability, ModuleId, ModuleManifest};
 use thiserror::Error;
 
 use crate::{
-    module::{KernelModule, ModuleError, ModuleHealth, ModuleState},
     ModuleRegistry, RegistryError,
+    module::{KernelModule, ModuleError, ModuleHealth, ModuleState},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,13 +27,22 @@ pub enum OrchestratorError {
     #[error("module registry rejected startup: {0}")]
     Registry(#[from] RegistryError),
     #[error("module {module_id} failed during initialization: {source}")]
-    Initialization { module_id: String, source: ModuleError },
+    Initialization {
+        module_id: String,
+        source: ModuleError,
+    },
     #[error("module {module_id} failed during startup: {source}")]
-    Startup { module_id: String, source: ModuleError },
+    Startup {
+        module_id: String,
+        source: ModuleError,
+    },
     #[error("module orchestrator has already attempted startup")]
     AlreadyStarted,
     #[error("module {module_id} failed during shutdown: {source}")]
-    Shutdown { module_id: String, source: ModuleError },
+    Shutdown {
+        module_id: String,
+        source: ModuleError,
+    },
 }
 
 pub struct ModuleOrchestrator {
@@ -51,8 +60,10 @@ impl ModuleOrchestrator {
         modules: Vec<Box<dyn KernelModule>>,
         granted_capabilities: &HashSet<Capability>,
     ) -> Result<Self, RegistryError> {
-        let manifests: Vec<ModuleManifest> =
-            modules.iter().map(|module| module.manifest().clone()).collect();
+        let manifests: Vec<ModuleManifest> = modules
+            .iter()
+            .map(|module| module.manifest().clone())
+            .collect();
 
         let mut registry = ModuleRegistry::default();
         registry.register_all_with_policy(manifests, granted_capabilities)?;
@@ -70,7 +81,13 @@ impl ModuleOrchestrator {
             .collect();
         let health_messages = order.iter().cloned().map(|id| (id, None)).collect();
 
-        Ok(Self { modules: by_id, order, states, health_messages, startup_attempted: false })
+        Ok(Self {
+            modules: by_id,
+            order,
+            states,
+            health_messages,
+            startup_attempted: false,
+        })
     }
 
     /// Initialize every module in dependency order, then start every module
@@ -83,7 +100,12 @@ impl ModuleOrchestrator {
 
         for id in self.order.clone() {
             self.states.insert(id.clone(), ModuleState::Initializing);
-            let result = self.modules.get_mut(&id).expect("validated module exists").initialize().await;
+            let result = self
+                .modules
+                .get_mut(&id)
+                .expect("validated module exists")
+                .initialize()
+                .await;
             if let Err(source) = result {
                 self.states.insert(id.clone(), ModuleState::Failed);
                 self.cleanup_after_failed_start().await;
@@ -97,7 +119,12 @@ impl ModuleOrchestrator {
 
         for id in self.order.clone() {
             self.states.insert(id.clone(), ModuleState::Starting);
-            let result = self.modules.get_mut(&id).expect("validated module exists").start().await;
+            let result = self
+                .modules
+                .get_mut(&id)
+                .expect("validated module exists")
+                .start()
+                .await;
             if let Err(source) = result {
                 self.states.insert(id.clone(), ModuleState::Failed);
                 self.cleanup_after_failed_start().await;
@@ -122,14 +149,18 @@ impl ModuleOrchestrator {
     }
 
     async fn refresh_health_for(&mut self, id: &ModuleId) {
-        let health: ModuleHealth = self.modules.get(id)
+        let health: ModuleHealth = self
+            .modules
+            .get(id)
             .expect("validated module exists")
             .health()
             .await;
 
         self.health_messages.insert(id.clone(), health.message);
-        if matches!(self.states.get(id), Some(ModuleState::Ready | ModuleState::Degraded))
-            && health.state == ModuleState::Failed
+        if matches!(
+            self.states.get(id),
+            Some(ModuleState::Ready | ModuleState::Degraded)
+        ) && health.state == ModuleState::Failed
         {
             self.states.insert(id.clone(), ModuleState::Failed);
         } else if self.states.get(id) == Some(&ModuleState::Ready)
@@ -144,11 +175,14 @@ impl ModuleOrchestrator {
     }
 
     pub fn status(&self) -> Vec<ModuleRuntimeStatus> {
-        self.order.iter().map(|id| ModuleRuntimeStatus {
-            module_id: id.clone(),
-            state: *self.states.get(id).unwrap_or(&ModuleState::Registered),
-            health_message: self.health_messages.get(id).cloned().flatten(),
-        }).collect()
+        self.order
+            .iter()
+            .map(|id| ModuleRuntimeStatus {
+                module_id: id.clone(),
+                state: *self.states.get(id).unwrap_or(&ModuleState::Registered),
+                health_message: self.health_messages.get(id).cloned().flatten(),
+            })
+            .collect()
     }
 
     /// Stop modules in reverse dependency order. Continue attempting shutdown
@@ -156,32 +190,72 @@ impl ModuleOrchestrator {
     pub async fn shutdown(&mut self) -> Result<(), Vec<OrchestratorError>> {
         let mut errors = Vec::new();
         for id in self.order.clone().into_iter().rev() {
-            let state = self.states.get(&id).copied().unwrap_or(ModuleState::Registered);
-            if !matches!(state, ModuleState::Ready | ModuleState::Degraded | ModuleState::Failed | ModuleState::Initialized) {
+            let state = self
+                .states
+                .get(&id)
+                .copied()
+                .unwrap_or(ModuleState::Registered);
+            if !matches!(
+                state,
+                ModuleState::Ready
+                    | ModuleState::Degraded
+                    | ModuleState::Failed
+                    | ModuleState::Initialized
+            ) {
                 continue;
             }
             self.states.insert(id.clone(), ModuleState::Stopping);
-            let result = self.modules.get_mut(&id).expect("validated module exists").shutdown().await;
+            let result = self
+                .modules
+                .get_mut(&id)
+                .expect("validated module exists")
+                .shutdown()
+                .await;
             match result {
-                Ok(()) => { self.states.insert(id, ModuleState::Stopped); }
+                Ok(()) => {
+                    self.states.insert(id, ModuleState::Stopped);
+                }
                 Err(source) => {
                     self.states.insert(id.clone(), ModuleState::Failed);
-                    errors.push(OrchestratorError::Shutdown { module_id: id.0, source });
+                    errors.push(OrchestratorError::Shutdown {
+                        module_id: id.0,
+                        source,
+                    });
                 }
             }
         }
-        if errors.is_empty() { Ok(()) } else { Err(errors) }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
     }
 
     async fn cleanup_after_failed_start(&mut self) {
         for id in self.order.clone().into_iter().rev() {
-            let state = self.states.get(&id).copied().unwrap_or(ModuleState::Registered);
-            if matches!(state, ModuleState::Initialized | ModuleState::Ready | ModuleState::Degraded) {
+            let state = self
+                .states
+                .get(&id)
+                .copied()
+                .unwrap_or(ModuleState::Registered);
+            if matches!(
+                state,
+                ModuleState::Initialized | ModuleState::Ready | ModuleState::Degraded
+            ) {
                 self.states.insert(id.clone(), ModuleState::Stopping);
-                let result = self.modules.get_mut(&id).expect("validated module exists").shutdown().await;
+                let result = self
+                    .modules
+                    .get_mut(&id)
+                    .expect("validated module exists")
+                    .shutdown()
+                    .await;
                 self.states.insert(
                     id,
-                    if result.is_ok() { ModuleState::Stopped } else { ModuleState::Failed },
+                    if result.is_ok() {
+                        ModuleState::Stopped
+                    } else {
+                        ModuleState::Failed
+                    },
                 );
             }
         }

@@ -38,7 +38,10 @@ pub enum RegistryError {
     #[error("module {module} declares dependency {dependency} more than once")]
     DuplicateDependency { module: String, dependency: String },
     #[error("module {module} requests capability not granted by host policy: {capability:?}")]
-    CapabilityDenied { module: String, capability: Capability },
+    CapabilityDenied {
+        module: String,
+        capability: Capability,
+    },
     #[error("module dependency cycle detected")]
     DependencyCycle,
 }
@@ -237,7 +240,10 @@ mod tests {
     fn registers_valid_modules() {
         let mut registry = ModuleRegistry::default();
         registry
-            .register_all([manifest("inventory", &[]), manifest("audit", &["inventory"])])
+            .register_all([
+                manifest("inventory", &[]),
+                manifest("audit", &["inventory"]),
+            ])
             .unwrap();
         assert_eq!(registry.len(), 2);
     }
@@ -246,7 +252,10 @@ mod tests {
     fn rejects_missing_dependencies_without_partial_registration() {
         let mut registry = ModuleRegistry::default();
         let result = registry.register_all([manifest("audit", &["inventory"])]);
-        assert!(matches!(result, Err(RegistryError::MissingDependency { .. })));
+        assert!(matches!(
+            result,
+            Err(RegistryError::MissingDependency { .. })
+        ));
         assert!(registry.is_empty());
     }
 
@@ -264,10 +273,8 @@ mod tests {
     #[test]
     fn rejects_duplicate_ids() {
         let mut registry = ModuleRegistry::default();
-        let result = registry.register_all([
-            manifest("inventory", &[]),
-            manifest("inventory", &[]),
-        ]);
+        let result =
+            registry.register_all([manifest("inventory", &[]), manifest("inventory", &[])]);
         assert_eq!(result, Err(RegistryError::Duplicate("inventory".into())));
     }
 
@@ -278,17 +285,21 @@ mod tests {
             manifest("inventory", &[]),
             manifest("audit", &["inventory", "inventory"]),
         ]);
-        assert!(matches!(result, Err(RegistryError::DuplicateDependency { .. })));
+        assert!(matches!(
+            result,
+            Err(RegistryError::DuplicateDependency { .. })
+        ));
     }
 
     #[test]
     fn rejects_ungranted_capabilities_atomically() {
         let mut registry = ModuleRegistry::default();
-        let result = registry.register_all_with_policy(
-            [manifest("inventory", &[])],
-            &HashSet::new(),
-        );
-        assert!(matches!(result, Err(RegistryError::CapabilityDenied { .. })));
+        let result =
+            registry.register_all_with_policy([manifest("inventory", &[])], &HashSet::new());
+        assert!(matches!(
+            result,
+            Err(RegistryError::CapabilityDenied { .. })
+        ));
         assert!(registry.is_empty());
     }
 

@@ -26,11 +26,17 @@ pub struct ModuleHealth {
 
 impl ModuleHealth {
     pub fn new(state: ModuleState) -> Self {
-        Self { state, message: None }
+        Self {
+            state,
+            message: None,
+        }
     }
 
     pub fn with_message(state: ModuleState, message: impl Into<String>) -> Self {
-        Self { state, message: Some(message.into()) }
+        Self {
+            state,
+            message: Some(message.into()),
+        }
     }
 
     pub fn is_ready(&self) -> bool {
