@@ -77,21 +77,26 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
     versions.sort_unstable();
     assert_eq!(versions, (1_i64..=8).collect::<Vec<_>>());
 
-    // The consumer records its inbox receipt and checkpoint atomically. Repeated
-    // polling must not duplicate an already acknowledged aggregate version.
-    for _ in 0..32 {
+    // Two server instances sharing a consumer must not acknowledge the same
+    // event twice or advance a stream out of order. The advisory lock serializes
+    // each consumer while per-aggregate checkpoints enforce monotonic progress.
+    let mut consumers = tokio::task::JoinSet::new();
+    for _ in 0..2 {
+        let repository = repository.clone();
+        let consumer = consumer.clone();
+        consumers.spawn(async move {
+            for _ in 0..32 {
+                let _ = repository.process_next(&consumer).await.unwrap();
+            }
+        });
+    }
+    while let Some(result) = consumers.join_next().await {
+        result.unwrap();
+    }
+
+    // Repeated polling after acknowledgement must not create duplicate receipts.
+    for _ in 0..8 {
         let _ = repository.process_next(&consumer).await.unwrap();
-        let acknowledged: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM sync_consumer_inbox WHERE consumer_name = $1 AND aggregate_type = 'sync_integration_test' AND aggregate_id = $2",
-        )
-        .bind(&consumer)
-        .bind(aggregate_id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        if acknowledged == 8 {
-            break;
-        }
     }
 
     let acknowledged: i64 = sqlx::query_scalar(
