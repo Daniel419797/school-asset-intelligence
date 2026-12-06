@@ -332,5 +332,23 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
             && stream["last_event_version"] == 2
     }));
 
+    let orphan_aggregate = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO domain_events (event_id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, actor_kind, payload) VALUES ($1, 'sync_orphan_test', $2, 1, 'sync.orphan_test', 1, 'system', '{}'::jsonb)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(orphan_aggregate)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let orphan_status = restarted_repository.status(&failure_consumer).await.unwrap();
+    assert!(orphan_status.integrity_streams.as_array().unwrap().iter().any(|stream| {
+        stream["aggregate_type"] == "sync_orphan_test"
+            && stream["aggregate_id"] == orphan_aggregate.to_string()
+            && stream["issue"] == "orphaned_event_stream"
+            && stream["current_version"].is_null()
+            && stream["event_count"] == 1
+    }));
+
     pool.close().await;
 }
