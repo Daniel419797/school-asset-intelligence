@@ -64,6 +64,7 @@ The server now writes a versioned domain-event outbox in the same PostgreSQL tra
 - `asset.qr_issued` and `asset.qr_revoked` carry QR token identifiers and action metadata only; bearer token material and token hashes are never published.
 - `discovery.agent_enrolled`, `discovery.agent_revoked`, `discovery.agent_linked`, and `discovery.agent_unlinked` carry safe scanner registry/reconciliation metadata; agent credentials are never published.
 - `discovery.scan_started`, `discovery.scan_completed`, and `discovery.observation_recorded` carry scan lifecycle and accepted observation evidence.
+- `discovery.scan_batch_created`, `discovery.scan_job_leased`, `discovery.scan_job_completed`, and `discovery.scan_job_failed` carry coordinated batch and per-agent job lifecycle; job events are appended with the lease/completion transaction.
 - `identity.staff_bootstrapped`, `identity.staff_created`, `identity.staff_role_changed`, and `identity.staff_deactivated` carry staff identity metadata only; password hashes and session tokens are never published.
 - `audit.run_created`, `audit.finding_workflow_updated`, `audit.duplicate_investigation_updated`, and finding-exception events preserve audit snapshots and human review decisions.
 - `reports.schedule_created`, `reports.schedule_enabled`, `reports.schedule_paused`, and `reports.scheduled_run_archived` preserve scheduled-report lifecycle and archive metadata.
