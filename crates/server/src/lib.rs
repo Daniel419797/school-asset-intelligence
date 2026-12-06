@@ -25,7 +25,7 @@ use sai_sync::{PgSyncRepository, SyncStatus, StreamRecoveryResult};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{collections::BTreeMap, env, time::{SystemTime, UNIX_EPOCH}};
-use tokio::{net::TcpListener, sync::Mutex};
+use tokio::{net::TcpListener, sync::{oneshot, Mutex}};
 use tracing::{info, warn};
 use uuid::Uuid;
 
@@ -2031,18 +2031,27 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
         sync: sync_repository,
     };
     let app = build_router(state.clone());
+    let (sync_shutdown_tx, sync_shutdown_rx) = oneshot::channel::<()>();
     let sync_task = state.sync.clone().map(|sync| {
         tokio::spawn(async move {
+            let mut shutdown = sync_shutdown_rx;
             let mut ticker = tokio::time::interval(std::time::Duration::from_secs(1));
             loop {
-                ticker.tick().await;
-                for _ in 0..100 {
-                    match sync.process_next("local_archive").await {
-                        Ok(Some(_event)) => {}
-                        Ok(None) => break,
-                        Err(error) => {
-                            warn!(%error, "domain event consumer paused; event remains pending");
-                            break;
+                tokio::select! {
+                    _ = &mut shutdown => {
+                        info!("domain event consumer stopping after current transaction");
+                        break;
+                    }
+                    _ = ticker.tick() => {
+                        for _ in 0..100 {
+                            match sync.process_next("local_archive").await {
+                                Ok(Some(_event)) => {}
+                                Ok(None) => break,
+                                Err(error) => {
+                                    warn!(%error, "domain event consumer paused; event remains pending");
+                                    break;
+                                }
+                            }
                         }
                     }
                 }
@@ -2079,11 +2088,17 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
         .with_graceful_shutdown(shutdown_signal())
         .await;
 
+    // Stop the consumer cooperatively. If shutdown arrives during a database
+    // transaction, process_next is allowed to commit or roll back before this
+    // task exits; unprocessed events remain durable in PostgreSQL.
+    let _ = sync_shutdown_tx.send(());
     if let Some(task) = scheduler_task {
         task.abort();
     }
     if let Some(task) = sync_task {
-        task.abort();
+        if let Err(error) = task.await {
+            warn!(%error, "domain event consumer task did not stop cleanly");
+        }
     }
     let shutdown_result = state.kernel.lock().await.shutdown().await;
     if let Err(errors) = shutdown_result {
