@@ -2044,20 +2044,18 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
                     }
                     _ = ticker.tick() => {
                         for _ in 0..100 {
-                            tokio::select! {
-                                _ = &mut shutdown => {
-                                    info!("domain event consumer stopped between transactions");
-                                    break 'worker;
-                                }
-                                result = sync.process_next("local_archive") => {
-                                    match result {
-                                        Ok(Some(_event)) => {}
-                                        Ok(None) => break,
-                                        Err(error) => {
-                                            warn!(%error, "domain event consumer paused; event remains pending");
-                                            break;
-                                        }
-                                    }
+                            // Do not cancel an in-flight database transaction.
+                            // Check the stop signal between individual events.
+                            if shutdown.try_recv().is_ok() {
+                                info!("domain event consumer stopped between transactions");
+                                break 'worker;
+                            }
+                            match sync.process_next("local_archive").await {
+                                Ok(Some(_event)) => {}
+                                Ok(None) => break,
+                                Err(error) => {
+                                    warn!(%error, "domain event consumer paused; event remains pending");
+                                    break;
                                 }
                             }
                         }
