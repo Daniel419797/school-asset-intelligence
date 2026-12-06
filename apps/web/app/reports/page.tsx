@@ -449,7 +449,7 @@ export default function ReportsPage() {
           </div>
           {syncStatus.integrity_issues > 0 && (
             <p className="form-error" role="alert">
-              {syncStatus.integrity_issues} event stream(s) failed integrity checks. Processing may be blocked by a missing or inconsistent aggregate version. Do not skip events automatically; investigate and repair from an authoritative backup.
+              {syncStatus.integrity_issues} event stream(s) failed integrity checks. This includes version gaps, orphaned streams, and event-envelope hash mismatches. Do not skip events or attempt metadata recovery when an event hash is invalid; investigate against an authoritative backup.
             </p>
           )}
           {syncStatus.integrity_streams.length > 0 && (
@@ -462,7 +462,7 @@ export default function ReportsPage() {
                   return (
                     <tr key={key}>
                       <td><strong>{stream.aggregate_type}</strong><br /><code>{stream.aggregate_id}</code></td>
-                      <td>{stream.issue}</td>
+                      <td>{issueLabel}</td>
                       <td>{stream.current_version ?? "No stream row"}</td>
                       <td>{stream.event_count}</td>
                       <td>{stream.first_event_version ?? "—"}–{stream.last_event_version ?? "—"}</td>
@@ -472,7 +472,7 @@ export default function ReportsPage() {
                           <input id={"recovery-" + key} value={recoveryReasons[key] ?? ""} minLength={10} maxLength={1000} onChange={(event) => setRecoveryReasons((current) => ({ ...current, [key]: event.target.value }))} placeholder="Recovery reason (10+ chars)" required />
                           <button type="submit" disabled={recoveryBusy !== "" || (recoveryReasons[key]?.trim().length ?? 0) < 10}>{recoveryBusy === key ? "Recovering…" : "Repair metadata"}</button>
                         </form>
-                      ) : <span className="muted-copy">Manual investigation required; event sequence is not contiguous.</span>}</td>
+                      ) : <span className="muted-copy">Manual investigation required; event history is not safe for automatic recovery.</span>}</td>
                     </tr>
                   );
                 })}</tbody>
