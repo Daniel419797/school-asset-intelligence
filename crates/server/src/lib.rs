@@ -2,7 +2,7 @@
 
 pub mod config;
 
-use std::{net::SocketAddr, sync::Arc, time::Instant};
+use std::{sync::Arc, time::Instant};
 
 use axum::{
     Json, Router,
@@ -52,7 +52,7 @@ use tokio::{
     net::TcpListener,
     sync::{Mutex, oneshot},
 };
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 use uuid::Uuid;
 
 use crate::config::ServerConfig;

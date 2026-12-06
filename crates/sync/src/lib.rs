@@ -488,7 +488,7 @@ impl PgSyncRepository {
                        'first_event_version', first_event_version,
                        'last_event_version', last_event_version
                      ) ORDER BY aggregate_type, aggregate_id)
-                      FROM (SELECT * FROM broken_streams ORDER BY aggregate_type, aggregate_id LIMIT 20) limited_broken_streams),
+                      FROM (SELECT * FROM broken_streams ORDER BY (issue = 'orphaned_event_stream') DESC, (issue = 'event_hash_mismatch') DESC, aggregate_type, aggregate_id LIMIT 20) limited_broken_streams),
                      '[]'::jsonb
                    ) AS integrity_streams
                ), lag AS (
