@@ -262,14 +262,14 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
 
     sqlx::query(
         r#"CREATE FUNCTION sai_test_reject_checkpoint_advance()
-           RETURNS TRIGGER AS $
+           RETURNS TRIGGER AS $$
            BEGIN
                IF NEW.consumer_name LIKE 'sync-failure-test-%' THEN
                    RAISE EXCEPTION 'injected checkpoint failure';
                END IF;
                RETURN NEW;
            END;
-           $ LANGUAGE plpgsql"#,
+           $$ LANGUAGE plpgsql"#,
     )
     .execute(&pool)
     .await
@@ -506,14 +506,14 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
     let recovery_actor = Uuid::new_v4();
     sqlx::query(
         r#"CREATE FUNCTION sai_test_reject_sync_recovery()
-           RETURNS TRIGGER AS $
+           RETURNS TRIGGER AS $$
            BEGIN
              IF NEW.event_type = 'sync.stream_metadata_repaired' THEN
                RAISE EXCEPTION 'injected recovery audit failure';
              END IF;
              RETURN NEW;
            END;
-           $ LANGUAGE plpgsql"#,
+           $$ LANGUAGE plpgsql"#,
     )
     .execute(&pool)
     .await

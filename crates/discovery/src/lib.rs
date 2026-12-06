@@ -983,7 +983,7 @@ impl PgDiscoveryRepository {
                      FROM discovery_scan_jobs GROUP BY batch_id) counts
                WHERE b.id = counts.batch_id"
         ).execute(&mut *tx).await?;
-        let claimed = sqlx::query_as::<_, ClaimedScanJob>(
+        let claimed_job: Option<ClaimedScanJob> = sqlx::query_as::<_, ClaimedScanJob>(
             r#"WITH candidate AS (
                    SELECT j.id
                    FROM discovery_scan_jobs j
@@ -1002,7 +1002,7 @@ impl PgDiscoveryRepository {
                WHERE j.id = c.id AND b.id = j.batch_id
                RETURNING j.id AS job_id, j.batch_id, j.id AS external_run_id, b.name AS batch_name"#
         ).bind(agent_id).fetch_optional(&mut *tx).await?;
-        if let Some(job) = &claimed {
+        if let Some(job) = &claimed_job {
             sqlx::query("UPDATE discovery_scan_batches SET status = 'running' WHERE id = $1 AND status = 'queued'")
                 .bind(job.batch_id).execute(&mut *tx).await?;
             sai_sync::append_event(
@@ -1022,7 +1022,7 @@ impl PgDiscoveryRepository {
             .await?;
         }
         tx.commit().await?;
-        Ok(claimed)
+        Ok(claimed_job)
     }
 
     pub async fn complete_scan_job(

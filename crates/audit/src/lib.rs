@@ -1955,7 +1955,7 @@ impl PgAuditRepository {
                             });
                             ("succeeded", Some(payload), None, total, high, medium, low)
                         }
-                        Err(error) => (
+                        Err(_error) => (
                             "failed",
                             None,
                             Some(
