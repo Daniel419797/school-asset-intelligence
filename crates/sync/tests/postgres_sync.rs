@@ -284,6 +284,57 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
     .unwrap();
     assert_eq!(recovered_receipts, 1);
 
+    // A checkpoint must not be trusted if its inbox history has a gap.
+    // Model a restore/manual-write error that leaves only version 2 receipted
+    // while the checkpoint claims that versions 1 and 2 were both processed.
+    let checkpoint_gap_aggregate = Uuid::new_v4();
+    let checkpoint_gap_consumer = format!("sync-checkpoint-gap-{}", Uuid::new_v4());
+    let mut tx = pool.begin().await.unwrap();
+    append_event(&mut tx, event(checkpoint_gap_aggregate, 1))
+        .await
+        .unwrap();
+    let second_checkpoint_event = append_event(&mut tx, event(checkpoint_gap_aggregate, 2))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let second_payload_hash = Sha256::digest(
+        serde_json::to_vec(&second_checkpoint_event).unwrap()
+    ).to_vec();
+    sqlx::query(
+        "INSERT INTO sync_consumer_inbox (consumer_name, event_id, aggregate_type, aggregate_id, aggregate_version, payload_hash) VALUES ($1, $2, $3, $4, 2, $5)",
+    )
+    .bind(&checkpoint_gap_consumer)
+    .bind(second_checkpoint_event.event_id)
+    .bind(&second_checkpoint_event.aggregate_type)
+    .bind(checkpoint_gap_aggregate)
+    .bind(second_payload_hash)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO sync_consumer_checkpoints (consumer_name, aggregate_type, aggregate_id, last_version, last_event_id) VALUES ($1, $2, $3, 2, $4)",
+    )
+    .bind(&checkpoint_gap_consumer)
+    .bind(&second_checkpoint_event.aggregate_type)
+    .bind(checkpoint_gap_aggregate)
+    .bind(second_checkpoint_event.event_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let rejected_checkpoint = restarted_repository
+        .process_next(&checkpoint_gap_consumer)
+        .await;
+    assert!(rejected_checkpoint.is_err());
+    let skipped_first_receipts: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sync_consumer_inbox WHERE consumer_name = $1 AND aggregate_id = $2 AND aggregate_version = 1",
+    )
+    .bind(&checkpoint_gap_consumer)
+    .bind(checkpoint_gap_aggregate)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(skipped_first_receipts, 0);
+
     // A sufficiently old unprocessed event must surface as a stalled consumer.
     let mut tx = pool.begin().await.unwrap();
     let aged_event = append_event(&mut tx, event(Uuid::new_v4(), 1))
