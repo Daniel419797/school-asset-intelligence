@@ -20,8 +20,7 @@ CREATE FUNCTION domain_event_integrity_hash(
 RETURNS BYTEA
 LANGUAGE SQL
 IMMUTABLE
-STRICT
-AS $$
+AS $
     SELECT digest(
         convert_to(
             jsonb_build_array(
