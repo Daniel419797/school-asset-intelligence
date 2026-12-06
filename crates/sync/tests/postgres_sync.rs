@@ -347,6 +347,53 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
         .unwrap();
     }
     let recovery_actor = Uuid::new_v4();
+    sqlx::query(
+        r#"CREATE FUNCTION sai_test_reject_sync_recovery()
+           RETURNS TRIGGER AS $
+           BEGIN
+             IF NEW.event_type = 'sync.stream_metadata_repaired' THEN
+               RAISE EXCEPTION 'injected recovery audit failure';
+             END IF;
+             RETURN NEW;
+           END;
+           $ LANGUAGE plpgsql"#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "CREATE TRIGGER sai_test_reject_sync_recovery BEFORE INSERT ON domain_events FOR EACH ROW EXECUTE FUNCTION sai_test_reject_sync_recovery()",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let failed_repair = restarted_repository
+        .repair_stream_metadata(
+            "sync_repair_test",
+            repair_aggregate,
+            None,
+            "Restore stream metadata after verified contiguous history",
+            recovery_actor,
+        )
+        .await;
+    assert!(failed_repair.is_err());
+    let rolled_back_stream: Option<i64> = sqlx::query_scalar(
+        "SELECT current_version FROM domain_event_streams WHERE aggregate_type = 'sync_repair_test' AND aggregate_id = $1",
+    )
+    .bind(repair_aggregate)
+    .fetch_optional(&pool)
+    .await
+    .unwrap();
+    assert_eq!(rolled_back_stream, None);
+    sqlx::query("DROP TRIGGER sai_test_reject_sync_recovery ON domain_events")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DROP FUNCTION sai_test_reject_sync_recovery()")
+        .execute(&pool)
+        .await
+        .unwrap();
+
     let repaired = restarted_repository
         .repair_stream_metadata(
             "sync_repair_test",
