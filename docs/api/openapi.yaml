@@ -867,6 +867,40 @@ paths:
         "403": { description: Permission denied }
         "404": { description: Asset not found }
         "409": { description: Invalid lifecycle transition }
+  /api/v1/sync/recover-stream:
+    post:
+      summary: Repair provably contiguous stream metadata
+      description: Inventory managers may restore a missing or incorrect domain_event_streams.current_version only when immutable event history contains a complete sequence from version 1 through N. The operation never edits or deletes domain events or consumer receipts. It records sync.stream_metadata_repaired with the authenticated staff actor and supplied reason. Streams with gaps or no events are rejected.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [aggregate_type, aggregate_id, reason]
+              properties:
+                aggregate_type: { type: string, minLength: 1, maxLength: 80 }
+                aggregate_id: { type: string, format: uuid }
+                expected_current_version: { type: integer, format: int64, nullable: true, description: Current version from the latest diagnostic; null when the stream row is missing. }
+                reason: { type: string, minLength: 10, maxLength: 1000 }
+      responses:
+        "200":
+          description: Stream metadata repaired and recovery event recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [aggregate_type, aggregate_id, previous_version, restored_version, recovery_event_id]
+                properties:
+                  aggregate_type: { type: string }
+                  aggregate_id: { type: string, format: uuid }
+                  previous_version: { type: integer, format: int64, nullable: true }
+                  restored_version: { type: integer, format: int64 }
+                  recovery_event_id: { type: string, format: uuid }
+        "401": { description: Authentication required }
+        "403": { description: Inventory management permission required }
+        "409": { description: Event history is not safely recoverable or stream metadata changed since inspection }
+        "503": { description: Synchronization service unavailable }
   /api/v1/sync/status:
     get:
       summary: Read synchronization consumer status
