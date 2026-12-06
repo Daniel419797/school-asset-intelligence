@@ -1112,7 +1112,7 @@ impl PgAuditRepository {
         .bind(status)
         .bind(actor_staff_id)
         .bind(reason)
-        .bind(follow_up_at.clone())
+        .bind(follow_up_at)
         .fetch_one(&mut *tx)
         .await?;
 
@@ -1312,7 +1312,7 @@ impl PgAuditRepository {
                       created_at, updated_at, expires_at, revoked_at,
                       (status = 'active' AND expires_at > NOW()) AS is_active
             "#
-        ).bind(key).bind(reason).bind(actor_staff_id).bind(expires_at.clone())
+        ).bind(key).bind(reason).bind(actor_staff_id).bind(expires_at)
          .fetch_one(&mut *tx).await?;
         sqlx::query(
             "INSERT INTO audit_finding_exception_events (id, finding_key, actor_staff_id, action, reason, expires_at) VALUES ($1, $2, $3, $4, $5, $6)"
@@ -1947,7 +1947,7 @@ impl PgAuditRepository {
                             let low = audit_run.run.low_findings;
                             let payload = serde_json::json!({
                                 "schema_version": 1,
-                                "generated_at": audit_run.run.generated_at.clone(),
+                                "generated_at": audit_run.run.generated_at,
                                 "asset_summary": assets,
                                 "audit_run": audit_run.run,
                                 "audit_findings": audit_run.findings,
@@ -1974,7 +1974,7 @@ impl PgAuditRepository {
             Err(error) => ("failed", None, Some(error.to_string()), 0, 0, 0, 0),
         };
         let completed_at = Utc::now();
-        let scheduled_for = schedule.next_run_at.clone();
+        let scheduled_for = schedule.next_run_at;
         let row = sqlx::query_as::<_, ScheduledReportRunSummary>(
             r#"INSERT INTO scheduled_report_runs
                  (id, schedule_id, schedule_name, interval_minutes, scheduled_for,
