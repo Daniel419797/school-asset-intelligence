@@ -981,7 +981,7 @@ impl PgDiscoveryRepository {
                FROM (SELECT batch_id, COUNT(*) FILTER (WHERE status = 'completed')::int AS completed,
                             COUNT(*) FILTER (WHERE status = 'failed')::int AS failed
                      FROM discovery_scan_jobs GROUP BY batch_id) counts
-               WHERE b.id = counts.batch_id"
+               WHERE b.id = counts.batch_id"#
         ).execute(&mut *tx).await?;
         match sqlx::query_as::<_, ClaimedScanJob>(
             r#"WITH candidate AS (
