@@ -57,6 +57,7 @@
 - [x] Retain rejected observations and expose local pending/rejected counts and rejection reasons through the scanner `--status` command.
 - [x] Add scan-run history with live polling of running statuses and accepted/duplicate/rejected observation counts.
 - [x] Add durable multi-agent scan batches with expected agent counts, expiring job leases, retry limits, partial-failure rollups, and agent-level job state.
+- [x] Publish scan-batch creation, per-agent job lease, completion, and failure events in the same transactions as batch/job state changes.
 - [x] Expose the latest persisted agent observations as provisional Device Constellation nodes.
 - [x] Poll active scan-run state and accepted observation counts into a live Device Constellation banner.
 - [x] Refresh Constellation observations every five seconds during active scanner runs and once after the final run completes, without a full page reload.
