@@ -65,6 +65,7 @@ type SyncStatus = {
   pending_age_seconds: number | null;
   stalled: boolean;
   integrity_issues: number;
+  integrity_streams: { aggregate_type: string; aggregate_id: string; issue: string; current_version: number | null; event_count: number; first_event_version: number | null; last_event_version: number | null }[];
 };
 
 async function fetchAllAssets(): Promise<Asset[]> {
@@ -430,6 +431,28 @@ export default function ReportsPage() {
             <p className="form-error" role="alert">
               {syncStatus.integrity_issues} event stream(s) failed integrity checks. Processing may be blocked by a missing or inconsistent aggregate version. Do not skip events automatically; investigate and repair from an authoritative backup.
             </p>
+          )}
+          {syncStatus.integrity_streams.length > 0 && (
+            <div className="report-table-wrap">
+              <table className="report-table">
+                <thead><tr><th>Aggregate</th><th>Issue</th><th>Stream version</th><th>Stored events</th><th>Observed range</th></tr></thead>
+                <tbody>{syncStatus.integrity_streams.map((stream) => (
+                  <tr key={stream.aggregate_type + ":" + stream.aggregate_id}>
+                    <td><strong>{stream.aggregate_type}</strong><br /><code>{stream.aggregate_id}</code></td>
+                    <td>{stream.issue}</td>
+                    <td>{stream.current_version ?? "No stream row"}</td>
+                    <td>{stream.event_count}</td>
+                    <td>{stream.first_event_version ?? "—"}–{stream.last_event_version ?? "—"}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+              {syncStatus.integrity_issues > syncStatus.integrity_streams.length && (
+                <p className="muted-copy">Showing the first {syncStatus.integrity_streams.length} affected streams.</p>
+              )}
+            </div>
+          )}
+          {/*
+
           )}
           <p className={syncStatus.stalled ? "form-error" : "muted-copy"} role={syncStatus.stalled ? "alert" : undefined}>
             {syncStatus.stalled
