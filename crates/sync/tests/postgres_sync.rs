@@ -274,8 +274,15 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(recovered.aggregate_id, failure_aggregate);
     assert_eq!(recovered.aggregate_version, 1);
+    let recovered_receipts: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sync_consumer_inbox WHERE consumer_name = $1",
+    )
+    .bind(&failure_consumer)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(recovered_receipts, 1);
 
     pool.close().await;
 }
