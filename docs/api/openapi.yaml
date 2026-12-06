@@ -878,13 +878,17 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [pending_events, archived_events, aggregate_streams, consumer_checkpoints]
+                required: [pending_events, archived_events, aggregate_streams, consumer_checkpoints, oldest_pending_at, pending_age_seconds, stalled, integrity_issues]
                 properties:
                   pending_events: { type: integer, format: int64 }
                   archived_events: { type: integer, format: int64 }
                   aggregate_streams: { type: integer, format: int64 }
                   consumer_checkpoints: { type: integer, format: int64 }
                   last_processed_at: { type: string, format: date-time, nullable: true }
+                  oldest_pending_at: { type: string, format: date-time, nullable: true }
+                  pending_age_seconds: { type: integer, format: int64, nullable: true }
+                  stalled: { type: boolean }
+                  integrity_issues: { type: integer, format: int64, description: Number of aggregate streams with missing or inconsistent event versions, including events without a stream row. }
         "401": { description: Authentication required }
         "403": { description: Inventory management permission required }
         "503": { description: Synchronization service unavailable }
