@@ -67,7 +67,7 @@ jobs:
           command: |
             export PGSERVICEFILE="$HOME/sai-test-pg-service.conf"
             export PGPASSFILE="$HOME/sai-test-pgpass"
-            cat > "$PGSERVICEFILE" <<'EOF'
+            cat > "$PGSERVICEFILE" \<<'EOF'
             [sai-backup-test]
             host=localhost
             port=5432
