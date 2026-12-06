@@ -284,5 +284,22 @@ async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
     .unwrap();
     assert_eq!(recovered_receipts, 1);
 
+    // A sufficiently old unprocessed event must surface as a stalled consumer.
+    let mut tx = pool.begin().await.unwrap();
+    let aged_event = append_event(&mut tx, event(Uuid::new_v4(), 1))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    sqlx::query("UPDATE domain_events SET occurred_at = clock_timestamp() - INTERVAL '2 minutes' WHERE event_id = $1")
+        .bind(aged_event.event_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let status = restarted_repository.status(&failure_consumer).await.unwrap();
+    assert!(status.pending_events > 0);
+    assert!(status.pending_age_seconds.unwrap_or_default() >= 60);
+    assert!(status.oldest_pending_at.is_some());
+    assert!(status.stalled);
+
     pool.close().await;
 }
