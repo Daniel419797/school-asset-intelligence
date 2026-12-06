@@ -113,6 +113,35 @@ impl PgSyncRepository {
             return Ok(None);
         }
 
+        // A checkpoint is only a safe resume position when the consumer inbox
+        // proves a complete receipt sequence from version 1 through that
+        // position and includes the exact event referenced by the checkpoint.
+        // Fail closed instead of allowing a damaged checkpoint to skip events.
+        let inconsistent_checkpoint: Option<(String, Uuid, i64)> = sqlx::query_as(
+            r#"SELECT c.aggregate_type, c.aggregate_id, c.last_version
+               FROM sync_consumer_checkpoints c
+               LEFT JOIN sync_consumer_inbox i
+                 ON i.consumer_name = c.consumer_name
+                AND i.aggregate_type = c.aggregate_type
+                AND i.aggregate_id = c.aggregate_id
+               WHERE c.consumer_name = $1
+               GROUP BY c.aggregate_type, c.aggregate_id, c.last_version, c.last_event_id
+               HAVING COUNT(i.event_id) <> c.last_version
+                   OR COALESCE(MIN(i.aggregate_version), 0) <> 1
+                   OR COALESCE(MAX(i.aggregate_version), 0) <> c.last_version
+                   OR NOT BOOL_OR(i.event_id = c.last_event_id
+                                  AND i.aggregate_version = c.last_version)
+               LIMIT 1"#
+        )
+        .bind(consumer_name)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some((aggregate_type, aggregate_id, last_version)) = inconsistent_checkpoint {
+            return Err(SyncError::Validation(format!(
+                "consumer checkpoint is inconsistent for {aggregate_type}/{aggregate_id} at version {last_version}; investigate before resuming"
+            )));
+        }
+
         let event = sqlx::query_as::<_, DomainEvent>(
             r#"SELECT e.event_id, e.aggregate_type, e.aggregate_id,
                       e.aggregate_version, e.event_type, e.schema_version,
