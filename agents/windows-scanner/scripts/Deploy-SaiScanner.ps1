@@ -130,7 +130,7 @@ $results = foreach ($device in $devices) {
             $powershell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
             $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $runnerPath + '"'
             $taskPrincipal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
-            $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -MultipleInstances IgnoreNew
+            $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -MultipleInstances IgnoreNew
             $checkInAction = New-ScheduledTaskAction -Execute $powershell -Argument ($arguments + ' -Command check-in')
             $checkInTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 15) -RepetitionDuration (New-TimeSpan -Days 3650)
             Register-ScheduledTask -TaskName $ScheduledTaskName -Action $checkInAction -Trigger $checkInTrigger -Principal $taskPrincipal -Settings $settings -Force | Out-Null
