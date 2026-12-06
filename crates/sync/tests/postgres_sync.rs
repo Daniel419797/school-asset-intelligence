@@ -1,0 +1,118 @@
+use sai_sync::{append_event, NewDomainEvent, PgSyncRepository};
+use sqlx::{postgres::PgPoolOptions, PgPool};
+use uuid::Uuid;
+
+async fn test_pool() -> Option<PgPool> {
+    let database_url = std::env::var("SAI_TEST_DATABASE_URL").ok()?;
+    let pool = PgPoolOptions::new()
+        .max_connections(12)
+        .connect(&database_url)
+        .await
+        .expect("connect to SAI_TEST_DATABASE_URL");
+    sqlx::migrate!("../migrations")
+        .run(&pool)
+        .await
+        .expect("apply database migrations");
+    Some(pool)
+}
+
+fn event(aggregate_id: Uuid, sequence: usize) -> NewDomainEvent {
+    NewDomainEvent {
+        aggregate_type: "sync_integration_test".into(),
+        aggregate_id,
+        event_type: "sync.integration_test".into(),
+        schema_version: 1,
+        actor_kind: "system".into(),
+        actor_id: None,
+        causation_id: None,
+        correlation_id: Some(aggregate_id),
+        payload: serde_json::json!({ "sequence": sequence }),
+    }
+}
+
+#[tokio::test]
+async fn outbox_rollback_ordering_and_consumer_checkpoint_are_atomic() {
+    let Some(pool) = test_pool().await else {
+        eprintln!("skipping PostgreSQL sync integration test: SAI_TEST_DATABASE_URL is not set");
+        return;
+    };
+    let repository = PgSyncRepository::from_pool(pool.clone());
+    let aggregate_id = Uuid::new_v4();
+    let consumer = format!("sync-test-{}", Uuid::new_v4());
+
+    // An event appended inside a transaction must disappear if its domain
+    // transaction rolls back.
+    let mut rolled_back = pool.begin().await.unwrap();
+    let discarded = append_event(&mut rolled_back, event(aggregate_id, 0))
+        .await
+        .unwrap();
+    rolled_back.rollback().await.unwrap();
+    let discarded_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM domain_events WHERE event_id = $1",
+    )
+    .bind(discarded.event_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(discarded_count, 0);
+
+    // Concurrent writers to one aggregate must receive a gap-free, monotonic
+    // version sequence, even when transactions commit in a different order.
+    let mut writers = tokio::task::JoinSet::new();
+    for sequence in 1..=8 {
+        let pool = pool.clone();
+        writers.spawn(async move {
+            let mut tx = pool.begin().await.unwrap();
+            let stored = append_event(&mut tx, event(aggregate_id, sequence))
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+            stored.aggregate_version
+        });
+    }
+    let mut versions = Vec::new();
+    while let Some(result) = writers.join_next().await {
+        versions.push(result.unwrap());
+    }
+    versions.sort_unstable();
+    assert_eq!(versions, (1_i64..=8).collect::<Vec<_>>());
+
+    // The consumer records its inbox receipt and checkpoint atomically. Repeated
+    // polling must not duplicate an already acknowledged aggregate version.
+    for _ in 0..32 {
+        let _ = repository.process_next(&consumer).await.unwrap();
+        let acknowledged: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sync_consumer_inbox WHERE consumer_name = $1 AND aggregate_type = 'sync_integration_test' AND aggregate_id = $2",
+        )
+        .bind(&consumer)
+        .bind(aggregate_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        if acknowledged == 8 {
+            break;
+        }
+    }
+
+    let acknowledged: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sync_consumer_inbox WHERE consumer_name = $1 AND aggregate_type = 'sync_integration_test' AND aggregate_id = $2",
+    )
+    .bind(&consumer)
+    .bind(aggregate_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let checkpoint: Option<i64> = sqlx::query_scalar(
+        "SELECT last_version FROM sync_consumer_checkpoints WHERE consumer_name = $1 AND aggregate_type = 'sync_integration_test' AND aggregate_id = $2",
+    )
+    .bind(&consumer)
+    .bind(aggregate_id)
+    .fetch_optional(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(acknowledged, 8);
+    assert_eq!(checkpoint, Some(8));
+
+    pool.close().await;
+}
