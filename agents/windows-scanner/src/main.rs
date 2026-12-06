@@ -431,7 +431,7 @@ fn collect_local_observation() -> ObservationInput {
 
     let hostname = System::host_name().unwrap_or_else(|| "unknown-host".to_owned());
     let os_name = System::name();
-    let os_version = System::os_version();
+    let os_version = System::long_os_version().or_else(System::os_version);
     let cpu_name = system
         .cpus()
         .first()
@@ -550,6 +550,41 @@ fn pending_observations(
         });
     }
     Ok(observations)
+}
+
+fn print_queue_status(connection: &Connection) -> Result<()> {
+    let pending_count: i64 = connection.query_row(
+        "SELECT COUNT(*) FROM pending_observations WHERE status = 'pending'",
+        [],
+        |row| row.get(0),
+    )?;
+    let rejected_count: i64 = connection.query_row(
+        "SELECT COUNT(*) FROM pending_observations WHERE status = 'rejected'",
+        [],
+        |row| row.get(0),
+    )?;
+    println!("Outbox: {pending_count} pending, {rejected_count} rejected");
+
+    let mut statement = connection.prepare(
+        "SELECT idempotency_key, last_error, attempts
+         FROM pending_observations WHERE status = 'rejected'
+         ORDER BY created_at ASC LIMIT 100",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, Option<String>>(1)?,
+            row.get::<_, i64>(2)?,
+        ))
+    })?;
+    for row in rows {
+        let (key, reason, attempts) = row?;
+        println!(
+            "REJECTED {key} (attempts: {attempts}): {}",
+            reason.unwrap_or_else(|| "no reason supplied".into())
+        );
+    }
+    Ok(())
 }
 
 async fn sync_queue(config: &Config, connection: &mut Connection) -> Result<()> {
@@ -755,6 +790,13 @@ async fn scan_once(config: &Config, connection: &mut Connection, claim_job: bool
     } else {
         None
     };
+    // A scheduled job check-in must not create a standalone inventory run
+    // when the server has no batch work for this device.
+    if claim_job && claimed_job.is_none() {
+        println!("No batch job is currently available");
+        return Ok(());
+    }
+
     let started_at = Utc::now();
     let external_run_id = claimed_job
         .as_ref()
@@ -791,6 +833,15 @@ async fn main() -> Result<()> {
     }
     if command == "provision-stdin" {
         return provision_token_from_stdin();
+    }
+
+    if command == "status" || command == "--status" {
+        let path = env::var_os("SAI_AGENT_QUEUE_PATH")
+            .map(PathBuf::from)
+            .unwrap_or_else(default_queue_path);
+        let connection = open_queue(&path)?;
+        print_queue_status(&connection)?;
+        return Ok(());
     }
 
     let config = load_config()?;
@@ -840,7 +891,7 @@ async fn main() -> Result<()> {
                 }
             }
         }
-        _ => bail!("unknown command; use scan, sync, or run"),
+        _ => bail!("unknown command; use scan, sync, run, or status"),
     }
 
     println!("Local queue: {}", config.queue_path.display());
