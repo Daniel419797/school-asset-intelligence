@@ -142,6 +142,53 @@ impl PgSyncRepository {
             )));
         }
 
+        // Verify the payload hash at every checkpoint's resume boundary. This
+        // keeps the steady-state check bounded to one receipt per aggregate,
+        // rather than rescanning the consumer's unbounded historical inbox.
+        let checkpoint_receipts = sqlx::query(
+            r#"SELECT e.event_id, e.aggregate_type, e.aggregate_id,
+                      e.aggregate_version, e.event_type, e.schema_version,
+                      e.occurred_at, e.actor_kind, e.actor_id, e.causation_id,
+                      e.correlation_id, e.payload, i.payload_hash
+               FROM sync_consumer_checkpoints c
+               JOIN sync_consumer_inbox i
+                 ON i.consumer_name = c.consumer_name
+                AND i.aggregate_type = c.aggregate_type
+                AND i.aggregate_id = c.aggregate_id
+                AND i.aggregate_version = c.last_version
+                AND i.event_id = c.last_event_id
+               JOIN domain_events e ON e.event_id = i.event_id
+               WHERE c.consumer_name = $1"#
+        )
+        .bind(consumer_name)
+        .fetch_all(&mut *tx)
+        .await?;
+        for row in checkpoint_receipts {
+            use sqlx::Row;
+            let event = DomainEvent {
+                event_id: row.try_get("event_id")?,
+                aggregate_type: row.try_get("aggregate_type")?,
+                aggregate_id: row.try_get("aggregate_id")?,
+                aggregate_version: row.try_get("aggregate_version")?,
+                event_type: row.try_get("event_type")?,
+                schema_version: row.try_get("schema_version")?,
+                occurred_at: row.try_get("occurred_at")?,
+                actor_kind: row.try_get("actor_kind")?,
+                actor_id: row.try_get("actor_id")?,
+                causation_id: row.try_get("causation_id")?,
+                correlation_id: row.try_get("correlation_id")?,
+                payload: row.try_get("payload")?,
+            };
+            let stored_hash: Vec<u8> = row.try_get("payload_hash")?;
+            let expected_hash = Sha256::digest(serde_json::to_vec(&event)?);
+            if stored_hash.as_slice() != expected_hash.as_slice() {
+                return Err(SyncError::Validation(format!(
+                    "consumer inbox payload hash mismatch for {}/{}/{}; investigate before resuming",
+                    event.aggregate_type, event.aggregate_id, event.aggregate_version
+                )));
+            }
+        }
+
         let event = sqlx::query_as::<_, DomainEvent>(
             r#"SELECT e.event_id, e.aggregate_type, e.aggregate_id,
                       e.aggregate_version, e.event_type, e.schema_version,
