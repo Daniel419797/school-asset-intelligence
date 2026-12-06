@@ -5,6 +5,7 @@ import { AssetDetailPanel } from "./components/asset-detail-panel";
 import { ConstellationMap } from "./components/constellation-map";
 import { DiscoveryDetailPanel } from "./components/discovery-detail-panel";
 import { LoginScreen } from "./components/login-screen";
+import { flushOfflineMutations } from "@/lib/offline-mutations";
 import type { Asset, AssetCondition, ConstellationGroup, ConstellationNode, ConstellationSnapshot, Staff, AssetHistory, ScanRunSummary } from "@/lib/types";
 
 type ViewMode = "constellation" | "list";
