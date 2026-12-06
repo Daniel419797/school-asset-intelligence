@@ -180,9 +180,10 @@ jobs:
             cargo fmt --manifest-path agents/Cargo.toml --all
             cargo generate-lockfile --manifest-path crates/Cargo.toml
             cargo generate-lockfile --manifest-path agents/Cargo.toml
-            mkdir -p /tmp/sai-generated
+            mkdir -p /tmp/sai-generated/crates /tmp/sai-generated/agents
             git diff --binary > /tmp/sai-generated/rust-format.patch
-            cp crates/Cargo.lock agents/Cargo.lock /tmp/sai-generated/
+            cp crates/Cargo.lock /tmp/sai-generated/crates/Cargo.lock
+            cp agents/Cargo.lock /tmp/sai-generated/agents/Cargo.lock
       - store_artifacts:
           path: /tmp/sai-generated
           destination: rust-generated
