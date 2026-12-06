@@ -1,6 +1,10 @@
 # Implementation roadmap
 
-**Status:** Active implementation. Milestones are sequential unless a dependency is explicitly satisfied.
+**Status:** Implementation checkpoint — 6 December 2026. Core product workflows are represented in the repository. The next phase is evidence-driven validation in CircleCI, followed by consolidation, deployment hardening, and a controlled school pilot. A checked box means implementation is present; it does not mean the relevant CI job or real-world acceptance test has passed.
+
+**Current validation state:** CircleCI configuration exists at `.circleci/config.yml` with five jobs. A successful full pipeline has not yet been recorded. Keep all validation claims pending until CircleCI provides a completed run and its logs have been reviewed.
+
+**Commit discipline:** Commit complete, reviewable milestones—not individual edits. Group implementation, tests, and documentation for one coherent change. Avoid commit-per-step behaviour.
 
 ## M0 — Architecture foundation
 
@@ -42,6 +46,9 @@
 **Exit gate:** Authorized staff can create, update, search, and review assets; unauthorized actions are rejected and audited. The Constellation groups registered and discovered devices, distinguishes online/stale/missing states, and opens canonical asset details or candidate observation history.
 
 ## M3 — Windows discovery agent
+
+**Consolidation issue:** Two scanner codebases currently exist (`crates/agent` and `agents/windows-scanner`). Before extending scanner features, select one authoritative implementation, merge unique capabilities, and align packaging, deployment scripts, documentation, and CI around that binary. Do not ship or support two competing scanner distributions.
+
 
 - [x] Define an initial allowlist of collected hardware attributes (hostname, OS, CPU model, memory, and disk capacity).
 - [x] Implement agent enrollment and revocation APIs with hashed per-agent credentials.
@@ -135,6 +142,9 @@
 
 ## M8 — Hardening and school pilot
 
+**Deployment boundary:** The production server must run independently on a permanent school-controlled host. The developer's laptop may be used for development or temporary demonstrations only; it must not be a production dependency.
+
+
 - Perform LAN load and reliability tests.
 - [x] Add checksum-verified PostgreSQL custom-format backups, retention, overlap protection, daily systemd scheduling, and non-destructive restore into a new database.
 - [x] Add synthetic PostgreSQL backup/restore integration coverage for successful restore, checksum rejection, and existing-target protection; CircleCI execution evidence is pending.
@@ -158,3 +168,77 @@ Every milestone must include:
 - Migration and rollback considerations where persistence changes.
 - Documentation updated alongside behaviour.
 - Evidence from tests; no feature is marked complete solely because code compiles.
+
+
+---
+
+## Current execution plan — validation checkpoint
+
+The repository has enough implemented surface area to begin validation now. Run the existing CircleCI pipeline, use failures to identify concrete defects, and fix them in grouped milestones.
+
+### V1 — Run and stabilize CircleCI (current)
+
+- [ ] Confirm the CircleCI project is connected to this GitHub repository and that the `main` branch is being built.
+- [ ] Trigger the configured `full-validation` workflow on the current repository head.
+- [ ] Review all five jobs: Rust workspace, PostgreSQL synchronization and backup/restore, Windows scanner workspace, Windows GNU cross-check, and Next.js type-check/build.
+- [ ] Record each job as passed, failed, or blocked, with links/log references and the first actionable failure.
+- [ ] Fix failures in grouped commits; rerun the complete workflow after fixes.
+- [ ] Add no GitHub Actions dependency. CircleCI remains the CI system of record.
+
+**Exit gate:** One complete CircleCI run is green on the intended branch, with no skipped required job. This does not replace real Windows or school-LAN acceptance testing.
+
+### V2 — Inspect and demonstrate the current UI
+
+- [ ] Open the latest Vercel deployment and review its build result and runtime behaviour.
+- [ ] Resolve the currently reported production build failure before treating the hosted UI as demonstrable.
+- [ ] Review dashboard, Device Constellation, asset detail/history, scan batches, audit review, QR/mobile, notifications, synchronization status, and reporting flows.
+- [ ] Capture desktop and mobile visual reviews; record broken routes, empty states, interaction defects, and accessibility issues.
+- [ ] Verify the Constellation against realistic 120+ device data and ensure list/search alternatives remain usable.
+
+**Exit gate:** The production build succeeds and primary staff workflows can be demonstrated without mock-only UI state.
+
+### V3 — Consolidate the Windows scanner
+
+- [ ] Compare `crates/agent` and `agents/windows-scanner` feature-by-feature.
+- [ ] Choose one canonical scanner workspace and merge unique hardware enrichment, DPAPI provisioning, durable queue, scan-run history, retry, updater, and bulk-deployment functionality.
+- [ ] Remove duplicate build/deployment paths only after replacement coverage is in place.
+- [ ] Align CircleCI, install/update/uninstall scripts, release documentation, and operator instructions.
+
+**Exit gate:** One documented scanner artifact is built by CI and is the only supported Windows deployment path.
+
+### V4 — Production server and security readiness
+
+- [ ] Provide reproducible installation and service management on the permanent school host.
+- [ ] Configure PostgreSQL access restrictions, TLS/reverse proxy, production secrets, migrations, restart policy, logs, and health monitoring.
+- [ ] Add password change/recovery and invitation/reset workflows.
+- [ ] Add network-level login rate limiting and denied-action security logging.
+- [ ] Define credential rotation, data retention, and incident response procedures.
+
+**Exit gate:** The server can be installed, restarted, upgraded, monitored, and administered without the developer's laptop.
+
+### V5 — Reliability, recovery, and release engineering
+
+- [ ] Test scanner offline queue recovery, duplicate delivery, retry, partial batch failure, server restart, and database outage/reconnect.
+- [ ] Test simultaneous edits and verify conflicts remain visible for human resolution.
+- [ ] Complete signed scanner release artifacts and trusted release-manifest verification.
+- [ ] Add fleet rollout reporting and health-verified upgrade/rollback.
+- [ ] Add encrypted off-host backups, failure/disk monitoring, and a documented restore rehearsal with measured RPO/RTO.
+
+**Exit gate:** Failure scenarios recover without silent data loss, and release/backup procedures are repeatable.
+
+### V6 — School acceptance and pilot
+
+- [ ] Validate with 100+ real school laptops over the school LAN.
+- [ ] Test QR labels and mobile edits on real phones.
+- [ ] Validate staff roles, audit evidence, report totals, and PDF output.
+- [ ] Test Constellation performance, keyboard access, contrast, reduced motion, and mobile usability.
+- [ ] Obtain school staff acceptance and document operational ownership before broad rollout.
+
+**Exit gate:** A controlled pilot passes operational, security, recovery, usability, and management acceptance.
+
+### Known boundaries for the first single-school release
+
+- The local archive synchronization consumer records durable receipts and checkpoints; it is not a second writable asset database or remote replication service.
+- Remote replication/multi-site failover remains deferred until a school-approved network and identity architecture exists.
+- A missing scan observation is a freshness signal, not proof of theft or permanent loss.
+- CI success is necessary but does not prove Windows installation, real LAN discovery, school workflow acceptance, or production recovery.
