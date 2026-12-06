@@ -171,6 +171,8 @@ mod token_protection {
 
 const SYNC_BATCH_SIZE: usize = 100;
 const SCAN_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+const JOB_POLL_INTERVAL: Duration = Duration::from_secs(15 * 60);
+const SYNC_INTERVAL: Duration = Duration::from_secs(60);
 
 #[derive(Clone)]
 struct Config {
@@ -199,6 +201,13 @@ struct ScanRunResponse {
 }
 
 #[derive(Debug, Deserialize)]
+struct ClaimedScanJob {
+    job_id: Uuid,
+    external_run_id: Uuid,
+    batch_name: String,
+}
+
+#[derive(Debug, Deserialize)]
 struct BatchResponse {
     accepted: usize,
     duplicates: usize,
@@ -217,6 +226,9 @@ struct LocalScanRun {
     external_run_id: Uuid,
     started_at: DateTime<Utc>,
     server_scan_id: Option<Uuid>,
+    job_id: Option<Uuid>,
+    completed_at: Option<String>,
+    job_completed: bool,
 }
 
 #[derive(Debug)]
@@ -339,6 +351,14 @@ fn endpoint(base: &Url, path: &str) -> Result<Url> {
     Ok(url)
 }
 
+fn has_column(connection: &Connection, table: &str, column: &str) -> Result<bool> {
+    let mut statement = connection.prepare(&format!("PRAGMA table_info({table})"))?;
+    let names = statement
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(names.iter().any(|name| name == column))
+}
+
 fn open_queue(path: &Path) -> Result<Connection> {
     if let Some(parent) = path
         .parent()
@@ -358,7 +378,9 @@ fn open_queue(path: &Path) -> Result<Connection> {
             external_run_id TEXT PRIMARY KEY,
             started_at TEXT NOT NULL,
             server_scan_id TEXT,
-            completed_at TEXT
+            completed_at TEXT,
+            job_id TEXT,
+            job_completed_at TEXT
         );
 
         CREATE TABLE IF NOT EXISTS pending_observations (
@@ -368,13 +390,38 @@ fn open_queue(path: &Path) -> Result<Connection> {
             status TEXT NOT NULL DEFAULT 'pending'
                 CHECK (status IN ('pending', 'sent', 'rejected')),
             last_error TEXT,
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            next_attempt_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
 
         CREATE INDEX IF NOT EXISTS pending_observations_run_status_idx
             ON pending_observations (external_run_id, status);
         ",
     )?;
+    // Additive migrations preserve existing offline observations and scan history.
+    for (column, definition) in [("job_id", "TEXT"), ("job_completed_at", "TEXT")] {
+        if !has_column(&connection, "local_scan_runs", column)? {
+            connection.execute(
+                &format!("ALTER TABLE local_scan_runs ADD COLUMN {column} {definition}"),
+                [],
+            )?;
+        }
+    }
+    for (column, definition) in [
+        ("attempts", "INTEGER NOT NULL DEFAULT 0"),
+        (
+            "next_attempt_at",
+            "TEXT NOT NULL DEFAULT '1970-01-01 00:00:00'",
+        ),
+    ] {
+        if !has_column(&connection, "pending_observations", column)? {
+            connection.execute(
+                &format!("ALTER TABLE pending_observations ADD COLUMN {column} {definition}"),
+                [],
+            )?;
+        }
+    }
     Ok(connection)
 }
 
@@ -418,12 +465,13 @@ fn enqueue_observation(
     connection: &mut Connection,
     external_run_id: Uuid,
     started_at: DateTime<Utc>,
+    job_id: Option<Uuid>,
     observation: &ObservationInput,
 ) -> Result<()> {
     let transaction = connection.transaction()?;
     transaction.execute(
-        "INSERT OR IGNORE INTO local_scan_runs (external_run_id, started_at) VALUES (?1, ?2)",
-        params![external_run_id.to_string(), started_at.to_rfc3339()],
+        "INSERT OR IGNORE INTO local_scan_runs (external_run_id, started_at, job_id) VALUES (?1, ?2, ?3)",
+        params![external_run_id.to_string(), started_at.to_rfc3339(), job_id.map(|id| id.to_string())],
     )?;
     transaction.execute(
         "
@@ -444,27 +492,31 @@ fn enqueue_observation(
 
 fn pending_scan_runs(connection: &Connection) -> Result<Vec<LocalScanRun>> {
     let mut statement = connection.prepare(
-        "
-        SELECT external_run_id, started_at, server_scan_id
-        FROM local_scan_runs
-        WHERE completed_at IS NULL
-        ORDER BY started_at ASC
-        ",
+        "SELECT external_run_id, started_at, server_scan_id, job_id, completed_at, job_completed_at
+         FROM local_scan_runs
+         WHERE completed_at IS NULL OR (job_id IS NOT NULL AND job_completed_at IS NULL)
+         ORDER BY started_at ASC",
     )?;
     let rows = statement.query_map([], |row| {
-        let external_id: String = row.get(0)?;
-        let started_at: String = row.get(1)?;
-        let server_id: Option<String> = row.get(2)?;
-        Ok((external_id, started_at, server_id))
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Option<String>>(2)?,
+            row.get::<_, Option<String>>(3)?,
+            row.get::<_, Option<String>>(4)?,
+            row.get::<_, Option<String>>(5)?,
+        ))
     })?;
-
     let mut runs = Vec::new();
     for row in rows {
-        let (external_id, started_at, server_id) = row?;
+        let (external_id, started_at, server_id, job_id, completed_at, job_completed_at) = row?;
         runs.push(LocalScanRun {
             external_run_id: Uuid::parse_str(&external_id)?,
             started_at: DateTime::parse_from_rfc3339(&started_at)?.with_timezone(&Utc),
             server_scan_id: server_id.map(|value| Uuid::parse_str(&value)).transpose()?,
+            job_id: job_id.map(|value| Uuid::parse_str(&value)).transpose()?,
+            completed_at,
+            job_completed: job_completed_at.is_some(),
         });
     }
     Ok(runs)
@@ -479,6 +531,7 @@ fn pending_observations(
         SELECT idempotency_key, payload_json
         FROM pending_observations
         WHERE external_run_id = ?1 AND status = 'pending'
+          AND next_attempt_at <= CURRENT_TIMESTAMP
         ORDER BY created_at ASC
         ",
     )?;
@@ -503,6 +556,23 @@ async fn sync_queue(config: &Config, connection: &mut Connection) -> Result<()> 
     let client = Client::builder().timeout(Duration::from_secs(20)).build()?;
 
     for run in pending_scan_runs(connection)? {
+        if run.completed_at.is_some() {
+            if let Some(job_id) = run.job_id.filter(|_| !run.job_completed) {
+                let url = endpoint(
+                    &config.server_url,
+                    &format!("/api/v1/agent/jobs/{job_id}/complete"),
+                )?;
+                client.post(url).bearer_auth(&config.agent_token)
+                    .json(&serde_json::json!({ "scan_run_id": run.server_scan_id, "succeeded": true }))
+                    .send().await.context("could not acknowledge completed batch job")?
+                    .error_for_status().context("server rejected batch job acknowledgement")?;
+                connection.execute(
+                    "UPDATE local_scan_runs SET job_completed_at = ?1 WHERE external_run_id = ?2",
+                    params![Utc::now().to_rfc3339(), run.external_run_id.to_string()],
+                )?;
+            }
+            continue;
+        }
         let scan_id = match run.server_scan_id {
             Some(id) => id,
             None => {
@@ -530,6 +600,16 @@ async fn sync_queue(config: &Config, connection: &mut Connection) -> Result<()> 
 
         let queued = pending_observations(connection, run.external_run_id)?;
         for batch in queued.chunks(SYNC_BATCH_SIZE) {
+            // Reserve a bounded exponential retry before network I/O so crashes
+            // and offline periods cannot create a tight retry loop.
+            for item in batch {
+                connection.execute(
+                    "UPDATE pending_observations SET attempts = attempts + 1,
+                     next_attempt_at = datetime('now', '+' || min(900, (15 * (1 << min(attempts, 6))) + abs(random() % 16)) || ' seconds')
+                     WHERE idempotency_key = ?1 AND status = 'pending'",
+                    [item.idempotency_key.to_string()],
+                )?;
+            }
             let observations: Vec<ObservationInput> =
                 batch.iter().map(|item| item.payload.clone()).collect();
             let url = endpoint(
@@ -546,6 +626,10 @@ async fn sync_queue(config: &Config, connection: &mut Connection) -> Result<()> 
                 .error_for_status()
                 .context("server rejected observation batch; local queue is retained")?;
             let result: BatchResponse = response.json().await?;
+            let accounted = result.accepted + result.duplicates + result.rejected;
+            if accounted != batch.len() || result.rejections.len() != result.rejected {
+                bail!("server batch accounting mismatch: submitted {}, accepted {}, duplicates {}, rejected {}", batch.len(), result.accepted, result.duplicates, result.rejected);
+            }
             let rejected: std::collections::HashMap<Uuid, String> = result
                 .rejections
                 .into_iter()
@@ -605,17 +689,88 @@ async fn sync_queue(config: &Config, connection: &mut Connection) -> Result<()> 
                 "UPDATE local_scan_runs SET completed_at = ?1 WHERE external_run_id = ?2",
                 params![Utc::now().to_rfc3339(), run.external_run_id.to_string()],
             )?;
+            if let Some(job_id) = run.job_id {
+                let url = endpoint(
+                    &config.server_url,
+                    &format!("/api/v1/agent/jobs/{job_id}/complete"),
+                )?;
+                client
+                    .post(url)
+                    .bearer_auth(&config.agent_token)
+                    .json(&serde_json::json!({ "scan_run_id": scan_id, "succeeded": true }))
+                    .send()
+                    .await
+                    .context("could not acknowledge completed batch job")?
+                    .error_for_status()
+                    .context("server rejected batch job acknowledgement")?;
+                connection.execute(
+                    "UPDATE local_scan_runs SET job_completed_at = ?1 WHERE external_run_id = ?2",
+                    params![Utc::now().to_rfc3339(), run.external_run_id.to_string()],
+                )?;
+            }
         }
     }
 
     Ok(())
 }
 
-async fn scan_once(config: &Config, connection: &mut Connection) -> Result<()> {
+async fn claim_scan_job(config: &Config, client: &Client) -> Option<ClaimedScanJob> {
+    let url = match endpoint(&config.server_url, "/api/v1/agent/jobs/next") {
+        Ok(url) => url,
+        Err(error) => {
+            eprintln!("Batch job polling skipped: {error:#}");
+            return None;
+        }
+    };
+    match client
+        .post(url)
+        .bearer_auth(&config.agent_token)
+        .send()
+        .await
+    {
+        Ok(response) if response.status().is_success() => {
+            match response.json::<Option<ClaimedScanJob>>().await {
+                Ok(job) => job,
+                Err(error) => {
+                    eprintln!("Batch job response ignored: {error}");
+                    None
+                }
+            }
+        }
+        Ok(response) => {
+            eprintln!("Batch job polling deferred: HTTP {}", response.status());
+            None
+        }
+        Err(error) => {
+            eprintln!("Batch job polling unavailable; continuing standalone: {error}");
+            None
+        }
+    }
+}
+
+async fn scan_once(config: &Config, connection: &mut Connection, claim_job: bool) -> Result<()> {
+    let client = Client::builder().timeout(Duration::from_secs(20)).build()?;
+    let claimed_job = if claim_job {
+        claim_scan_job(config, &client).await
+    } else {
+        None
+    };
     let started_at = Utc::now();
-    let external_run_id = Uuid::new_v4();
+    let external_run_id = claimed_job
+        .as_ref()
+        .map(|job| job.external_run_id)
+        .unwrap_or_else(Uuid::new_v4);
+    if let Some(job) = &claimed_job {
+        println!("Claimed batch job {} ({})", job.job_id, job.batch_name);
+    }
     let observation = collect_local_observation();
-    enqueue_observation(connection, external_run_id, started_at, &observation)?;
+    enqueue_observation(
+        connection,
+        external_run_id,
+        started_at,
+        claimed_job.as_ref().map(|job| job.job_id),
+        &observation,
+    )?;
 
     println!(
         "Queued local observation {} for {}",
@@ -642,17 +797,154 @@ async fn main() -> Result<()> {
     let mut connection = open_queue(&config.queue_path)?;
 
     match command.as_str() {
-        "scan" => scan_once(&config, &mut connection).await?,
+        "scan" => scan_once(&config, &mut connection, true).await?,
         "sync" => sync_queue(&config, &mut connection).await?,
-        "run" => loop {
-            if let Err(error) = scan_once(&config, &mut connection).await {
-                eprintln!("Scan cycle failed: {error:#}");
+        "run" => {
+            let mut scan_ticks = tokio::time::interval(SCAN_INTERVAL);
+            let mut job_ticks = tokio::time::interval(JOB_POLL_INTERVAL);
+            let mut sync_ticks = tokio::time::interval(SYNC_INTERVAL);
+            scan_ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            job_ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            sync_ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
+            // Interval's first tick is immediate. Consume it so each independent
+            // cadence starts after the initial startup work below.
+            scan_ticks.tick().await;
+            job_ticks.tick().await;
+            sync_ticks.tick().await;
+
+            if let Err(error) = scan_once(&config, &mut connection, false).await {
+                eprintln!("Initial scan failed: {error:#}");
             }
-            tokio::time::sleep(SCAN_INTERVAL).await;
-        },
+            if let Err(error) = sync_queue(&config, &mut connection).await {
+                eprintln!("Initial queue sync deferred: {error:#}");
+            }
+
+            loop {
+                tokio::select! {
+                    _ = scan_ticks.tick() => {
+                        if let Err(error) = scan_once(&config, &mut connection, false).await {
+                            eprintln!("Scheduled scan failed: {error:#}");
+                        }
+                    }
+                    _ = job_ticks.tick() => {
+                        if let Err(error) = scan_once(&config, &mut connection, true).await {
+                            eprintln!("Batch job check-in failed: {error:#}");
+                        }
+                    }
+                    _ = sync_ticks.tick() => {
+                        if let Err(error) = sync_queue(&config, &mut connection).await {
+                            eprintln!("Queue sync deferred; retry will be attempted: {error:#}");
+                        }
+                    }
+                }
+            }
+        }
         _ => bail!("unknown command; use scan, sync, or run"),
     }
 
     println!("Local queue: {}", config.queue_path.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_db(label: &str) -> PathBuf {
+        env::temp_dir().join(format!("sai-{label}-{}.sqlite", Uuid::new_v4()))
+    }
+
+    #[test]
+    fn legacy_queue_migrates_without_losing_pending_observations() -> Result<()> {
+        let path = temp_db("migration");
+        let legacy = Connection::open(&path)?;
+        legacy.execute_batch(
+            "CREATE TABLE local_scan_runs (
+                external_run_id TEXT PRIMARY KEY, started_at TEXT NOT NULL,
+                server_scan_id TEXT, completed_at TEXT
+             );
+             CREATE TABLE pending_observations (
+                idempotency_key TEXT PRIMARY KEY,
+                external_run_id TEXT NOT NULL REFERENCES local_scan_runs(external_run_id),
+                payload_json TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'sent', 'rejected')),
+                last_error TEXT, created_at TEXT NOT NULL
+             );",
+        )?;
+        let run_id = Uuid::new_v4();
+        let key = Uuid::new_v4();
+        legacy.execute(
+            "INSERT INTO local_scan_runs (external_run_id, started_at) VALUES (?1, ?2)",
+            params![run_id.to_string(), Utc::now().to_rfc3339()],
+        )?;
+        legacy.execute(
+            "INSERT INTO pending_observations (idempotency_key, external_run_id, payload_json, created_at) VALUES (?1, ?2, '{}', ?3)",
+            params![key.to_string(), run_id.to_string(), Utc::now().to_rfc3339()],
+        )?;
+        drop(legacy);
+
+        let migrated = open_queue(&path)?;
+        assert!(has_column(&migrated, "local_scan_runs", "job_id")?);
+        assert!(has_column(
+            &migrated,
+            "local_scan_runs",
+            "job_completed_at"
+        )?);
+        assert!(has_column(&migrated, "pending_observations", "attempts")?);
+        assert!(has_column(
+            &migrated,
+            "pending_observations",
+            "next_attempt_at"
+        )?);
+        let preserved: i64 = migrated.query_row(
+            "SELECT COUNT(*) FROM pending_observations WHERE idempotency_key = ?1 AND status = 'pending'",
+            [key.to_string()],
+            |row| row.get(0),
+        )?;
+        assert_eq!(preserved, 1);
+        drop(migrated);
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("sqlite-wal"));
+        let _ = fs::remove_file(path.with_extension("sqlite-shm"));
+        Ok(())
+    }
+
+    #[test]
+    fn claimed_job_and_retry_metadata_survive_queue_reopen() -> Result<()> {
+        let path = temp_db("job-recovery");
+        let run_id = Uuid::new_v4();
+        let job_id = Uuid::new_v4();
+        {
+            let connection = open_queue(&path)?;
+            connection.execute(
+                "INSERT INTO local_scan_runs (external_run_id, started_at, job_id) VALUES (?1, ?2, ?3)",
+                params![run_id.to_string(), Utc::now().to_rfc3339(), job_id.to_string()],
+            )?;
+            connection.execute(
+                "INSERT INTO pending_observations (idempotency_key, external_run_id, payload_json, attempts, next_attempt_at, created_at) VALUES (?1, ?2, '{}', 3, '2000-01-01 00:00:00', ?3)",
+                params![Uuid::new_v4().to_string(), run_id.to_string(), Utc::now().to_rfc3339()],
+            )?;
+        }
+        let reopened = open_queue(&path)?;
+        let job: String = reopened.query_row(
+            "SELECT job_id FROM local_scan_runs WHERE external_run_id = ?1",
+            [run_id.to_string()],
+            |row| row.get(0),
+        )?;
+        assert_eq!(job, job_id.to_string());
+        let attempts: i64 = reopened.query_row(
+            "SELECT attempts FROM pending_observations WHERE external_run_id = ?1",
+            [run_id.to_string()],
+            |row| row.get(0),
+        )?;
+        assert_eq!(attempts, 3);
+        assert_eq!(pending_scan_runs(&reopened)?.len(), 1);
+        drop(reopened);
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path.with_extension("sqlite-wal"));
+        let _ = fs::remove_file(path.with_extension("sqlite-shm"));
+        Ok(())
+    }
 }
