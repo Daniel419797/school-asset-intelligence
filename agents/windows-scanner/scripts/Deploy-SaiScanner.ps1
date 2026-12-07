@@ -86,11 +86,21 @@ $results = foreach ($device in $devices) {
             $remoteRunner,
             $ServerUrl,
             $TaskName,
+            $expectedThumbprint,
             [bool]$AllowInsecureLan,
             [string]$device.AgentToken
         ) -ScriptBlock {
-            param($Package, $Runner, $ApiUrl, $ScheduledTaskName, $PermitHttp, $OneTimeToken)
+            param($Package, $Runner, $ApiUrl, $ScheduledTaskName, $ApprovedThumbprint, $PermitHttp, $OneTimeToken)
             $ErrorActionPreference = "Stop"
+
+            $remoteSignature = Get-AuthenticodeSignature -LiteralPath $Package
+            if ($remoteSignature.Status -ne [Management.Automation.SignatureStatus]::Valid -or -not $remoteSignature.SignerCertificate) {
+                throw "Transferred scanner package does not have a valid Authenticode signature."
+            }
+            $remoteThumbprint = ($remoteSignature.SignerCertificate.Thumbprint -replace '\s', '').ToUpperInvariant()
+            if ($remoteThumbprint -ne $ApprovedThumbprint) {
+                throw "Transferred scanner package signer does not match the approved publisher thumbprint."
+            }
 
             $installDirectory = Join-Path $env:ProgramFiles "SchoolAssetIntelligence"
             $dataDirectory = Join-Path $env:ProgramData "SchoolAssetIntelligence"

@@ -86,7 +86,7 @@ Run from an elevated PowerShell session:
 
 For an isolated test LAN without TLS, add -AllowInsecureLan. This sends bearer tokens over clear-text HTTP and is not suitable for production. Add -RemoveCredentialCsv to remove the local one-time credential CSV after every device succeeds. Failed devices are reported individually so the CSV can be retained securely for retries.
 
-The deployment script copies the executable through authenticated PowerShell Remoting, provisions each token through standard input, stores it with machine-scoped DPAPI, applies restrictive local ACLs, and registers a 15-minute SYSTEM batch check-in task and a separate six-hour SYSTEM inventory task; both launch the same configuration wrapper. Both tasks are configured to start and continue while the laptop is on battery power, and missed runs start when the device becomes available. No USB drive is required.
+The deployment script copies the executable through authenticated PowerShell Remoting and verifies the transferred copy's Authenticode signature and pinned publisher thumbprint again on the target laptop before installing it. It provisions each token through standard input, stores it with machine-scoped DPAPI, applies restrictive local ACLs, and registers a 15-minute SYSTEM batch check-in task and a separate six-hour SYSTEM inventory task; both launch the same configuration wrapper. Both tasks are configured to start and continue while the laptop is on battery power, and missed runs start when the device becomes available. No USB drive is required.
 
 ## CI Windows build artifact
 
