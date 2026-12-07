@@ -12,8 +12,8 @@ jobs:
           command: rustup component add rustfmt clippy
       - restore_cache:
           keys:
-            - rust-crates-v2-{{ checksum "crates/Cargo.toml" }}
-            - rust-crates-v2-
+            - rust-crates-v3-{{ checksum "crates/Cargo.toml" }}-{{ checksum "crates/Cargo.lock" }}
+            - rust-crates-v3-
       - run:
           name: Check server workspace formatting
           command: cargo fmt --manifest-path crates/Cargo.toml --all -- --check
@@ -24,7 +24,7 @@ jobs:
           name: Lint server workspace
           command: cargo clippy --manifest-path crates/Cargo.toml --workspace --all-targets -- -D warnings
       - save_cache:
-          key: rust-crates-v2-{{ checksum "crates/Cargo.toml" }}
+          key: rust-crates-v3-{{ checksum "crates/Cargo.toml" }}-{{ checksum "crates/Cargo.lock" }}
           paths:
             - ~/.cargo/registry
             - ~/.cargo/git
@@ -88,6 +88,19 @@ jobs:
             export SAI_TEST_RESTORE_SERVICE=sai-restore-test
             bash deploy/database/test-backup-restore.sh
 
+  rust-dependency-audit:
+    docker:
+      - image: rust:1.99-slim
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Install RustSec audit tool
+          command: cargo install cargo-audit --locked
+      - run:
+          name: Audit Rust dependencies against RustSec advisories
+          command: cargo audit --file crates/Cargo.lock
+
   scanner-checks:
     docker:
       - image: rust:1.99-slim
@@ -144,11 +157,14 @@ jobs:
       - checkout
       - restore_cache:
           keys:
-            - node-web-v2-{{ checksum "apps/web/package.json" }}
-            - node-web-v2-
+            - node-web-v3-{{ checksum "apps/web/package.json" }}-{{ checksum "apps/web/package-lock.json" }}
+            - node-web-v3-
       - run:
           name: Install web dependencies
-          command: cd apps/web && npm install --no-audit --no-fund --no-package-lock
+          command: cd apps/web && npm ci --no-audit --no-fund
+      - run:
+          name: Audit npm dependencies
+          command: cd apps/web && npm audit --audit-level=low
       - run:
           name: Type-check Next.js application
           command: cd apps/web && npm run typecheck
@@ -156,7 +172,7 @@ jobs:
           name: Build Next.js application
           command: cd apps/web && NEXT_TELEMETRY_DISABLED=1 npm run build
       - save_cache:
-          key: node-web-v2-{{ checksum "apps/web/package.json" }}
+          key: node-web-v3-{{ checksum "apps/web/package.json" }}-{{ checksum "apps/web/package-lock.json" }}
           paths:
             - apps/web/node_modules
 
@@ -164,6 +180,7 @@ workflows:
   full-validation:
     jobs:
       - rust-checks
+      - rust-dependency-audit
       - sync-postgres-integration
       - scanner-checks
       - windows-scanner-check

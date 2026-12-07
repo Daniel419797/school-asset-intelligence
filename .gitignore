@@ -42,3 +42,5 @@ coverage/
 *.profraw
 
 agents/target/
+
+/crates/target/
