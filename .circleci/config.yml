@@ -63,6 +63,12 @@ jobs:
           name: Test transactional synchronization against PostgreSQL
           command: cargo test --manifest-path crates/Cargo.toml -p sai-sync --test postgres_sync
       - run:
+          name: Exercise authenticated inventory, QR, staff and reporting API
+          command: |
+            PGPASSWORD=sai createdb -h localhost -p 5432 -U sai sai_api_test
+            SAI_API_TEST_DATABASE_URL=postgres://sai:sai@localhost:5432/sai_api_test \
+              cargo test --manifest-path crates/Cargo.toml -p sai-server --lib database_backed_inventory_qr_staff_and_report_api_round_trip
+      - run:
           name: Exercise PostgreSQL backup and restore safety
           command: |
             export PGSERVICEFILE="$HOME/sai-test-pg-service.conf"
@@ -95,8 +101,16 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Install RustSec audit tool
-          command: cargo install cargo-audit --locked
+          name: Install verified RustSec audit tool
+          command: |
+            install_root="${CARGO_HOME:-$HOME/.cargo}/bin"
+            mkdir -p "$install_root" /tmp/cargo-audit
+            curl -fsSL --retry 3 \
+              https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz \
+              -o /tmp/cargo-audit.tgz
+            echo "b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59  /tmp/cargo-audit.tgz" | sha256sum --check -
+            tar -xzf /tmp/cargo-audit.tgz -C /tmp/cargo-audit
+            install -m 755 /tmp/cargo-audit/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0/cargo-audit "$install_root/cargo-audit"
       - run:
           name: Audit Rust dependencies against RustSec advisories
           command: cargo audit --file crates/Cargo.lock

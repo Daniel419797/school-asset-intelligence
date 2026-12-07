@@ -2604,6 +2604,39 @@ mod tests {
         })
     }
 
+    async fn database_test_app(database_url: &str) -> (Router, String, String) {
+        let identity = PgIdentityRepository::connect(database_url).await.unwrap();
+        let inventory = PgInventoryRepository::connect(database_url).await.unwrap();
+        let discovery = PgDiscoveryRepository::connect(database_url).await.unwrap();
+        let sync = PgSyncRepository::connect(database_url).await.unwrap();
+        let audit = PgAuditRepository::connect(database_url).await.unwrap();
+        let email = "integration-admin@school.test".to_owned();
+        let password = "Integration-Only-Password-2026!".to_owned();
+
+        assert!(
+            identity
+                .bootstrap_first_administrator(&email, "Integration Test Admin", &password)
+                .await
+                .unwrap()
+        );
+
+        let granted = [Capability::ReadConfiguration].into_iter().collect();
+        let mut kernel =
+            ModuleOrchestrator::new(vec![Box::new(SystemModule::new())], &granted).unwrap();
+        kernel.start().await.unwrap();
+
+        let app = build_router(AppState {
+            kernel: Arc::new(Mutex::new(kernel)),
+            started_at: Instant::now(),
+            identity: Some(identity),
+            inventory: Some(inventory),
+            discovery: Some(discovery),
+            audit: Some(audit),
+            sync: Some(sync),
+        });
+        (app, email, password)
+    }
+
     #[test]
     fn constellation_groups_registered_assets_by_department_and_location() {
         let now = chrono::Utc::now();
@@ -2799,5 +2832,199 @@ mod tests {
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let payload: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(payload[0]["state"], "ready");
+    }
+
+    #[tokio::test]
+    async fn database_backed_inventory_qr_staff_and_report_api_round_trip() {
+        let Ok(database_url) = env::var("SAI_API_TEST_DATABASE_URL") else {
+            return;
+        };
+        let (app, email, password) = database_test_app(&database_url).await;
+
+        let login_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/auth/login")
+                    .header(axum::http::header::CONTENT_TYPE, "application/json")
+                    .body(axum::body::Body::from(
+                        json!({"email": email, "password": password}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(login_response.status(), StatusCode::OK);
+        let login_body = to_bytes(login_response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let login_payload: serde_json::Value = serde_json::from_slice(&login_body).unwrap();
+        let access_token = login_payload["access_token"]
+            .as_str()
+            .expect("login response must contain an access token")
+            .to_owned();
+        let authorization = format!("Bearer {access_token}");
+
+        let me_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/v1/auth/me")
+                    .header(axum::http::header::AUTHORIZATION, authorization.as_str())
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(me_response.status(), StatusCode::OK);
+
+        let asset_code = format!("API-{}", Uuid::new_v4().simple());
+        let create_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/inventory/assets")
+                    .header(axum::http::header::AUTHORIZATION, authorization.as_str())
+                    .header(axum::http::header::CONTENT_TYPE, "application/json")
+                    .body(axum::body::Body::from(
+                        json!({
+                            "asset_code": asset_code.clone(),
+                            "name": "API integration laptop",
+                            "category": "Laptop",
+                            "manufacturer": "Test Manufacturer",
+                            "model": "CI Test Model",
+                            "department": "Information Technology",
+                            "location": "Integration Lab",
+                            "condition": "good",
+                            "reason": "Automated API integration test"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(create_response.status(), StatusCode::CREATED);
+        let create_body = to_bytes(create_response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let created_asset: serde_json::Value = serde_json::from_slice(&create_body).unwrap();
+        let asset_id = created_asset["id"]
+            .as_str()
+            .expect("created asset must contain an id")
+            .to_owned();
+        assert_eq!(
+            created_asset["asset_code"].as_str(),
+            Some(asset_code.as_str())
+        );
+
+        let list_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri(format!("/api/v1/inventory/assets?search={asset_code}"))
+                    .header(axum::http::header::AUTHORIZATION, authorization.as_str())
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(list_response.status(), StatusCode::OK);
+        let list_body = to_bytes(list_response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let listed_assets: serde_json::Value = serde_json::from_slice(&list_body).unwrap();
+        assert!(
+            listed_assets
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|asset| asset["asset_code"].as_str() == Some(asset_code.as_str()))
+        );
+
+        let qr_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v1/inventory/assets/{asset_id}/qr"))
+                    .header(axum::http::header::AUTHORIZATION, authorization.as_str())
+                    .header(axum::http::header::CONTENT_TYPE, "application/json")
+                    .body(axum::body::Body::from(
+                        json!({"reason": "Automated API integration test"}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(qr_response.status(), StatusCode::CREATED);
+        let qr_body = to_bytes(qr_response.into_body(), usize::MAX).await.unwrap();
+        let qr_payload: serde_json::Value = serde_json::from_slice(&qr_body).unwrap();
+        let qr_token = qr_payload["token"]
+            .as_str()
+            .expect("issued QR label must contain a token")
+            .to_owned();
+
+        let resolve_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/qr/resolve")
+                    .header(axum::http::header::AUTHORIZATION, authorization.as_str())
+                    .header(axum::http::header::CONTENT_TYPE, "application/json")
+                    .body(axum::body::Body::from(
+                        json!({"token": qr_token}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resolve_response.status(), StatusCode::OK);
+        let resolve_body = to_bytes(resolve_response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let resolved_asset: serde_json::Value = serde_json::from_slice(&resolve_body).unwrap();
+        assert_eq!(resolved_asset["id"].as_str(), Some(asset_id.as_str()));
+
+        let staff_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/v1/staff")
+                    .header(axum::http::header::AUTHORIZATION, authorization.as_str())
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(staff_response.status(), StatusCode::OK);
+
+        let trends_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/v1/reports/trends")
+                    .header(axum::http::header::AUTHORIZATION, authorization.as_str())
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(trends_response.status(), StatusCode::OK);
+
+        let findings_response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/v1/audit/findings")
+                    .header(axum::http::header::AUTHORIZATION, authorization.as_str())
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(findings_response.status(), StatusCode::OK);
     }
 }
