@@ -1378,10 +1378,10 @@ async fn insert_agent_link_event(
 }
 
 fn map_already_linked(error: sqlx::Error) -> DiscoveryError {
-    if let sqlx::Error::Database(database_error) = &error {
-        if database_error.code().as_deref() == Some("23505") {
-            return DiscoveryError::AlreadyLinked;
-        }
+    if let sqlx::Error::Database(database_error) = &error
+        && database_error.code().as_deref() == Some("23505")
+    {
+        return DiscoveryError::AlreadyLinked;
     }
     DiscoveryError::Database(error)
 }
@@ -1421,12 +1421,12 @@ fn validate_text(field: &str, value: &str, max: usize) -> Result<(), DiscoveryEr
 }
 
 fn validate_optional_text(field: &str, value: Option<&str>, max: usize) -> Result<(), String> {
-    if let Some(value) = value {
-        if value.trim().is_empty() || value.len() > max || value.chars().any(char::is_control) {
-            return Err(format!(
-                "{field} must be non-empty, contain no control characters, and be at most {max} bytes"
-            ));
-        }
+    if let Some(value) = value
+        && (value.trim().is_empty() || value.len() > max || value.chars().any(char::is_control))
+    {
+        return Err(format!(
+            "{field} must be non-empty, contain no control characters, and be at most {max} bytes"
+        ));
     }
     Ok(())
 }
@@ -1440,10 +1440,10 @@ fn hash_token(token: &str) -> [u8; 32] {
 }
 
 fn map_duplicate_agent_name(error: sqlx::Error) -> DiscoveryError {
-    if let sqlx::Error::Database(database_error) = &error {
-        if database_error.code().as_deref() == Some("23505") {
-            return DiscoveryError::DuplicateAgentName;
-        }
+    if let sqlx::Error::Database(database_error) = &error
+        && database_error.code().as_deref() == Some("23505")
+    {
+        return DiscoveryError::DuplicateAgentName;
     }
     DiscoveryError::Database(error)
 }
