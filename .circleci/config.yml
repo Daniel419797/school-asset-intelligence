@@ -101,6 +101,9 @@ jobs:
     steps:
       - checkout
       - run:
+          name: Install audit download prerequisites
+          command: apt-get update && apt-get install -y --no-install-recommends curl ca-certificates
+      - run:
           name: Install verified RustSec audit tool
           command: |
             install_root="${CARGO_HOME:-$HOME/.cargo}/bin"
