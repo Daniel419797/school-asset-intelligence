@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import type { DiscoveryAgent, ScanBatchJob, ScanBatchSummary, Staff } from "@/lib/types";
+import { downloadCsvFile } from "@/lib/download-csv";
 
 type Enrollment = { token: string; agent: DiscoveryAgent };
 
@@ -197,20 +198,11 @@ export default function AgentsPage() {
   }
 
   function downloadBatchTokens() {
-    const escapeCell = (value: string) => '"' + value.replaceAll('"', '""') + '"';
     const rows = [
       ["ComputerName", "AgentName", "Department", "Location", "AgentToken"],
       ...batchEnrollments.map(({ agent, token }) => [agent.name, agent.name, agent.department, agent.location, token]),
     ];
-    const csv = "\uFEFF" + rows.map((row) => row.map(escapeCell).join(",")).join("\r\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "sai-agent-enrollment-" + new Date().toISOString().slice(0, 10) + ".csv";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    downloadCsvFile("sai-agent-enrollment-" + new Date().toISOString().slice(0, 10) + ".csv", rows);
   }
 
   async function revoke(agent: DiscoveryAgent) {

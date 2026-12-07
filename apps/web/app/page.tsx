@@ -133,7 +133,7 @@ export default function HomePage() {
 
   const allGroups = snapshot?.groups ?? [];
   const departments = useMemo(
-    () => Array.from(new Set(allGroups.map((group) => group.department))).sort(),
+    () => Array.from(new Set(allGroups.map((group) => group.department))).sort((a, b) => a.localeCompare(b)),
     [allGroups],
   );
   const locations = useMemo(
@@ -141,7 +141,7 @@ export default function HomePage() {
       allGroups
         .filter((group) => department === "all" || group.department === department)
         .map((group) => group.location),
-    )).sort(),
+    )).sort((a, b) => a.localeCompare(b)),
     [allGroups, department],
   );
 

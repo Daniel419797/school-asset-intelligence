@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import type { Asset, AuditSummary, ConstellationSnapshot, ScanRunSummary, Staff } from "@/lib/types";
+import { downloadCsvFile } from "@/lib/download-csv";
 
 type ReportRow = Asset & { networkState: string };
 
@@ -374,7 +375,6 @@ export default function ReportsPage() {
   async function downloadCsv() {
     await recordExport("asset_csv", rowsForExport.length);
     const headers = ["asset_code", "name", "category", "department", "location", "condition", "lifecycle", "network_state", "updated_at"];
-    const escapeCell = (value: unknown) => '"' + String(value ?? "").replaceAll('"', '""') + '"';
     const rows = [
       headers,
       ...rowsForExport.map((asset) => [
@@ -389,15 +389,7 @@ export default function ReportsPage() {
         asset.updated_at,
       ]),
     ];
-    const csv = "\uFEFF" + rows.map((row) => row.map(escapeCell).join(",")).join("\r\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "school-asset-inventory-" + new Date().toISOString().slice(0, 10) + ".csv";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    downloadCsvFile("school-asset-inventory-" + new Date().toISOString().slice(0, 10) + ".csv", rows);
   }
 
   const rowsForExport = useMemo(() => rows, [rows]);
