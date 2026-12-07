@@ -201,8 +201,8 @@ The repository has enough implemented surface area to begin validation now. Run 
 - [x] Port batch-job claiming/completion, retry/backoff, queue status, and hardware enrichment parity.
 - [x] Restore independent six-hour scan, 15-minute job check-in, and 60-second in-process queue-sync cadences.
 - [ ] Validate the installer and bulk-deployment scripts' 15-minute batch check-in plus six-hour standalone scan tasks in the next CI run and on a real Windows host.
-- [ ] Port or formally retire the legacy Authenticode updater/rollback workflow.
-- [ ] Decide and document migration handling for existing `crates/agent` SQLite outboxes before deleting the old agent.
+- [x] Replace the legacy updater path with the canonical signed `Update-SaiScanner.ps1` workflow; explicitly retire the old updater for new installations and upgrades.
+- [x] Document and test legacy `crates/agent` SQLite outbox migration, including the old installer paths, read-only source validation, transactional import of pending/rejected rows and retry metadata, duplicate-import protection, and source retention. Actual Windows task migration rehearsal remains pending.
 - [ ] Remove duplicate build/deployment paths only after replacement coverage and migration decisions are complete.
 - [x] Build and publish an unsigned Windows release-mode scanner executable plus SHA-256 digest from CircleCI; document the artifact as test-only and not approved for production distribution.
 - [ ] Align signed release artifacts, install/update/uninstall scripts, and operator instructions.
