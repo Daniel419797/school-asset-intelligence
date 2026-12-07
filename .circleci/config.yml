@@ -164,7 +164,21 @@ jobs:
           command: |
             export CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc
             export AR_x86_64_pc_windows_gnu=x86_64-w64-mingw32-ar
-            cargo check --manifest-path agents/Cargo.toml --workspace --target x86_64-pc-windows-gnu
+            cargo check --locked --manifest-path agents/Cargo.toml --workspace --target x86_64-pc-windows-gnu
+      - run:
+          name: Build distributable Windows scanner executable
+          command: |
+            export CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc
+            export AR_x86_64_pc_windows_gnu=x86_64-w64-mingw32-ar
+            cargo build --locked --release --manifest-path agents/Cargo.toml --package sai-windows-scanner --target x86_64-pc-windows-gnu
+            test -s agents/target/x86_64-pc-windows-gnu/release/sai-scanner.exe
+            sha256sum agents/target/x86_64-pc-windows-gnu/release/sai-scanner.exe > agents/target/x86_64-pc-windows-gnu/release/sai-scanner.exe.sha256
+      - store_artifacts:
+          path: agents/target/x86_64-pc-windows-gnu/release/sai-scanner.exe
+          destination: scanner/sai-scanner-unsigned.exe
+      - store_artifacts:
+          path: agents/target/x86_64-pc-windows-gnu/release/sai-scanner.exe.sha256
+          destination: scanner/sai-scanner-unsigned.exe.sha256
 
   web-checks:
     docker:

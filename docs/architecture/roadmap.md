@@ -204,7 +204,8 @@ The repository has enough implemented surface area to begin validation now. Run 
 - [ ] Port or formally retire the legacy Authenticode updater/rollback workflow.
 - [ ] Decide and document migration handling for existing `crates/agent` SQLite outboxes before deleting the old agent.
 - [ ] Remove duplicate build/deployment paths only after replacement coverage and migration decisions are complete.
-- [ ] Align CircleCI, release artifacts, install/update/uninstall scripts, and operator instructions.
+- [x] Build and publish an unsigned Windows release-mode scanner executable plus SHA-256 digest from CircleCI; document the artifact as test-only and not approved for production distribution.
+- [ ] Align signed release artifacts, install/update/uninstall scripts, and operator instructions.
 
 **Exit gate:** One documented scanner artifact is built by CI and is the only supported new Windows deployment path; existing legacy installations have a safe migration/retirement procedure.
 

@@ -87,3 +87,12 @@ Run from an elevated PowerShell session:
 For an isolated test LAN without TLS, add -AllowInsecureLan. This sends bearer tokens over clear-text HTTP and is not suitable for production. Add -RemoveCredentialCsv to remove the local one-time credential CSV after every device succeeds. Failed devices are reported individually so the CSV can be retained securely for retries.
 
 The deployment script copies the executable through authenticated PowerShell Remoting, provisions each token through standard input, stores it with machine-scoped DPAPI, applies restrictive local ACLs, and registers a 15-minute SYSTEM batch check-in task and a separate six-hour SYSTEM inventory task; both launch the same configuration wrapper. Both tasks are configured to start and continue while the laptop is on battery power, and missed runs start when the device becomes available. No USB drive is required.
+
+## CI Windows build artifact
+
+The CircleCI `windows-scanner-check` job cross-compiles the canonical scanner for `x86_64-pc-windows-gnu` in release mode and stores:
+
+- `scanner/sai-scanner-unsigned.exe`
+- `scanner/sai-scanner-unsigned.exe.sha256`
+
+These are unsigned engineering/test artifacts. They prove the Windows target can be linked and provide a reproducible CI-produced binary for controlled evaluation; they are **not approved production releases**. Do not distribute them broadly or use the signed updater with them. Production rollout remains blocked on an organization-controlled code-signing certificate, a signed release process, publisher-thumbprint pinning, and real Windows installation/update/rollback tests.
