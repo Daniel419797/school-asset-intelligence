@@ -577,6 +577,7 @@ struct ConstellationNode {
     node_kind: &'static str,
     asset_code: Option<String>,
     name: String,
+    hostname: Option<String>,
     category: String,
     condition: Option<AssetCondition>,
     lifecycle: Option<AssetLifecycle>,
@@ -665,6 +666,7 @@ fn build_constellation(
                 node_kind: "registered_asset",
                 asset_code: Some(asset.asset_code),
                 name: asset.name,
+                hostname: linked_observation.and_then(|value| value.hostname.clone()),
                 category: asset.category,
                 condition: Some(asset.condition),
                 lifecycle: Some(asset.lifecycle),
@@ -690,6 +692,7 @@ fn build_constellation(
                 id: candidate.agent_id,
                 node_kind: "discovered_candidate",
                 asset_code: None,
+                hostname: Some(candidate.hostname.clone()),
                 name: candidate.hostname,
                 category: "Discovered candidate".into(),
                 condition: None,
@@ -2699,6 +2702,10 @@ mod tests {
             "discovered_candidate"
         );
         assert!(snapshot.groups[0].nodes[0].asset_code.is_none());
+        assert_eq!(
+            snapshot.groups[0].nodes[0].hostname.as_deref(),
+            Some("CS-LAB-001")
+        );
     }
 
     #[test]
@@ -2740,6 +2747,10 @@ mod tests {
         assert_eq!(snapshot.missing_devices, 1);
         assert_eq!(snapshot.stale_devices, 0);
         assert_eq!(snapshot.groups[0].nodes[0].discovery_state, Some("missing"));
+        assert_eq!(
+            snapshot.groups[0].nodes[0].hostname.as_deref(),
+            Some("LAB-OLD-001")
+        );
     }
 
     #[tokio::test]

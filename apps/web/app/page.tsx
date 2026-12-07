@@ -155,6 +155,7 @@ export default function HomePage() {
         nodes: group.nodes.filter((node) =>
           !term ||
           (node.asset_code ?? "").toLowerCase().includes(term) ||
+          (node.hostname ?? "").toLowerCase().includes(term) ||
           node.name.toLowerCase().includes(term) ||
           node.category.toLowerCase().includes(term),
         ),
@@ -384,7 +385,7 @@ export default function HomePage() {
           <section className="control-bar">
             <label className="search-box">
               <span>⌕</span>
-              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search asset code, name or category" />
+              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search code, hostname, name or category" />
             </label>
             <select aria-label="Filter by department" value={department} onChange={(event) => { setDepartment(event.target.value); setLocation("all"); }}>
               <option value="all">All departments</option>
@@ -402,28 +403,15 @@ export default function HomePage() {
 
           {error && <div className="inline-error" role="alert">{error}<button onClick={() => void loadWorkspace()}>Retry</button></div>}
 
-          <div className="content-grid">
+          <div className={`content-grid${selectedAsset || selectedCandidate ? "" : " content-grid--wide"}`}>
             <section className="visual-section">
               <div className="section-heading">
-                <div><span className="eyebrow">REGISTERED INVENTORY</span><h2>{view === "constellation" ? "Location map" : "Asset register"}</h2></div>
+                <div><span className="eyebrow">REGISTERED + DISCOVERED</span><h2>{view === "constellation" ? "Device network map" : "Asset register"}</h2></div>
                 <span className="count-label">{visibleNodes.length} shown</span>
               </div>
               {loading && <p className="muted-copy">Refreshing inventory…</p>}
               {!loading && view === "constellation" && (
-                <>
-                  <div className="map-legend">
-                    <span><i className="legend-good" />Good</span>
-                    <span><i className="legend-fair" />Fair / poor</span>
-                    <span><i className="legend-damaged" />Damaged</span>
-                    <span><i className="legend-repair" />In repair</span>
-                    <span><i className="legend-retired" />Retired</span>
-                    <span><i className="legend-discovered" />New discovery</span>
-                    <span><i className="legend-missing" />Missing</span>
-                    <span><i className="legend-stale" />Stale</span>
-                    <span><i className="legend-online" />Online</span>
-                  </div>
-                  <ConstellationMap groups={filteredGroups} selectedId={selectedAsset?.id ?? selectedCandidate?.id ?? null} onSelect={openNode} />
-                </>
+                <ConstellationMap groups={filteredGroups} selectedId={selectedAsset?.id ?? selectedCandidate?.id ?? null} onSelect={openNode} />
               )}
               {!loading && view === "list" && (
                 <div className="table-wrap">
@@ -455,10 +443,14 @@ export default function HomePage() {
                   {visibleNodes.length === 0 && <div className="empty-state">No assets match the current filters.</div>}
                 </div>
               )}
-              <p className="data-note">Registered assets, unmatched discoveries, and scanner freshness. Linked devices become missing after seven days without a new observation and stale after 24 hours.</p>
+              <p className="data-note">
+                {view === "constellation"
+                  ? "Select any laptop to open its existing device record. Map lines show saved department/location or room membership; they are not inferred peer-to-peer traffic. Hostnames come from linked scanner observations when available."
+                  : "Registered assets and unmatched discoveries. Linked devices become missing after seven days without a new observation and stale after 24 hours."}
+              </p>
             </section>
 
-            {selectedCandidate ? (
+            {(selectedAsset || selectedCandidate) && (selectedCandidate ? (
               <DiscoveryDetailPanel
                 candidate={selectedCandidate}
                 department={allGroups.find((group) => group.nodes.some((node) => node.id === selectedCandidate.id))?.department ?? "Unassigned"}
@@ -475,7 +467,7 @@ export default function HomePage() {
                 onClose={() => { setSelectedAsset(null); setHistory([]); }}
                 onUpdated={refreshSelected}
               />
-            )}
+            ))}
           </div>
         </main>
       </div>

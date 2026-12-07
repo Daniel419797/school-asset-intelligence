@@ -1302,6 +1302,7 @@ components:
                     node_kind: { type: string, enum: [registered_asset, discovered_candidate] }
                     asset_code: { type: [string, "null"] }
                     name: { type: string }
+                    hostname: { type: [string, "null"], description: "Hostname from the linked scanner observation, when available." }
                     category: { type: string }
                     condition: { oneOf: [{ $ref: "#/components/schemas/AssetCondition" }, { type: "null" }] }
                     lifecycle: { oneOf: [{ $ref: "#/components/schemas/AssetLifecycle" }, { type: "null" }] }

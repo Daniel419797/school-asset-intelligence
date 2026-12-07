@@ -32,6 +32,22 @@ A single asset may carry more than one state (for example, stale and condition-f
 - Provide keyboard navigation, accessible labels, sufficient contrast, and a reduced-motion mode.
 - For large inventories, use clustering, canvas/WebGL or DOM virtualization as appropriate. Performance must be measured with a representative 100+ device dataset and larger synthetic datasets.
 
+## Map view presets
+
+The staff map exposes seven projections of the same authenticated constellation snapshot:
+
+- **Blueprint + Command** (default): drafting-sheet zones, an operational summary, and click-to-focus group headings.
+- **Blueprint Atlas**: the warm drafting-sheet zone layout without the summary strip.
+- **Campus Map**: rooms grouped by physical location, with room-level counts and health indicators.
+- **Signal Rail**: horizontal group rails for dense inventories.
+- **Command Centre**: cluster cards with the operational summary in view.
+- **Physical Topology**: a branch tree from each group anchor to its laptops.
+- **Topology Orbit**: radial clusters around each group anchor.
+
+Every laptop uses the same custom SVG device icon and shows its scanner hostname when one is available; otherwise the canonical asset code is shown. Selecting a laptop or discovery candidate opens the existing detail panel. Group headings focus their zone, and the chosen map view is retained locally on the workstation.
+
+Connections are deliberately conservative. A line encodes a persisted department/location group or room relationship between a group marker and a laptop. Group anchors mark saved department/location or room groups; they are not discovered switches or access points. The map does not draw peer-to-peer traffic, signal strength, or switch topology because the current read model does not provide those facts. Every line terminates on the boundary of both visible markers. If real network adjacency is added to the read model later, it can be layered in as a separate, labelled relationship.
+
 ## Consistency and safety
 
 - The Constellation is a read model/projection, not a second source of truth.

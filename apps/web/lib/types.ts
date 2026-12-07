@@ -56,6 +56,8 @@ export type ConstellationNode = {
   node_kind: "registered_asset" | "discovered_candidate";
   asset_code: string | null;
   name: string;
+  /** Hostname reported by the linked scanner observation, when one exists. */
+  hostname?: string | null;
   category: string;
   condition: AssetCondition | null;
   lifecycle: AssetLifecycle | null;
