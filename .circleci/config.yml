@@ -180,6 +180,28 @@ jobs:
           path: agents/target/x86_64-pc-windows-gnu/release/sai-scanner.exe.sha256
           destination: scanner/sai-scanner-unsigned.exe.sha256
 
+  windows-installer-script-check:
+    docker:
+      - image: mcr.microsoft.com/powershell:7.5-ubuntu-22.04
+    working_directory: ~/project
+    steps:
+      - checkout
+      - run:
+          name: Parse canonical Windows installer and operations scripts
+          command: |
+            pwsh -NoLogo -NoProfile -NonInteractive -Command '
+              $ErrorActionPreference = "Stop"
+              Get-ChildItem "agents/windows-scanner/scripts/*.ps1" | ForEach-Object {
+                $tokens = $null
+                $errors = $null
+                [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+                if ($errors.Count -gt 0) {
+                  $errors | ForEach-Object { Write-Error "$($_.Extent.File):$($_.Extent.StartLineNumber): $($_.Message)" }
+                }
+                Write-Host "Parsed $($_.Name)"
+              }
+            '
+
   web-checks:
     docker:
       - image: cimg/node:22.17
@@ -215,4 +237,5 @@ workflows:
       - sync-postgres-integration
       - scanner-checks
       - windows-scanner-check
+      - windows-installer-script-check
       - web-checks
