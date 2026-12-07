@@ -6,6 +6,10 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$ServerUrl,
 
+    [Parameter(Mandatory = $true)]
+    [ValidatePattern('^[A-Fa-f0-9 ]{40,59}$')]
+    [string]$ExpectedSignerThumbprint,
+
     [string]$TaskName = "SchoolAssetIntelligenceScanner",
 
     [switch]$AllowInsecureLan
@@ -19,30 +23,60 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     throw "Run this installer from an elevated PowerShell session."
 }
 
+$uri = $null
+if (-not [Uri]::TryCreate($ServerUrl, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -notin @("https", "http")) {
+    throw "ServerUrl must be an absolute HTTPS URL (or HTTP only with -AllowInsecureLan)."
+}
+if ($uri.Scheme -ne "https" -and -not $AllowInsecureLan) {
+    throw "HTTP is disabled by default. Use -AllowInsecureLan only on a trusted isolated LAN."
+}
+$expectedThumbprint = ($ExpectedSignerThumbprint -replace '\s', '').ToUpperInvariant()
+$runnerSource = Join-Path $PSScriptRoot "Run-SaiScanner.ps1"
+if (-not (Test-Path -LiteralPath $runnerSource)) {
+    throw "Scheduled-task runner script was not found: $runnerSource"
+}
+
 $installDirectory = Join-Path $env:ProgramFiles "SchoolAssetIntelligence"
 $dataDirectory = Join-Path $env:ProgramData "SchoolAssetIntelligence"
 $executable = Join-Path $installDirectory "sai-scanner.exe"
-$runnerSource = Join-Path $PSScriptRoot "Run-SaiScanner.ps1"
+$stagedExecutable = Join-Path $env:TEMP ("sai-scanner-" + [guid]::NewGuid().ToString("N") + ".exe")
 $runnerPath = Join-Path $installDirectory "Run-SaiScanner.ps1"
 $configPath = Join-Path $dataDirectory "scanner-config.json"
 $tokenFile = Join-Path $dataDirectory "agent-token.dpapi"
 $queueFile = Join-Path $dataDirectory "queue.sqlite"
-
-New-Item -ItemType Directory -Force -Path $installDirectory, $dataDirectory | Out-Null
-
-if ($PackageSource -match '^https://') {
-    Invoke-WebRequest -Uri $PackageSource -OutFile $executable
-} else {
-    Copy-Item -LiteralPath $PackageSource -Destination $executable -Force
+$existingTasks = @($TaskName, "$TaskName-ScheduledScan") | Where-Object {
+    Get-ScheduledTask -TaskName $_ -ErrorAction SilentlyContinue
+}
+if ((Test-Path -LiteralPath $executable) -or $existingTasks.Count -gt 0) {
+    throw "A canonical scanner installation already exists. Use Update-SaiScanner.ps1 for upgrades; this installer is for fresh installations only."
 }
 
-if (-not (Test-Path -LiteralPath $executable)) {
-    throw "Scanner executable was not copied to $executable"
+try {
+    if ($PackageSource -match '^https://') {
+        Invoke-WebRequest -Uri $PackageSource -OutFile $stagedExecutable
+    } else {
+        Copy-Item -LiteralPath $PackageSource -Destination $stagedExecutable
+    }
+    if (-not (Test-Path -LiteralPath $stagedExecutable -PathType Leaf)) {
+        throw "Scanner package was not staged."
+    }
+    $signature = Get-AuthenticodeSignature -LiteralPath $stagedExecutable
+    if ($signature.Status -ne [Management.Automation.SignatureStatus]::Valid -or -not $signature.SignerCertificate) {
+        throw "Scanner package does not have a valid Authenticode signature."
+    }
+    $actualThumbprint = ($signature.SignerCertificate.Thumbprint -replace '\s', '').ToUpperInvariant()
+    if ($actualThumbprint -ne $expectedThumbprint) {
+        throw "Scanner package signer does not match ExpectedSignerThumbprint."
+    }
+
+    New-Item -ItemType Directory -Force -Path $installDirectory, $dataDirectory | Out-Null
+    Move-Item -LiteralPath $stagedExecutable -Destination $executable -Force
+    Copy-Item -LiteralPath $runnerSource -Destination $runnerPath -Force
+} finally {
+    if (Test-Path -LiteralPath $stagedExecutable) {
+        Remove-Item -LiteralPath $stagedExecutable -Force
+    }
 }
-if (-not (Test-Path -LiteralPath $runnerSource)) {
-    throw "Scheduled-task runner script was not found: $runnerSource"
-}
-Copy-Item -LiteralPath $runnerSource -Destination $runnerPath -Force
 
 # Protect the data directory so only SYSTEM and local administrators can read
 # the machine-scoped DPAPI token and the local discovery outbox.

@@ -48,12 +48,12 @@ The agent reports observations as untrusted discovery evidence. It never creates
 3. Run an elevated PowerShell session on the laptop and execute:
 
    ```powershell
-   .\scripts\Install-SaiScanner.ps1 -PackageSource \\school-server\packages\sai-scanner.exe -ServerUrl https://inventory.school.local
+   .\scripts\Install-SaiScanner.ps1 -PackageSource \\school-server\packages\sai-scanner.exe -ServerUrl https://inventory.school.local -ExpectedSignerThumbprint YOUR_40_HEX_CERTIFICATE_THUMBPRINT
    ```
 
 4. Paste the one-time token when the hidden prompt appears. The installer creates two Windows Scheduled Tasks: a 15-minute batch check-in and a six-hour standalone inventory scan. Both use a small runtime wrapper. The wrapper reads non-secret server/queue settings from the ACL-protected ProgramData configuration file, so the scheduled process does not depend on stale service environment variables.
 
-For a temporary isolated test LAN without TLS, pass `-AllowInsecureLan`. This permits bearer tokens to traverse the network in clear text and is not suitable for production. When upgrading from the retired `sai-agent`, the installer stops its scheduled task, imports an existing `Agent\agent-state.db` or `agent.db` outbox, and only then unregisters the old task. The legacy database is retained for rollback and manual verification. The installer does not require a USB drive; the executable can be read from a school LAN share. A managed remote deployment mechanism (Group Policy or authenticated PowerShell Remoting) is still needed to install on many laptops without visiting each machine.
+The installer and bulk deployment script are for fresh installations only; they refuse to overwrite an existing canonical installation. Use the signed updater for upgrades so the existing scanner is stopped, verified, and recoverable. Both installation paths require a valid Authenticode signature from the independently approved publisher thumbprint; the unsigned CircleCI engineering artifact cannot be installed. For a temporary isolated test LAN without TLS, pass `-AllowInsecureLan`. This permits bearer tokens to traverse the network in clear text and is not suitable for production. When upgrading from the retired `sai-agent`, the installer stops its scheduled task, imports an existing `Agent\agent-state.db` or `agent.db` outbox, and only then unregisters the old task. The legacy database is retained for rollback and manual verification. The installer does not require a USB drive; the executable can be read from a school LAN share. A managed remote deployment mechanism (Group Policy or authenticated PowerShell Remoting) is still needed to install on many laptops without visiting each machine.
 
 ### Signed scanner updates
 
@@ -81,7 +81,7 @@ Prerequisites:
 Run from an elevated PowerShell session:
 
 ~~~powershell
-.\scripts\Deploy-SaiScanner.ps1 -CredentialsCsv .\sai-agent-enrollment.csv -PackagePath .\target\release\sai-scanner.exe -ServerUrl https://inventory.school.local
+.\scripts\Deploy-SaiScanner.ps1 -CredentialsCsv .\sai-agent-enrollment.csv -PackagePath .\target\release\sai-scanner.exe -ServerUrl https://inventory.school.local -ExpectedSignerThumbprint YOUR_40_HEX_CERTIFICATE_THUMBPRINT
 ~~~
 
 For an isolated test LAN without TLS, add -AllowInsecureLan. This sends bearer tokens over clear-text HTTP and is not suitable for production. Add -RemoveCredentialCsv to remove the local one-time credential CSV after every device succeeds. Failed devices are reported individually so the CSV can be retained securely for retries.

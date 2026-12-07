@@ -9,6 +9,10 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$ServerUrl,
 
+    [Parameter(Mandatory = $true)]
+    [ValidatePattern('^[A-Fa-f0-9 ]{40,59}$')]
+    [string]$ExpectedSignerThumbprint,
+
     [string]$TaskName = "SchoolAssetIntelligenceScanner",
 
     [switch]$AllowInsecureLan,
@@ -21,8 +25,24 @@ $ErrorActionPreference = "Stop"
 if (-not (Test-Path -LiteralPath $CredentialsCsv)) {
     throw "Credential CSV not found: $CredentialsCsv"
 }
-if (-not (Test-Path -LiteralPath $PackagePath)) {
+if (-not (Test-Path -LiteralPath $PackagePath -PathType Leaf)) {
     throw "Scanner executable not found: $PackagePath"
+}
+$uri = $null
+if (-not [Uri]::TryCreate($ServerUrl, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -notin @("https", "http")) {
+    throw "ServerUrl must be an absolute HTTPS URL (or HTTP only with -AllowInsecureLan)."
+}
+if ($uri.Scheme -ne "https" -and -not $AllowInsecureLan) {
+    throw "HTTP is disabled by default. Use -AllowInsecureLan only on a trusted isolated LAN."
+}
+$expectedThumbprint = ($ExpectedSignerThumbprint -replace '\s', '').ToUpperInvariant()
+$signature = Get-AuthenticodeSignature -LiteralPath $PackagePath
+if ($signature.Status -ne [Management.Automation.SignatureStatus]::Valid -or -not $signature.SignerCertificate) {
+    throw "Scanner package does not have a valid Authenticode signature."
+}
+$actualThumbprint = ($signature.SignerCertificate.Thumbprint -replace '\s', '').ToUpperInvariant()
+if ($actualThumbprint -ne $expectedThumbprint) {
+    throw "Scanner package signer does not match ExpectedSignerThumbprint."
 }
 $runnerSource = Join-Path $PSScriptRoot "Run-SaiScanner.ps1"
 if (-not (Test-Path -LiteralPath $runnerSource)) {
@@ -79,6 +99,12 @@ $results = foreach ($device in $devices) {
             $tokenFile = Join-Path $dataDirectory "agent-token.dpapi"
             $queueFile = Join-Path $dataDirectory "queue.sqlite"
             $configPath = Join-Path $dataDirectory "scanner-config.json"
+            $existingTasks = @($ScheduledTaskName, "$ScheduledTaskName-ScheduledScan") | Where-Object {
+                Get-ScheduledTask -TaskName $_ -ErrorAction SilentlyContinue
+            }
+            if ((Test-Path -LiteralPath $executable) -or $existingTasks.Count -gt 0) {
+                throw "A canonical scanner installation already exists. Use Update-SaiScanner.ps1 for upgrades; bulk deployment is for fresh installations only."
+            }
 
             New-Item -ItemType Directory -Force -Path $installDirectory, $dataDirectory | Out-Null
             Copy-Item -LiteralPath $Package -Destination $executable -Force
