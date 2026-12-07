@@ -163,12 +163,12 @@ fn validate_reason(reason: &str) -> Result<(), InventoryError> {
 }
 
 fn validate_optional(field: &str, value: Option<&str>, max: usize) -> Result<(), InventoryError> {
-    if let Some(value) = value {
-        if value.trim().is_empty() || value.len() > max || value.chars().any(char::is_control) {
-            return Err(InventoryError::Validation(format!(
-                "{field} must be non-empty, contain no control characters, and be at most {max} bytes"
-            )));
-        }
+    if let Some(value) = value
+        && (value.trim().is_empty() || value.len() > max || value.chars().any(char::is_control))
+    {
+        return Err(InventoryError::Validation(format!(
+            "{field} must be non-empty, contain no control characters, and be at most {max} bytes"
+        )));
     }
     Ok(())
 }
@@ -1219,10 +1219,10 @@ async fn store_mutation_receipt(
 }
 
 fn map_database_error(error: sqlx::Error, asset_code: &str) -> InventoryError {
-    if let sqlx::Error::Database(database_error) = &error {
-        if database_error.code().as_deref() == Some("23505") {
-            return InventoryError::DuplicateAssetCode(asset_code.to_owned());
-        }
+    if let sqlx::Error::Database(database_error) = &error
+        && database_error.code().as_deref() == Some("23505")
+    {
+        return InventoryError::DuplicateAssetCode(asset_code.to_owned());
     }
     InventoryError::Database(error)
 }

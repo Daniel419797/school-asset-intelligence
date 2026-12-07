@@ -761,10 +761,10 @@ fn hash_session_token(token: &str) -> [u8; 32] {
 }
 
 fn map_duplicate_email(error: sqlx::Error) -> IdentityError {
-    if let sqlx::Error::Database(database_error) = &error {
-        if database_error.code().as_deref() == Some("23505") {
-            return IdentityError::DuplicateEmail;
-        }
+    if let sqlx::Error::Database(database_error) = &error
+        && database_error.code().as_deref() == Some("23505")
+    {
+        return IdentityError::DuplicateEmail;
     }
     IdentityError::Database(error)
 }
