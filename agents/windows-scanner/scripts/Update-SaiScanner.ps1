@@ -102,7 +102,18 @@ try {
     } while ((Get-Date) -lt $deadline)
     $running = Get-CimInstance Win32_Process -Filter "Name = 'sai-scanner.exe'" |
         Where-Object { $_.ExecutablePath -eq $installedExecutable }
-    if ($running) { throw "Scanner process did not stop within $StopTimeoutSeconds seconds." }
+    $remainingRunningTasks = @(
+        $taskNames | ForEach-Object {
+            $task = Get-ScheduledTask -TaskName $_ -ErrorAction Stop
+            if ($task.State -eq 'Running') { $_ }
+        }
+    )
+    if ($running) {
+        throw "Scanner process did not stop within $StopTimeoutSeconds seconds."
+    }
+    if ($remainingRunningTasks.Count -gt 0) {
+        throw "Scanner scheduled task(s) did not stop within $StopTimeoutSeconds seconds: $($remainingRunningTasks -join ', ')."
+    }
 
     Move-Item -LiteralPath $installedExecutable -Destination $backup
     $oldMoved = $true
