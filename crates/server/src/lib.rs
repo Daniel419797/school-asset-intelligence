@@ -2560,10 +2560,10 @@ pub async fn run(config: ServerConfig) -> Result<(), Box<dyn std::error::Error +
     if let Some(task) = scheduler_task {
         task.abort();
     }
-    if let Some(task) = sync_task {
-        if let Err(error) = task.await {
-            warn!(%error, "domain event consumer task did not stop cleanly");
-        }
+    if let Some(task) = sync_task
+        && let Err(error) = task.await
+    {
+        warn!(%error, "domain event consumer task did not stop cleanly");
     }
     let shutdown_result = state.kernel.lock().await.shutdown().await;
     if let Err(errors) = shutdown_result {
