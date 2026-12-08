@@ -116,7 +116,12 @@ jobs:
             install -m 755 /tmp/cargo-audit/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0/cargo-audit "$install_root/cargo-audit"
       - run:
           name: Audit Rust dependencies against RustSec advisories
-          command: cargo audit --file crates/Cargo.lock
+          command: cargo audit --json --file crates/Cargo.lock | tee /tmp/cargo-audit-report.json
+      - when: always
+        steps:
+          - store_artifacts:
+              path: /tmp/cargo-audit-report.json
+              destination: security/cargo-audit-report.json
 
   scanner-checks:
     docker:
