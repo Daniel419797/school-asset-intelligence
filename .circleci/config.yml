@@ -73,7 +73,7 @@ jobs:
           command: |
             export PGSERVICEFILE="$HOME/sai-test-pg-service.conf"
             export PGPASSFILE="$HOME/sai-test-pgpass"
-            cat > "$PGSERVICEFILE" \<<'EOF'
+            cat > "$PGSERVICEFILE" <<'EOF'
             [sai-backup-test]
             host=localhost
             port=5432
@@ -117,11 +117,12 @@ jobs:
       - run:
           name: Audit Rust dependencies against RustSec advisories
           command: cargo audit --json --file crates/Cargo.lock | tee /tmp/cargo-audit-report.json
-      - when: always
-        steps:
-          - store_artifacts:
-              path: /tmp/cargo-audit-report.json
-              destination: security/cargo-audit-report.json
+      - when:
+          condition: always
+          steps:
+            - store_artifacts:
+                path: /tmp/cargo-audit-report.json
+                destination: security/cargo-audit-report.json
 
   scanner-checks:
     docker:
