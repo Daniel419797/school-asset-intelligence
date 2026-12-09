@@ -181,6 +181,7 @@ The repository has enough implemented surface area to begin validation now. Run 
 - [x] Confirm CircleCI is connected to the repository and builds `main`.
 - [x] Trigger and review a complete five-job `full-validation` workflow on commit `f925a8b`; all five jobs passed and Vercel passed.
 - [ ] Run the complete workflow again after the current scanner deployment-scheduling changes.
+- [x] Correct the backup-test libpq service-file heredoc and make the RustSec JSON artifact upload run after an audit failure; the corrected workflow still requires a CircleCI execution.
 - [x] Keep GitHub Actions out of the delivery path; CircleCI remains the CI system of record.
 
 **Exit gate:** The current repository head has one complete green CircleCI run, with no skipped required job. This does not replace real Windows or school-LAN acceptance testing.
