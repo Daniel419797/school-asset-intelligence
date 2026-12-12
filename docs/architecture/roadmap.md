@@ -1,8 +1,10 @@
 # Implementation roadmap
 
-**Status:** Implementation checkpoint — 6 December 2026. Core product workflows are represented in the repository. The next phase is evidence-driven validation in CircleCI, followed by consolidation, deployment hardening, and a controlled school pilot. A checked box means implementation is present; it does not mean the relevant CI job or real-world acceptance test has passed.
+**Status:** Implementation checkpoint — 12 December 2026. Core product workflows are represented in the repository. The active phase remains evidence-driven validation, deployment hardening, and controlled school acceptance. A checked box means implementation is present; it does not mean the relevant CI job or real-world acceptance test has passed.
 
-**Current validation state:** The full CircleCI pipeline and Vercel check passed on commit `f925a8b` (6 December 2026): Rust workspace, PostgreSQL integration, scanner checks, Windows GNU cross-check, web checks, and Vercel. A subsequent scanner deployment-scheduling change is being validated and has not yet passed CI. Green CI is not Windows-host or school-LAN acceptance evidence.
+**Current validation state (verified against GitHub on 12 December 2026):** The current `main` head is `319e064` (11 December 2026). Its Vercel commit status is successful and the Socket Security project report check is successful. SonarCloud Code Analysis failed its quality gate: 3.5% duplication on new code (maximum 3%) and Reliability Rating C (minimum A). GitHub reports no CircleCI status for this head, and no CircleCI check run is present in its check-run collection; therefore the corrected CircleCI pipeline has not been demonstrated green on the current head. The earlier full CircleCI run on `f925a8b` is historical evidence only and must not be treated as current-head validation. SonarCloud details: [quality gate](https://sonarcloud.io/dashboard?id=Daniel419797_school-asset-intelligence&branch=main).
+
+The previous reliability/CSV cleanup commit `5b76021` does not establish that the current quality gate passes: the later analysis on `319e064` still reports the two failures above. Obtain the actual Sonar issue list and duplicated-block locations before changing code; do not suppress rules or make speculative edits.
 
 **Commit discipline:** Commit complete, reviewable milestones—not individual edits. Group implementation, tests, and documentation for one coherent change. Avoid commit-per-step behaviour.
 
