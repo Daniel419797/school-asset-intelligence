@@ -858,7 +858,7 @@ function HeaderCounts({
         return (
           <g key={status} transform={compact ? `translate(${offset} 0)` : `translate(${-offset} 0)`}>
             <MiniStatusMark status={status} x={0} y={0} />
-            <text x={compact ? 6 : 6} y={3.5} className="cm-header-count">
+            <text x={6} y={3.5} className="cm-header-count">
               {counts[status]}
             </text>
           </g>
