@@ -183,6 +183,8 @@ The repository has enough implemented surface area to begin validation now. Run 
 - [x] Confirm CircleCI is connected to the repository and builds `main`.
 - [x] Trigger and review a complete five-job `full-validation` workflow on commit `f925a8b`; all five jobs passed and Vercel passed.
 - [ ] Run the complete workflow again after the current scanner deployment-scheduling changes.
+- [x] Refactor Constellation grouping into focused helpers and add synthetic 120-device regression coverage; the new CircleCI test step is committed, with execution evidence pending.
+- [x] Recheck the 14 December SonarCloud run: Socket passed; SonarCloud failed the new-code duplication threshold (3.5% versus 3%). No reliability failure was reported in that check-run summary.
 - [x] Correct the backup-test libpq service-file heredoc and make the RustSec JSON artifact upload run after an audit failure; the corrected workflow still requires a CircleCI execution.
 - [x] Keep GitHub Actions out of the delivery path; CircleCI remains the CI system of record.
 
