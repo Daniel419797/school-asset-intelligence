@@ -228,6 +228,9 @@ jobs:
           name: Type-check Next.js application
           command: cd apps/web && npm run typecheck
       - run:
+          name: Test Constellation grouping and 120-device projection
+          command: cd apps/web && npm run test:constellation
+      - run:
           name: Build Next.js application
           command: cd apps/web && NEXT_TELEMETRY_DISABLED=1 npm run build
       - save_cache:
