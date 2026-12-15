@@ -6,7 +6,8 @@
     "dev": "next dev -p 3000",
     "build": "next build",
     "start": "next start -p 3000",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:constellation": "node --experimental-strip-types --test app/components/constellation-layout.test.mjs"
   },
   "dependencies": {
     "next": "15.5.29",
