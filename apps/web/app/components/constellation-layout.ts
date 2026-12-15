@@ -129,74 +129,78 @@ export function truncate(value: string, maxChars: number) {
   return value.slice(0, Math.max(3, maxChars - 1)) + "…";
 }
 
+type MapGroupRecord = {
+  key: string;
+  label: string;
+  sortKey: string;
+  departments: Set<string>;
+  locations: Set<string>;
+  nodes: MapNode[];
+};
+
+function groupIdentity(group: ConstellationGroup, groupBy: GroupBy) {
+  if (groupBy === "department") {
+    return { key: group.department, label: group.department, sortKey: group.department };
+  }
+  if (groupBy === "location") {
+    return { key: group.location, label: group.location, sortKey: group.location };
+  }
+  const key = group.department + "::" + group.location;
+  return { key, label: group.location, sortKey: key };
+}
+
+function createMapGroupRecord(
+  group: ConstellationGroup,
+  identity: ReturnType<typeof groupIdentity>,
+): MapGroupRecord {
+  return {
+    ...identity,
+    departments: new Set([group.department]),
+    locations: new Set([group.location]),
+    nodes: [],
+  };
+}
+
+function groupSublabel(record: MapGroupRecord, groupBy: GroupBy) {
+  if (groupBy === "department") {
+    const count = record.locations.size;
+    return count + (count === 1 ? " location" : " locations");
+  }
+  return Array.from(record.departments).sort((a, b) => a.localeCompare(b)).join(" · ");
+}
+
+function compareMapNodes(left: MapNode, right: MapNode) {
+  return displayName(left).localeCompare(displayName(right));
+}
+
 export function buildMapGroups(groups: ConstellationGroup[], groupBy: GroupBy): MapGroup[] {
-  const records = new Map<
-    string,
-    {
-      key: string;
-      label: string;
-      sortKey: string;
-      departments: Set<string>;
-      locations: Set<string>;
-      nodes: MapNode[];
-    }
-  >();
+  const records = new Map<string, MapGroupRecord>();
 
   for (const group of groups) {
-    for (const node of group.nodes) {
-      const key =
-        groupBy === "segment"
-          ? `${group.department}::${group.location}`
-          : groupBy === "department"
-            ? group.department
-            : group.location;
-      const existing = records.get(key);
-      const record =
-        existing ??
-        {
-          key,
-          label:
-            groupBy === "segment"
-              ? group.location
-              : groupBy === "department"
-                ? group.department
-                : group.location,
-          sortKey:
-            groupBy === "segment"
-              ? `${group.department}::${group.location}`
-              : groupBy === "department"
-                ? group.department
-                : group.location,
-          departments: new Set<string>(),
-          locations: new Set<string>(),
-          nodes: [],
-        };
+    const identity = groupIdentity(group, groupBy);
+    let record = records.get(identity.key);
+    if (!record) {
+      record = createMapGroupRecord(group, identity);
+      records.set(identity.key, record);
+    } else {
       record.departments.add(group.department);
       record.locations.add(group.location);
+    }
+
+    for (const node of group.nodes) {
       record.nodes.push({ ...node, department: group.department, location: group.location });
-      records.set(key, record);
     }
   }
 
   return Array.from(records.values())
     .sort((left, right) => left.sortKey.localeCompare(right.sortKey))
-    .map((record, index) => {
-      const departments = Array.from(record.departments).sort((a, b) => a.localeCompare(b));
-      const locations = Array.from(record.locations).sort((a, b) => a.localeCompare(b));
-      const sublabel =
-        groupBy === "segment"
-          ? departments.join(" · ")
-          : groupBy === "department"
-            ? `${locations.length} ${locations.length === 1 ? "location" : "locations"}`
-            : departments.join(" · ");
-      return {
-        key: record.key,
-        tag: `${TAGS[groupBy]} ${String(index + 1).padStart(2, "0")}`,
-        label: record.label,
-        sublabel,
-        nodes: record.nodes.sort((left, right) => displayName(left).localeCompare(displayName(right))),
-      };
-    });
+    .map((record, index) => ({
+      key: record.key,
+      tag: TAGS[groupBy] + " " + String(index + 1).padStart(2, "0"),
+      label: record.label,
+      sublabel: groupSublabel(record, groupBy),
+      nodes: record.nodes.sort(compareMapNodes),
+    }));
 }
 
 export function layoutConstellation(
