@@ -1,10 +1,10 @@
 # Implementation roadmap
 
-**Status:** Implementation checkpoint — 13 December 2026. Core product workflows are represented in the repository. The active phase remains evidence-driven validation, deployment hardening, and controlled school acceptance. A checked box means implementation is present; it does not mean the relevant CI job or real-world acceptance test has passed.
+**Status:** Implementation checkpoint — 16 December 2026. Core product workflows are represented in the repository. The active phase remains evidence-driven validation, deployment hardening, and controlled school acceptance. A checked box means implementation is present; it does not mean the relevant CI job or real-world acceptance test has passed.
 
-**Current validation state (verified against GitHub on 13 December 2026):** The current `main` head is `f458af5` (13 December 2026). Its combined GitHub commit-status response contains no reported statuses yet. Its parent `a820a2b` had a successful Vercel status; that is not a result for the new head. No CircleCI status is reported for either head. The last recorded SonarCloud quality-gate failure is on `319e064` (11 December 2026): 3.5% duplication on new code (maximum 3%) and Reliability Rating C (minimum A). No passing SonarCloud result on a later head is established. The earlier full CircleCI run on `f925a8b` is historical evidence only and must not be treated as current-head validation. SonarCloud details: [quality gate](https://sonarcloud.io/dashboard?id=Daniel419797_school-asset-intelligence&branch=main).
+**Current validation state (verified against GitHub on 16 December 2026):** The actual `main` history at the start of this run ended at `92b7511` (15 December 2026). This run added restore hardening in `a6eb873`, negative integration cases in `e042805`, documentation in `c068364`, and a shell-continuation correction in `3c95937`. The combined status for `3c95937` reports Vercel pending; no CircleCI status is reported. The last recorded SonarCloud failure remains on `319e064` (3.5% new-code duplication and Reliability Rating C); no later passing analysis is established. The earlier full CircleCI run on `f925a8b` is historical evidence only. SonarCloud details: [quality gate](https://sonarcloud.io/dashboard?id=Daniel419797_school-asset-intelligence&branch=main).
 
-The previous reliability/CSV cleanup commit `5b76021` does not establish that the quality gate passes: the later analysis on `319e064` still reported the two failures above. Obtain the actual Sonar issue list and duplicated-block locations before changing code; do not suppress rules or make speculative edits.
+The PostgreSQL restore script now rejects symlink inputs, unsupported manifest formats, malformed checksums, and duplicate checksum entries before invoking archive restore or creating a target database. Integration tests cover these negative cases, but the PostgreSQL-backed test has not yet run in this environment; CircleCI execution evidence remains pending.
 
 **Commit discipline:** Commit complete, reviewable milestones—not individual edits. Group implementation, tests, and documentation for one coherent change. Avoid commit-per-step behaviour.
 
@@ -231,6 +231,7 @@ The repository has enough implemented surface area to begin validation now. Run 
 - [ ] Complete signed scanner release artifacts and trusted release-manifest verification.
 - [ ] Add fleet rollout reporting and health-verified upgrade/rollback.
 - [ ] Add encrypted off-host backups, failure/disk monitoring, and a documented restore rehearsal with measured RPO/RTO.
+- [x] Validate restore manifest format, checksum syntax/uniqueness, and reject symlink inputs before archive restore; PostgreSQL integration execution remains pending.
 
 **Exit gate:** Failure scenarios recover without silent data loss, and release/backup procedures are repeatable.
 
