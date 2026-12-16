@@ -14,12 +14,12 @@ fi
 backup_file="$1"
 manifest_file="${backup_file%.dump}.manifest"
 
-for command in pg_restore psql createdb dropdb sha256sum; do
+for command in pg_restore psql createdb dropdb sha256sum sed; do
   command -v "$command" >/dev/null 2>&1 || { echo "Missing required command: $command" >&2; exit 2; }
 done
 
-if [[ ! -f "$backup_file" || ! -f "$manifest_file" ]]; then
-  echo "Backup or manifest file is missing." >&2
+if [[ ! -f "$backup_file" || -L "$backup_file" || ! -f "$manifest_file" || -L "$manifest_file" ]]; then
+  echo "Backup and manifest must both be regular, non-symlink files." >&2
   exit 1
 fi
 
@@ -28,9 +28,16 @@ if ! [[ "$SAI_RESTORE_DATABASE" =~ ^[A-Za-z_][A-Za-z0-9_]{0,62}$ ]]; then
   exit 2
 fi
 
+# Validate the manifest schema before trusting any metadata or invoking pg_restore.
+manifest_format="$(sed -n 's/^format=//p' "$manifest_file")"
+if [[ "$manifest_format" != "postgres-custom" ]]; then
+  echo "Manifest format is missing or unsupported; refusing to restore." >&2
+  exit 1
+fi
+
 expected_checksum="$(sed -n 's/^sha256=//p' "$manifest_file")"
-if [[ -z "$expected_checksum" ]]; then
-  echo "Manifest does not contain a SHA-256 checksum." >&2
+if ! [[ "$expected_checksum" =~ ^[[:xdigit:]]{64}$ ]]; then
+  echo "Manifest must contain exactly one valid 64-character SHA-256 checksum." >&2
   exit 1
 fi
 actual_checksum="$(sha256sum "$backup_file" | cut -d' ' -f1)"
