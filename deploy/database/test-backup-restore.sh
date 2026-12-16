@@ -49,6 +49,32 @@ BACKUP_FILE="$(find "$WORK_DIR/backups" -maxdepth 1 -type f -name 'sai-postgres-
 [[ -n "$BACKUP_FILE" ]] || { echo "Backup script did not publish a dump." >&2; exit 1; }
 [[ -s "${BACKUP_FILE%.dump}.manifest" ]] || { echo "Backup manifest is missing." >&2; exit 1; }
 
+# Malformed or unsupported manifests must fail before any database is created.
+ORIGINAL_MANIFEST="${BACKUP_FILE%.dump}.manifest"
+cp "$ORIGINAL_MANIFEST" "$WORK_DIR/original.manifest"
+for invalid_case in format checksum duplicate-checksum; do
+  cp "$WORK_DIR/original.manifest" "$ORIGINAL_MANIFEST"
+  case "$invalid_case" in
+    format)
+      sed -i 's/^format=postgres-custom$/format=unknown/' "$ORIGINAL_MANIFEST"
+      ;;
+    checksum)
+      sed -i 's/^sha256=.*/sha256=not-a-checksum/' "$ORIGINAL_MANIFEST"
+      ;;
+    duplicate-checksum)
+      printf 'sha256=%064d\\n' 0 >> "$ORIGINAL_MANIFEST"
+      ;;
+  esac
+  if SAI_RESTORE_SERVICE="$SAI_TEST_RESTORE_SERVICE" \\
+    SAI_RESTORE_DATABASE="${RESTORE_DB}_invalid_${invalid_case//-/_}" \\
+    PGSERVICEFILE="$PGSERVICEFILE" PGPASSFILE="$PGPASSFILE" \\
+    bash "$ROOT/deploy/database/restore-sai-postgres.sh" "$BACKUP_FILE"; then
+    echo "Restore unexpectedly accepted an invalid $invalid_case manifest." >&2
+    exit 1
+  fi
+done
+cp "$WORK_DIR/original.manifest" "$ORIGINAL_MANIFEST"
+
 SAI_RESTORE_SERVICE="$SAI_TEST_RESTORE_SERVICE" \
   SAI_RESTORE_DATABASE="$RESTORE_DB" \
   PGSERVICEFILE="$PGSERVICEFILE" \
