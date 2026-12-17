@@ -65,15 +65,44 @@ for invalid_case in format checksum duplicate-checksum; do
       printf 'sha256=%064d\n' 0 >> "$ORIGINAL_MANIFEST"
       ;;
   esac
+  invalid_target="${RESTORE_DB}_invalid_${invalid_case//-/_}"
   if SAI_RESTORE_SERVICE="$SAI_TEST_RESTORE_SERVICE" \
-    SAI_RESTORE_DATABASE="${RESTORE_DB}_invalid_${invalid_case//-/_}" \
+    SAI_RESTORE_DATABASE="$invalid_target" \
     PGSERVICEFILE="$PGSERVICEFILE" PGPASSFILE="$PGPASSFILE" \
     bash "$ROOT/deploy/database/restore-sai-postgres.sh" "$BACKUP_FILE"; then
     echo "Restore unexpectedly accepted an invalid $invalid_case manifest." >&2
     exit 1
   fi
+  exists="$(psql "service=$SAI_TEST_RESTORE_SERVICE dbname=postgres" -X -A -t -v ON_ERROR_STOP=1 \
+    -v target="$invalid_target" -c 'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'\''target'\'')')"
+  [[ "$exists" == "f" ]] || { echo "Invalid $invalid_case manifest created a database." >&2; exit 1; }
 done
 cp "$WORK_DIR/original.manifest" "$ORIGINAL_MANIFEST"
+
+# Restore must reject symbolic links for either input before creating a database.
+for linked_input in archive manifest; do
+  linked_backup="$WORK_DIR/symlink-$linked_input.dump"
+  linked_manifest="${linked_backup%.dump}.manifest"
+  rm -f "$linked_backup" "$linked_manifest"
+  if [[ "$linked_input" == "archive" ]]; then
+    ln -s "$BACKUP_FILE" "$linked_backup"
+    cp "$WORK_DIR/original.manifest" "$linked_manifest"
+  else
+    cp "$BACKUP_FILE" "$linked_backup"
+    ln -s "$WORK_DIR/original.manifest" "$linked_manifest"
+  fi
+  linked_target="${RESTORE_DB}_symlink_$linked_input"
+  if SAI_RESTORE_SERVICE="$SAI_TEST_RESTORE_SERVICE" \
+    SAI_RESTORE_DATABASE="$linked_target" \
+    PGSERVICEFILE="$PGSERVICEFILE" PGPASSFILE="$PGPASSFILE" \
+    bash "$ROOT/deploy/database/restore-sai-postgres.sh" "$linked_backup"; then
+    echo "Restore unexpectedly accepted a symlink $linked_input." >&2
+    exit 1
+  fi
+  exists="$(psql "service=$SAI_TEST_RESTORE_SERVICE dbname=postgres" -X -A -t -v ON_ERROR_STOP=1 \
+    -v target="$linked_target" -c 'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'\''target'\'')')"
+  [[ "$exists" == "f" ]] || { echo "Symlink $linked_input created a database." >&2; exit 1; }
+done
 
 SAI_RESTORE_SERVICE="$SAI_TEST_RESTORE_SERVICE" \
   SAI_RESTORE_DATABASE="$RESTORE_DB" \
