@@ -78,7 +78,7 @@ Every actual transition records the staff actor, action, reason, and timestamp. 
 
 ## Current boundary
 
-This is the persistence and API foundation. The staff audit page still needs to surface saved runs and review state/history in its interface. Duplicate-device investigation and exception handling remain separate follow-up work. Full CircleCI validation is intentionally deferred until the build-first phase is complete.
+This is the persistence and API foundation. The staff audit page still needs to surface saved runs and review state/history in its interface. Duplicate-device investigation and exception handling remain separate follow-up work. CircleCI is the required CI provider and validation is an active acceptance gate. A complete green run on the current main head is required; historical green runs do not satisfy this gate.
 
 ## Staff dashboard
 
