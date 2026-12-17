@@ -74,7 +74,7 @@ for invalid_case in format checksum duplicate-checksum; do
     exit 1
   fi
   exists="$(psql "service=$SAI_TEST_RESTORE_SERVICE dbname=postgres" -X -A -t -v ON_ERROR_STOP=1 \
-    -v target="$invalid_target" -c 'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'\''target'\'')')"
+    -v "target=$invalid_target" -c "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'target')")"
   [[ "$exists" == "f" ]] || { echo "Invalid $invalid_case manifest created a database." >&2; exit 1; }
 done
 cp "$WORK_DIR/original.manifest" "$ORIGINAL_MANIFEST"
@@ -100,7 +100,7 @@ for linked_input in archive manifest; do
     exit 1
   fi
   exists="$(psql "service=$SAI_TEST_RESTORE_SERVICE dbname=postgres" -X -A -t -v ON_ERROR_STOP=1 \
-    -v target="$linked_target" -c 'SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'\''target'\'')')"
+    -v "target=$linked_target" -c "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'target')")"
   [[ "$exists" == "f" ]] || { echo "Symlink $linked_input created a database." >&2; exit 1; }
 done
 
