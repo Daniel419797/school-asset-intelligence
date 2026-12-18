@@ -1,3 +1,9 @@
+## Latest implementation checkpoint — 18 December 2026
+
+- Restore manifest SHA-256 validation now accepts valid hexadecimal digests regardless of letter case by normalizing the parsed value before comparison.
+- The PostgreSQL backup/restore integration test includes a successful restore using an uppercase checksum manifest and verifies the restored synthetic row count.
+- This is a code and regression-test change; PostgreSQL integration execution and current-head CircleCI evidence remain pending.
+
 # Implementation roadmap
 
 **Status:** Implementation checkpoint — 17 December 2026. Core product workflows are represented in the repository. The active phase remains evidence-driven validation, deployment hardening, and controlled school acceptance. A checked box means implementation is present; it does not mean the relevant CI job or real-world acceptance test has passed.
