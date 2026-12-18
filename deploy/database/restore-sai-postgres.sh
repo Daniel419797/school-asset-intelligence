@@ -40,6 +40,8 @@ if ! [[ "$expected_checksum" =~ ^[[:xdigit:]]{64}$ ]]; then
   echo "Manifest must contain exactly one valid 64-character SHA-256 checksum." >&2
   exit 1
 fi
+# Hexadecimal digests are case-insensitive; normalize before comparing with sha256sum.
+expected_checksum="${expected_checksum,,}"
 actual_checksum="$(sha256sum "$backup_file" | cut -d' ' -f1)"
 if [[ "$actual_checksum" != "$expected_checksum" ]]; then
   echo "Backup checksum mismatch; refusing to restore." >&2
