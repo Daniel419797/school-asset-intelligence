@@ -13,6 +13,7 @@ WORK_DIR="$(mktemp -d)"
 RESTORE_DB="sai_restore_test_$$_${RANDOM}"
 SOURCE_DB="${SAI_TEST_SOURCE_DATABASE:-sai_backup_test}"
 EXISTING_DB="${RESTORE_DB}_existing"
+UPPERCASE_DB="${RESTORE_DB}_uppercase"
 BACKUP_FILE=""
 cleanup() {
   if [[ -n "$BACKUP_FILE" ]]; then
@@ -20,6 +21,7 @@ cleanup() {
   fi
   dropdb --maintenance-db="service=$SAI_TEST_RESTORE_SERVICE" --if-exists "$RESTORE_DB" >/dev/null 2>&1 || true
   dropdb --maintenance-db="service=$SAI_TEST_RESTORE_SERVICE" --if-exists "$EXISTING_DB" >/dev/null 2>&1 || true
+  dropdb --maintenance-db="service=$SAI_TEST_RESTORE_SERVICE" --if-exists "$UPPERCASE_DB" >/dev/null 2>&1 || true
   dropdb --maintenance-db="service=$SAI_TEST_RESTORE_SERVICE" --if-exists "$SOURCE_DB" >/dev/null 2>&1 || true
   rm -rf "$WORK_DIR"
 }
@@ -112,6 +114,18 @@ SAI_RESTORE_SERVICE="$SAI_TEST_RESTORE_SERVICE" \
 
 restored_count="$(psql "service=$SAI_TEST_RESTORE_SERVICE dbname=$RESTORE_DB" -X -A -t -v ON_ERROR_STOP=1 -c 'SELECT COUNT(*) FROM inventory_assets')"
 [[ "$restored_count" == "2" ]] || { echo "Expected two restored synthetic assets, got $restored_count." >&2; exit 1; }
+
+# SHA-256 hexadecimal is case-insensitive; uppercase manifest digests remain valid.
+uppercase_checksum="$(sed -n 's/^sha256=//p' "$WORK_DIR/original.manifest" | tr '[:lower:]' '[:upper:]')"
+sed "s/^sha256=.*/sha256=$uppercase_checksum/" "$WORK_DIR/original.manifest" > "$ORIGINAL_MANIFEST"
+SAI_RESTORE_SERVICE="$SAI_TEST_RESTORE_SERVICE" \
+  SAI_RESTORE_DATABASE="$UPPERCASE_DB" \
+  PGSERVICEFILE="$PGSERVICEFILE" \
+  PGPASSFILE="$PGPASSFILE" \
+  bash "$ROOT/deploy/database/restore-sai-postgres.sh" "$BACKUP_FILE"
+uppercase_count="$(psql "service=$SAI_TEST_RESTORE_SERVICE dbname=$UPPERCASE_DB" -X -A -t -v ON_ERROR_STOP=1 -c 'SELECT COUNT(*) FROM inventory_assets')"
+[[ "$uppercase_count" == "2" ]] || { echo "Uppercase checksum restore did not preserve synthetic assets." >&2; exit 1; }
+cp "$WORK_DIR/original.manifest" "$ORIGINAL_MANIFEST"
 
 # A modified archive must be rejected before a target database is created.
 TAMPERED_FILE="$WORK_DIR/tampered.dump"
