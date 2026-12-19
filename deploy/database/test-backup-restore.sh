@@ -32,6 +32,18 @@ for command in psql createdb dropdb sha256sum; do
 done
 
 export PGSERVICEFILE PGPASSFILE
+
+# Test database names are generated locally and validated before being embedded
+# as SQL string literals. psql variable interpolation is not applied to -c SQL.
+database_exists() {
+  local database_name="$1"
+  if ! [[ "$database_name" =~ ^[A-Za-z_][A-Za-z0-9_]{0,62}$ ]]; then
+    echo "Refusing to query an invalid test database identifier." >&2
+    return 2
+  fi
+  psql "service=$SAI_TEST_RESTORE_SERVICE dbname=postgres" -X -A -t -v ON_ERROR_STOP=1 \
+    -c "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = '$database_name')"
+}
 psql "service=$SAI_TEST_SOURCE_SERVICE" -X -v ON_ERROR_STOP=1 <<'SQL'
 CREATE TABLE IF NOT EXISTS inventory_assets (
   id integer PRIMARY KEY,
@@ -75,8 +87,7 @@ for invalid_case in format checksum duplicate-checksum; do
     echo "Restore unexpectedly accepted an invalid $invalid_case manifest." >&2
     exit 1
   fi
-  exists="$(psql "service=$SAI_TEST_RESTORE_SERVICE dbname=postgres" -X -A -t -v ON_ERROR_STOP=1 \
-    -v "target=$invalid_target" -c "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'target')")"
+  exists="$(database_exists "$invalid_target")"
   [[ "$exists" == "f" ]] || { echo "Invalid $invalid_case manifest created a database." >&2; exit 1; }
 done
 cp "$WORK_DIR/original.manifest" "$ORIGINAL_MANIFEST"
@@ -101,8 +112,7 @@ for linked_input in archive manifest; do
     echo "Restore unexpectedly accepted a symlink $linked_input." >&2
     exit 1
   fi
-  exists="$(psql "service=$SAI_TEST_RESTORE_SERVICE dbname=postgres" -X -A -t -v ON_ERROR_STOP=1 \
-    -v "target=$linked_target" -c "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'target')")"
+  exists="$(database_exists "$linked_target")"
   [[ "$exists" == "f" ]] || { echo "Symlink $linked_input created a database." >&2; exit 1; }
 done
 
@@ -132,13 +142,16 @@ TAMPERED_FILE="$WORK_DIR/tampered.dump"
 cp "$BACKUP_FILE" "$TAMPERED_FILE"
 printf 'tamper' >> "$TAMPERED_FILE"
 cp "${BACKUP_FILE%.dump}.manifest" "${TAMPERED_FILE%.dump}.manifest"
+TAMPERED_DB="${RESTORE_DB}_tampered"
 if SAI_RESTORE_SERVICE="$SAI_TEST_RESTORE_SERVICE" \
-  SAI_RESTORE_DATABASE="${RESTORE_DB}_tampered" \
+  SAI_RESTORE_DATABASE="$TAMPERED_DB" \
   PGSERVICEFILE="$PGSERVICEFILE" PGPASSFILE="$PGPASSFILE" \
   bash "$ROOT/deploy/database/restore-sai-postgres.sh" "$TAMPERED_FILE"; then
   echo "Restore unexpectedly accepted a checksum-mismatched archive." >&2
   exit 1
 fi
+exists="$(database_exists "$TAMPERED_DB")"
+[[ "$exists" == "f" ]] || { echo "Checksum-mismatched archive created a database." >&2; exit 1; }
 
 # Existing databases are never overwritten.
 createdb --maintenance-db="service=$SAI_TEST_RESTORE_SERVICE" "$EXISTING_DB"
@@ -149,5 +162,9 @@ if SAI_RESTORE_SERVICE="$SAI_TEST_RESTORE_SERVICE" \
   echo "Restore unexpectedly accepted an existing target database." >&2
   exit 1
 fi
+exists="$(database_exists "$EXISTING_DB")"
+[[ "$exists" == "t" ]] || { echo "Existing target database was removed after rejection." >&2; exit 1; }
+existing_count="$(psql "service=$SAI_TEST_RESTORE_SERVICE dbname=$EXISTING_DB" -X -A -t -v ON_ERROR_STOP=1 -c 'SELECT COUNT(*) FROM pg_database')"
+[[ "$existing_count" == "1" ]] || { echo "Existing target database is not queryable after rejection." >&2; exit 1; }
 
 echo "Backup/restore integration checks passed (synthetic assets only)."
