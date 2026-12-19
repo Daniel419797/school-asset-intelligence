@@ -155,6 +155,8 @@ exists="$(database_exists "$TAMPERED_DB")"
 
 # Existing databases are never overwritten.
 createdb --maintenance-db="service=$SAI_TEST_RESTORE_SERVICE" "$EXISTING_DB"
+psql "service=$SAI_TEST_RESTORE_SERVICE dbname=$EXISTING_DB" -X -v ON_ERROR_STOP=1 \
+  -c 'CREATE TABLE restore_guard (id integer PRIMARY KEY); INSERT INTO restore_guard VALUES (1)'
 if SAI_RESTORE_SERVICE="$SAI_TEST_RESTORE_SERVICE" \
   SAI_RESTORE_DATABASE="$EXISTING_DB" \
   PGSERVICEFILE="$PGSERVICEFILE" PGPASSFILE="$PGPASSFILE" \
@@ -164,7 +166,7 @@ if SAI_RESTORE_SERVICE="$SAI_TEST_RESTORE_SERVICE" \
 fi
 exists="$(database_exists "$EXISTING_DB")"
 [[ "$exists" == "t" ]] || { echo "Existing target database was removed after rejection." >&2; exit 1; }
-existing_count="$(psql "service=$SAI_TEST_RESTORE_SERVICE dbname=$EXISTING_DB" -X -A -t -v ON_ERROR_STOP=1 -c 'SELECT COUNT(*) FROM pg_database')"
-[[ "$existing_count" == "1" ]] || { echo "Existing target database is not queryable after rejection." >&2; exit 1; }
+guard_count="$(psql "service=$SAI_TEST_RESTORE_SERVICE dbname=$EXISTING_DB" -X -A -t -v ON_ERROR_STOP=1 -c 'SELECT COUNT(*) FROM restore_guard')"
+[[ "$guard_count" == "1" ]] || { echo "Existing target database contents changed after rejection." >&2; exit 1; }
 
 echo "Backup/restore integration checks passed (synthetic assets only)."
