@@ -1,4 +1,11 @@
-## Latest implementation checkpoint — 18 December 2026
+## Latest implementation checkpoint — 19 December 2026
+
+- Fixed the backup/restore integration test's database-existence assertions. The prior test passed psql variables to SQL supplied with `-c`; psql does not interpolate variables in that execution mode, so those assertions could fail before checking the intended database state. The test now validates generated database identifiers and uses safe SQL literals through a shared helper.
+- The checksum-tampering case now explicitly asserts that no target database was created. The existing-target case now asserts the database remains present and queryable after restore rejection.
+- Implementation commit: `2dcda1b`. These are test-harness corrections; PostgreSQL-backed execution remains pending and no passing result is claimed.
+- The latest default-branch head before this change was `f0768d1`, which adds the integrated-systems engineering principles. Those principles are policy guidance, not a new milestone: use the smallest justified design, preserve module boundaries, and measure before adding runtime complexity.
+- On `f0768d1`, GitHub reported Socket Security success and Vercel deployment success. SonarCloud failed the new-code duplication gate at 3.5% (required ≤3%). No CircleCI result was reported for that head.
+
 
 - Restore manifest SHA-256 validation now accepts valid hexadecimal digests regardless of letter case by normalizing the parsed value before comparison.
 - The PostgreSQL backup/restore integration test includes a successful restore using an uppercase checksum manifest and verifies the restored synthetic row count.
