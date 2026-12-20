@@ -14,7 +14,7 @@ fi
 backup_file="$1"
 manifest_file="${backup_file%.dump}.manifest"
 
-for command in pg_restore psql createdb dropdb sha256sum sed; do
+for command in pg_restore psql createdb dropdb sha256sum sed cut; do
   command -v "$command" >/dev/null 2>&1 || { echo "Missing required command: $command" >&2; exit 2; }
 done
 
