@@ -1,3 +1,11 @@
+## Latest implementation checkpoint — 20 December 2026
+
+- Re-inspected the live default branch and current implementation. The current branch head at the start of this run was `20b35032f372b75cb47b73b5233e261aeaefbb7b`; this differs from older checkpoint references elsewhere in this document, which are historical and must not be treated as current branch state.
+- The restore script invokes `cut` to extract the SHA-256 digest from `sha256sum` output, but its required-command preflight did not check for `cut`. Added `cut` to the preflight list so a missing dependency fails immediately with the same explicit diagnostic as other required utilities.
+- Updated `docs/database-backup-recovery.md` to distinguish backup and restore utility prerequisites.
+- Implementation commit: `c3de8d3`; documentation commit: `528f1bb`.
+- GitHub reported Vercel success on the starting head. The current head after these commits has not yet been validated by CircleCI; no shell syntax or PostgreSQL integration result is claimed from this run.
+
 ## Latest implementation checkpoint — 19 December 2026
 
 - Fixed the backup/restore integration test's database-existence assertions. The prior test passed psql variables to SQL supplied with `-c`; psql does not interpolate variables in that execution mode, so those assertions could fail before checking the intended database state. The test now validates generated database identifiers and uses safe SQL literals through a shared helper.
