@@ -18,7 +18,16 @@ for command in pg_dump pg_restore psql sha256sum flock find; do
   command -v "$command" >/dev/null 2>&1 || { echo "Missing required command: $command" >&2; exit 2; }
 done
 
+if [[ -L "$BACKUP_DIR" ]]; then
+  echo "SAI_BACKUP_DIR must not be a symbolic link." >&2
+  exit 2
+fi
+
 mkdir -p "$BACKUP_DIR"
+if [[ ! -d "$BACKUP_DIR" ]]; then
+  echo "SAI_BACKUP_DIR must resolve to a directory." >&2
+  exit 2
+fi
 chmod 700 "$BACKUP_DIR"
 exec 9>"$BACKUP_DIR/.backup.lock"
 if ! flock -n 9; then
