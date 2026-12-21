@@ -18,6 +18,10 @@ for command in pg_dump pg_restore psql sha256sum flock find; do
   command -v "$command" >/dev/null 2>&1 || { echo "Missing required command: $command" >&2; exit 2; }
 done
 
+while [[ "$BACKUP_DIR" != "/" && "$BACKUP_DIR" == */ ]]; do
+  BACKUP_DIR="${BACKUP_DIR%/}"
+done
+
 if [[ -L "$BACKUP_DIR" ]]; then
   echo "SAI_BACKUP_DIR must not be a symbolic link." >&2
   exit 2
