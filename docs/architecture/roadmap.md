@@ -4,6 +4,7 @@
 - The configured backup destination was passed directly to `mkdir -p` and `chmod 700` without rejecting a symlink. A manipulated `SAI_BACKUP_DIR` could cause the script to change permissions on and write backups into an unintended directory.
 - The backup script now rejects a symlink at the configured destination path before directory creation, permission changes, lock acquisition, or database access; it also verifies the resulting path is a directory.
 - The PostgreSQL integration test creates a synthetic symlink destination and verifies rejection without changing the real target directory mode or writing files there.
+- Follow-up hardening strips trailing path separators before the symlink check, closing the `symlink/` path-form bypass; the integration test checks both the plain and trailing-slash forms. Implementation commits: `c674a8a`, `c033745`, and `ed01cbd`; regression test commit: `a1365fc`.
 - Updated `docs/database-backup-recovery.md` with the destination-path restriction.
 - Shell syntax and PostgreSQL execution are not claimed in this run; the regression is included in the existing CircleCI backup/restore integration step and awaits a current-head run.
 
