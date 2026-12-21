@@ -1,3 +1,12 @@
+## Latest implementation checkpoint — 21 December 2026
+
+- Re-inspected the live default branch (`main`, starting head `b08b41ad4b13129810c154e9f2df2a02131ded30`), recursive repository tree, README, all 25 files under `docs/`, backup/restore scripts, PostgreSQL integration test, CircleCI pipeline, recent commits, open issues, open pull requests, and current combined commit status.
+- The configured backup destination was passed directly to `mkdir -p` and `chmod 700` without rejecting a symlink. A manipulated `SAI_BACKUP_DIR` could cause the script to change permissions on and write backups into an unintended directory.
+- The backup script now rejects a symlink at the configured destination path before directory creation, permission changes, lock acquisition, or database access; it also verifies the resulting path is a directory.
+- The PostgreSQL integration test creates a synthetic symlink destination and verifies rejection without changing the real target directory mode or writing files there.
+- Updated `docs/database-backup-recovery.md` with the destination-path restriction.
+- Shell syntax and PostgreSQL execution are not claimed in this run; the regression is included in the existing CircleCI backup/restore integration step and awaits a current-head run.
+
 ## Latest implementation checkpoint — 20 December 2026
 
 - Re-inspected the live default branch and current implementation. The current branch head at the start of this run was `20b35032f372b75cb47b73b5233e261aeaefbb7b`; this differs from older checkpoint references elsewhere in this document, which are historical and must not be treated as current branch state.
