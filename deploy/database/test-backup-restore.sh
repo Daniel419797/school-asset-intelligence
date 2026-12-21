@@ -27,11 +27,34 @@ cleanup() {
 }
 trap cleanup EXIT
 
-for command in psql createdb dropdb sha256sum; do
+for command in psql createdb dropdb sha256sum stat; do
   command -v "$command" >/dev/null 2>&1 || { echo "Missing required command: $command" >&2; exit 2; }
 done
 
 export PGSERVICEFILE PGPASSFILE
+
+# Reject a symlink destination before chmod or any backup write can follow it.
+REAL_BACKUP_DIR="$WORK_DIR/real-backup-directory"
+LINKED_BACKUP_DIR="$WORK_DIR/linked-backup-directory"
+mkdir -p "$REAL_BACKUP_DIR"
+chmod 755 "$REAL_BACKUP_DIR"
+ln -s "$REAL_BACKUP_DIR" "$LINKED_BACKUP_DIR"
+if SAI_BACKUP_DIR="$LINKED_BACKUP_DIR" \
+  PGSERVICE="$SAI_TEST_SOURCE_SERVICE" \
+  PGSERVICEFILE="$PGSERVICEFILE" \
+  bash "$ROOT/deploy/database/backup-sai-postgres.sh"; then
+  echo "Backup unexpectedly accepted a symlink destination." >&2
+  exit 1
+fi
+directory_mode="$(stat -c '%a' "$REAL_BACKUP_DIR")"
+[[ "$directory_mode" == "755" ]] || {
+  echo "Rejected symlink destination changed target directory permissions." >&2
+  exit 1
+}
+[[ -z "$(find "$REAL_BACKUP_DIR" -mindepth 1 -maxdepth 1 -print -quit)" ]] || {
+  echo "Rejected symlink destination wrote files into its target." >&2
+  exit 1
+}
 
 # Test database names are generated locally and validated before being embedded
 # as SQL string literals. psql variable interpolation is not applied to -c SQL.
