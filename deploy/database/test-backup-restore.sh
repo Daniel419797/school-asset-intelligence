@@ -55,6 +55,22 @@ directory_mode="$(stat -c '%a' "$REAL_BACKUP_DIR")"
   echo "Rejected symlink destination wrote files into its target." >&2
   exit 1
 }
+if SAI_BACKUP_DIR="$LINKED_BACKUP_DIR/" \
+  PGSERVICE="$SAI_TEST_SOURCE_SERVICE" \
+  PGSERVICEFILE="$PGSERVICEFILE" \
+  bash "$ROOT/deploy/database/backup-sai-postgres.sh"; then
+  echo "Backup unexpectedly accepted a trailing-slash symlink destination." >&2
+  exit 1
+fi
+directory_mode="$(stat -c '%a' "$REAL_BACKUP_DIR")"
+[[ "$directory_mode" == "755" ]] || {
+  echo "Trailing-slash symlink rejection changed target directory permissions." >&2
+  exit 1
+}
+[[ -z "$(find "$REAL_BACKUP_DIR" -mindepth 1 -maxdepth 1 -print -quit)" ]] || {
+  echo "Trailing-slash symlink rejection wrote files into its target." >&2
+  exit 1
+}
 
 # Test database names are generated locally and validated before being embedded
 # as SQL string literals. psql variable interpolation is not applied to -c SQL.
