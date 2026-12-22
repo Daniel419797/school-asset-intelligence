@@ -72,6 +72,28 @@ directory_mode="$(stat -c '%a' "$REAL_BACKUP_DIR")"
   exit 1
 }
 
+# The backup script must fail during preflight when cut is unavailable. Keep the
+# synthetic destination absent to prove it fails before touching backup storage.
+MISSING_CUT_BIN="$WORK_DIR/bin-without-cut"
+MISSING_CUT_BACKUP_DIR="$WORK_DIR/missing-cut-backups"
+mkdir -p "$MISSING_CUT_BIN"
+for utility in pg_dump pg_restore psql sha256sum flock find; do
+  utility_path="$(command -v "$utility")"
+  ln -s "$utility_path" "$MISSING_CUT_BIN/$utility"
+done
+if PATH="$MISSING_CUT_BIN" \
+  SAI_BACKUP_DIR="$MISSING_CUT_BACKUP_DIR" \
+  PGSERVICE="$SAI_TEST_SOURCE_SERVICE" \
+  PGSERVICEFILE="$PGSERVICEFILE" \
+  /bin/bash "$ROOT/deploy/database/backup-sai-postgres.sh"; then
+  echo "Backup unexpectedly passed preflight without cut." >&2
+  exit 1
+fi
+[[ ! -e "$MISSING_CUT_BACKUP_DIR" ]] || {
+  echo "Missing-cut preflight created the backup destination." >&2
+  exit 1
+}
+
 # Test database names are generated locally and validated before being embedded
 # as SQL string literals. psql variable interpolation is not applied to -c SQL.
 database_exists() {
