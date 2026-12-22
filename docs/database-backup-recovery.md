@@ -10,7 +10,7 @@
 - Writes a SHA-256 checksum and a non-secret manifest containing the database name, UTC creation time, service alias, and client version.
 - Restricts backup directory and file permissions and applies configurable retention (30 days by default).
 
-The backup script requires `pg_dump`, `pg_restore`, `psql`, `sha256sum`, `flock`, `find`, and standard GNU utilities. It rejects `SAI_BACKUP_DIR` when the configured directory itself is a symbolic link, before changing permissions or writing backup files. The restore script preflights `pg_restore`, `psql`, `createdb`, `dropdb`, `sha256sum`, `sed`, and `cut` before validating the archive.
+The backup script preflights `pg_dump`, `pg_restore`, `psql`, `sha256sum`, `cut`, `flock`, and `find` before creating or changing the destination directory. The restore script preflights `pg_restore`, `psql`, `createdb`, `dropdb`, `sha256sum`, `sed`, and `cut` before validating the archive. It rejects `SAI_BACKUP_DIR` when the configured directory itself is a symbolic link, before changing permissions or writing backup files. The restore script preflights `pg_restore`, `psql`, `createdb`, `dropdb`, `sha256sum`, `sed`, and `cut` before validating the archive.
 
 ## Connection configuration
 
