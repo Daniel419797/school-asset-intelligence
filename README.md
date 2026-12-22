@@ -59,8 +59,8 @@ These are initial choices, subject to validation with working prototypes and dep
 - `docs/security/` — threat model and security requirements.
 - `apps/web/` — Next.js staff dashboard with authenticated Device Constellation and inventory workflows.
 - `crates/` — Rust workspace, shared contracts, kernel, inventory, identity, discovery, audit, transactional synchronization outbox/inbox, and executable server host.
-- `crates/agent/` — Rust Windows endpoint scanner, durable SQLite outbox, DPAPI-backed deployment configuration, and scanner documentation.
-- `deploy/windows/` — scheduled-task installer and uninstaller for managed Windows endpoints.
+- `agents/windows-scanner/` — canonical Rust Windows scanner, durable SQLite outbox, DPAPI-backed credentials, and managed installation/update scripts.
+- `deploy/windows/` — legacy deployment path retained for migration reference; do not use for new installations or upgrades.
 - `deploy/` — planned deployment and operations assets.
 
 Some planned directories and modules remain intentionally absent until their first working components are ready.
