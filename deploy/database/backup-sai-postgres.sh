@@ -14,7 +14,7 @@ if ! [[ "$RETENTION_DAYS" =~ ^[0-9]+$ ]] || (( RETENTION_DAYS < 1 )); then
   exit 2
 fi
 
-for command in pg_dump pg_restore psql sha256sum flock find; do
+for command in pg_dump pg_restore psql sha256sum cut flock find; do
   command -v "$command" >/dev/null 2>&1 || { echo "Missing required command: $command" >&2; exit 2; }
 done
 
