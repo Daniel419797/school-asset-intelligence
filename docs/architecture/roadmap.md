@@ -1,3 +1,13 @@
+## Latest implementation checkpoint — 22 December 2026
+
+- Re-inspected the live `main` head (`ea71b60`), README, recovery scripts and integration test, CircleCI configuration, endpoint-agent documentation, recent commits, and open issue/PR searches.
+- Found a missing backup-script prerequisite: `backup-sai-postgres.sh` uses `cut` to extract the SHA-256 digest but did not include `cut` in its command preflight. The restore script already preflights it.
+- Added `cut` to the backup preflight so missing checksum tooling fails before destination creation, permission changes, locking, or database access.
+- Added a regression case that runs the backup script with a deliberately restricted `PATH` lacking `cut` and asserts the destination directory is not created.
+- Updated `docs/database-backup-recovery.md` to list the exact backup and restore preflight dependencies.
+- Commits: `0bac6a1` (backup preflight), `f0c253a` (regression test), and `80e7f04` (recovery documentation).
+- The new regression and PostgreSQL suite have not been executed in this environment. A current-head CircleCI result is still required; do not treat this change as a passing integration test.
+
 ## Latest implementation checkpoint — 21 December 2026
 
 - Re-inspected the live default branch (`main`, starting head `b08b41ad4b13129810c154e9f2df2a02131ded30`), recursive repository tree, README, all 25 files under `docs/`, backup/restore scripts, PostgreSQL integration test, CircleCI pipeline, recent commits, open issues, open pull requests, and current combined commit status.
