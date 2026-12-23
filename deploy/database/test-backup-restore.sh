@@ -72,6 +72,31 @@ directory_mode="$(stat -c '%a' "$REAL_BACKUP_DIR")"
   exit 1
 }
 
+# Reject a symlink in an existing parent component, not just a symlink
+# at the final destination. The nested destination must never be created.
+REAL_PARENT="$WORK_DIR/real-parent"
+LINKED_PARENT="$WORK_DIR/linked-parent"
+NESTED_BACKUP_DIR="$LINKED_PARENT/nested-backups"
+mkdir -p "$REAL_PARENT"
+chmod 755 "$REAL_PARENT"
+ln -s "$REAL_PARENT" "$LINKED_PARENT"
+if SAI_BACKUP_DIR="$NESTED_BACKUP_DIR" \
+  PGSERVICE="$SAI_TEST_SOURCE_SERVICE" \
+  PGSERVICEFILE="$PGSERVICEFILE" \
+  bash "$ROOT/deploy/database/backup-sai-postgres.sh"; then
+  echo "Backup unexpectedly accepted a symlink in a parent path component." >&2
+  exit 1
+fi
+directory_mode="$(stat -c '%a' "$REAL_PARENT")"
+[[ "$directory_mode" == "755" ]] || {
+  echo "Rejected parent symlink changed target directory permissions." >&2
+  exit 1
+}
+[[ ! -e "$REAL_PARENT/nested-backups" ]] || {
+  echo "Rejected parent symlink created a nested backup destination." >&2
+  exit 1
+}
+
 # The backup script must fail during preflight when cut is unavailable. Keep the
 # synthetic destination absent to prove it fails before touching backup storage.
 MISSING_CUT_BIN="$WORK_DIR/bin-without-cut"
