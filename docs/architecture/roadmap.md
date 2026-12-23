@@ -1,3 +1,14 @@
+## Latest implementation checkpoint — 23 December 2026
+
+- Re-inspected the live default branch and full recursive tree. The actual starting head was `7e1e5132285fe86a427420be97f35d28088476f7`; earlier conversational checkpoint hashes were not used as evidence.
+- Enumerated all 25 files under `docs/` and reviewed the architecture, decisions, integrated-systems principles, roadmap, synchronization, product capabilities, Device Constellation, security, scanner, audit, mobile, reporting, and database recovery requirements.
+- Found a remaining backup-path traversal issue: the backup script rejected a symlink only when the final configured directory itself was a symlink. A symlink in an existing parent component could still redirect `mkdir -p`, `chmod`, and backup writes.
+- The backup script now walks every path component before destination creation and rejects any existing symlink component. Explicit `.` and `..` components are rejected to keep the checked path unambiguous. Relative paths are anchored to the physical current working directory.
+- Added a synthetic regression test for a symlinked parent directory and verified in the test source that the real target directory's mode is unchanged and the nested destination remains absent.
+- Updated `docs/database-backup-recovery.md` to describe the full path-component restriction.
+- Implementation commits: `eca7acd` (backup path validation), `3218451` (nested-symlink regression), and `b5356bb` (recovery documentation).
+- This run did not execute Bash or PostgreSQL integration tests. A complete current-head CircleCI result remains required; no test is marked passed based only on source inspection.
+
 ## Latest implementation checkpoint — 22 December 2026
 
 - Re-inspected the live `main` head (`ea71b60`), README, recovery scripts and integration test, CircleCI configuration, endpoint-agent documentation, recent commits, and open issue/PR searches.
