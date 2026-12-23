@@ -22,10 +22,25 @@ while [[ "$BACKUP_DIR" != "/" && "$BACKUP_DIR" == */ ]]; do
   BACKUP_DIR="${BACKUP_DIR%/}"
 done
 
-if [[ -L "$BACKUP_DIR" ]]; then
-  echo "SAI_BACKUP_DIR must not be a symbolic link." >&2
-  exit 2
+# Check every existing path component, not only the leaf. A symlink in a
+# parent directory would otherwise redirect mkdir/chmod and backup writes.
+if [[ "$BACKUP_DIR" != /* ]]; then
+  BACKUP_DIR="$(pwd -P)/$BACKUP_DIR"
 fi
+backup_path_prefix=""
+IFS='/' read -r -a backup_path_parts <<< "$BACKUP_DIR"
+for backup_path_part in "${backup_path_parts[@]}"; do
+  [[ -z "$backup_path_part" ]] && continue
+  if [[ "$backup_path_part" == "." || "$backup_path_part" == ".." ]]; then
+    echo "SAI_BACKUP_DIR must not contain dot path components." >&2
+    exit 2
+  fi
+  backup_path_prefix+="/$backup_path_part"
+  if [[ -L "$backup_path_prefix" ]]; then
+    echo "SAI_BACKUP_DIR must not contain symbolic-link path components." >&2
+    exit 2
+  fi
+done
 
 mkdir -p "$BACKUP_DIR"
 if [[ ! -d "$BACKUP_DIR" ]]; then
