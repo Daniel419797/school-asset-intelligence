@@ -183,7 +183,7 @@ jobs:
             sha256sum "$scanner_executable" > "$scanner_executable.sha256"
             package_id="$(cargo pkgid --manifest-path agents/Cargo.toml sai-windows-scanner)"
             package_version="${package_id##*@}"
-            if ! [[ "$package_version" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
+            if ! [[ "$package_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
               echo "Could not determine a valid scanner package version from cargo pkgid: $package_id" >&2
               exit 1
             fi
@@ -203,7 +203,26 @@ jobs:
             distribution=engineering-only
             EOF
             test "$(grep -c '^format=' "$manifest")" -eq 1
-            test "$(grep -c '^sha256=[0-9a-f]\\{64\\}
+            if ! [[ "$artifact_sha256" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "Generated executable SHA-256 has an invalid format." >&2
+              exit 1
+            fi
+            if ! [[ "$source_commit" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "Could not determine the checked-out source commit." >&2
+              exit 1
+            fi
+            grep -Fqx "sha256=$artifact_sha256" "$manifest"
+            grep -Fqx "source_commit=$source_commit" "$manifest"
+            printf '%s  %s\\n' "$artifact_sha256" "$scanner_executable" | sha256sum --check -
+      - store_artifacts:
+          path: agents/target/x86_64-pc-windows-gnu/release/sai-scanner.exe
+          destination: scanner/sai-scanner-unsigned.exe
+      - store_artifacts:
+          path: agents/target/x86_64-pc-windows-gnu/release/sai-scanner.exe.sha256
+          destination: scanner/sai-scanner-unsigned.exe.sha256
+      - store_artifacts:
+          path: agents/target/x86_64-pc-windows-gnu/release/sai-scanner.exe.manifest
+          destination: scanner/sai-scanner-unsigned.exe.manifest
 
   windows-installer-script-check:
     docker:
