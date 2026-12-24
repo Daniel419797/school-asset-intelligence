@@ -94,5 +94,8 @@ The CircleCI `windows-scanner-check` job cross-compiles the canonical scanner fo
 
 - `scanner/sai-scanner-unsigned.exe`
 - `scanner/sai-scanner-unsigned.exe.sha256`
+- `scanner/sai-scanner-unsigned.exe.manifest` — versioned build metadata containing the package version, target triple, source commit, executable SHA-256, and explicit unsigned/engineering-only status.
+
+The manifest is descriptive build provenance, not a digital signature or a trust anchor. Verify the executable digest against the manifest before controlled evaluation. Production distribution still requires an organization-controlled Authenticode certificate, an independently provisioned publisher thumbprint, and a signed release process. Never treat the unsigned manifest as authorization to install or update a production scanner.
 
 These are unsigned engineering/test artifacts. They prove the Windows target can be linked and provide a reproducible CI-produced binary for controlled evaluation; they are **not approved production releases**. Do not distribute them broadly or use the signed updater with them. Production rollout remains blocked on an organization-controlled code-signing certificate, a signed release process, publisher-thumbprint pinning, and real Windows installation/update/rollback tests.

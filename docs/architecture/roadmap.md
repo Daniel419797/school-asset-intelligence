@@ -1,3 +1,12 @@
+## Latest implementation checkpoint — 24 December 2026
+
+- Re-inspected the live public repository. GitHub reports `main` at `d4de15e83a9245f3c59f92bc60815c9d8a7e02fd`; the recursive tree contains 198 files and 25 documentation files. The repository has no open issues or pull requests.
+- Read the README, all 25 files under `docs/`, the CircleCI pipeline, canonical Windows scanner implementation and scripts, and PostgreSQL backup/restore implementation and integration tests. The roadmap's next active delivery work is V3 Windows scanner artifact alignment, with V1 current-head CircleCI evidence still open.
+- The Windows cross-build currently publishes only an unsigned executable and a detached SHA-256 file. Added a machine-readable, versioned build manifest to the CircleCI Windows artifact step. It records the Cargo package/version, target triple, source commit, executable digest, and explicit `unsigned` / `engineering-only` status; the job validates the manifest's required fields and rechecks the executable digest before storing it.
+- Updated the canonical scanner README to explain the manifest and explicitly state that it is provenance metadata, not a signature or production trust anchor.
+- This is an unsigned engineering artifact improvement only. It does not satisfy signed production release, Authenticode certificate, managed fleet rollout, or Windows installation/update acceptance.
+- No CircleCI execution is reported on the starting head; GitHub's combined status contains only a successful Vercel status. The new CircleCI configuration has not yet executed, and no local Windows cross-build or PowerShell runtime test is claimed.
+
 ## Latest implementation checkpoint — 23 December 2026
 
 - Re-inspected the live default branch and full recursive tree. The actual starting head was `7e1e5132285fe86a427420be97f35d28088476f7`; earlier conversational checkpoint hashes were not used as evidence.
