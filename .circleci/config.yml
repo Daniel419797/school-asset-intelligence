@@ -213,7 +213,7 @@ jobs:
             fi
             grep -Fqx "sha256=$artifact_sha256" "$manifest"
             grep -Fqx "source_commit=$source_commit" "$manifest"
-            printf '%s  %s\\n' "$artifact_sha256" "$scanner_executable" | sha256sum --check -
+            printf '%s  %s\n' "$artifact_sha256" "$scanner_executable" | sha256sum --check -
       - store_artifacts:
           path: agents/target/x86_64-pc-windows-gnu/release/sai-scanner.exe
           destination: scanner/sai-scanner-unsigned.exe
