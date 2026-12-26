@@ -93,8 +93,8 @@ The deployment script copies the executable through authenticated PowerShell Rem
 The CircleCI `windows-scanner-check` job cross-compiles the canonical scanner for `x86_64-pc-windows-gnu` in release mode and stores:
 
 - `scanner/sai-scanner-unsigned.exe`
-- `scanner/sai-scanner-unsigned.exe.sha256`
-- `scanner/sai-scanner-unsigned.exe.manifest` — versioned build metadata containing the package version, target triple, source commit, executable SHA-256, and explicit unsigned/engineering-only status.
+- `scanner/sai-scanner-unsigned.exe.sha256` — checksum sidecar whose filename entry is `sai-scanner-unsigned.exe`, so it can be verified after downloading both files into the same directory with `sha256sum --check sai-scanner-unsigned.exe.sha256`.
+- `scanner/sai-scanner-unsigned.exe.manifest` — versioned build metadata containing the package version, target triple, source commit, executable SHA-256, and `artifact=sai-scanner-unsigned.exe`, matching the published artifact name. The pipeline checks that the sidecar and manifest identify the same digest and downloadable filename.
 
 The manifest is descriptive build provenance, not a digital signature or a trust anchor. Verify the executable digest against the manifest before controlled evaluation. Production distribution still requires an organization-controlled Authenticode certificate, an independently provisioned publisher thumbprint, and a signed release process. Never treat the unsigned manifest as authorization to install or update a production scanner.
 

@@ -1,11 +1,11 @@
-## Latest implementation checkpoint — 24 December 2026
+## Latest implementation checkpoint — 26 December 2026
 
-- Re-inspected the live public repository. GitHub reports `main` at `d4de15e83a9245f3c59f92bc60815c9d8a7e02fd`; the recursive tree contains 198 files and 25 documentation files. The repository has no open issues or pull requests.
-- Read the README, all 25 files under `docs/`, the CircleCI pipeline, canonical Windows scanner implementation and scripts, and PostgreSQL backup/restore implementation and integration tests. The roadmap's next active delivery work is V3 Windows scanner artifact alignment, with V1 current-head CircleCI evidence still open.
-- The Windows cross-build currently publishes only an unsigned executable and a detached SHA-256 file. Added a machine-readable, versioned build manifest to the CircleCI Windows artifact step. It records the Cargo package/version, target triple, source commit, executable digest, and explicit `unsigned` / `engineering-only` status; the job validates the manifest's required fields and rechecks the executable digest before storing it.
-- Updated the canonical scanner README to explain the manifest and explicitly state that it is provenance metadata, not a signature or production trust anchor.
-- This is an unsigned engineering artifact improvement only. It does not satisfy signed production release, Authenticode certificate, managed fleet rollout, or Windows installation/update acceptance.
-- No CircleCI execution is reported on the starting head; GitHub's combined status contains only a successful Vercel status. The new CircleCI configuration has not yet executed, and no local Windows cross-build or PowerShell runtime test is claimed.
+- Re-inspected the live public repository on `main` at `d77638524b91b51369ac838e294f793c3bdf9a20`, enumerated all 25 files under `docs/`, and reviewed the README, architecture decisions and principles, product capability register, synchronization, security, audit, mobile, reporting, maintenance, scan-batch/history, scheduled-reporting, recovery, scanner, CircleCI, and relevant implementation files. The repository has no open issues or pull requests.
+- The current combined GitHub status reports Vercel success only; no CircleCI status is reported for this head. Historical CI evidence does not satisfy the current-head validation gate.
+- Found a Windows artifact integrity usability defect in the existing CircleCI job: the checksum sidecar contained the runner-local build path, and the manifest named `sai-scanner.exe`, while CircleCI publishes the executable as `sai-scanner-unsigned.exe`. A downloaded artifact therefore could not be verified using its published sidecar as-is, and the manifest artifact name did not match the published filename.
+- Updated the Windows build step to write a checksum sidecar referencing the published filename, record that same filename in the manifest, and assert that the sidecar digest and manifest digest/name agree before storing artifacts. Updated the canonical scanner instructions with the exact post-download verification command.
+- This fixes artifact naming and checksum portability only. The artifact remains unsigned and engineering-only; Authenticode signing, trusted release provenance, real Windows installation/update/rollback tests, and managed rollout remain outstanding.
+- No CircleCI execution or Windows build was available during this run. Do not treat the committed pipeline change as a passing build.
 
 ## Latest implementation checkpoint — 23 December 2026
 
