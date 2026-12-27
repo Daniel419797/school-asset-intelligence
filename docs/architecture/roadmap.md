@@ -1,3 +1,13 @@
+## Latest implementation checkpoint — 27 December 2026
+
+- Re-inspected the live repository on `main` at `66f07797a17f72d640cdf0cf5d0e09e105b3d8c2`, repository metadata, README, CircleCI configuration, roadmap, architecture overview, module contract, threat model, OpenAPI contract, scanner instructions, backup/recovery specification, Constellation regression test, recent commits, and open issue/PR searches. The repository is public, `main` is the default branch, and the open issue and pull-request searches returned no results.
+- The current head's GitHub combined status reports Vercel success only. GitHub Actions workflow lookup returned no runs for the commit; this repository uses CircleCI, so that endpoint is not evidence about CircleCI.
+- Found two concrete defects in the Windows artifact build step in `.circleci/config.yml`: the checksum sidecar was written before `artifact_sha256` was assigned, so it contained an empty digest; and the file contained duplicated, malformed shell/YAML text after the `full-validation` workflow declaration. The previous config also had a checksum-format string with an escaped newline that did not produce the intended portable sidecar.
+- Replaced the malformed CircleCI configuration with a clean single workflow containing the seven existing required jobs. In the Windows build step, the executable digest is now computed before writing the sidecar; the sidecar references the published artifact filename; the manifest uses the same filename and digest; and explicit assertions verify the manifest, sidecar, source commit, and built executable checksum.
+- The CircleCI pipeline remains the sole CI provider. No GitHub Actions workflow was added. The fix does not sign the scanner; the artifact remains unsigned and engineering-only.
+- Implementation commit: `bb0a14c575670d60f6e579e7de65e6126a76432e`.
+- The change was committed through GitHub's contents API. CircleCI execution, YAML schema validation, Windows cross-compilation, and the other six jobs have not yet been observed on this new head. Do not mark V1 or V3 exit gates complete until CircleCI reports all seven required jobs successful and the real Windows acceptance checks are completed.
+
 ## Latest implementation checkpoint — 26 December 2026
 
 - Re-inspected the live public repository on `main` at `d77638524b91b51369ac838e294f793c3bdf9a20`, enumerated all 25 files under `docs/`, and reviewed the README, architecture decisions and principles, product capability register, synchronization, security, audit, mobile, reporting, maintenance, scan-batch/history, scheduled-reporting, recovery, scanner, CircleCI, and relevant implementation files. The repository has no open issues or pull requests.
