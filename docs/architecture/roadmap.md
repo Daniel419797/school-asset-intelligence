@@ -1,3 +1,14 @@
+## Latest implementation checkpoint — 28 December 2026
+
+- Re-verified the live default branch through GitHub: `main` was at `0d4457c3baa84e43cec7a2fffb79986e4e74faa4` before this run. The repository is public, the connected GitHub identity has push permission, and the open issue and pull-request searches returned no results.
+- Enumerated the recursive repository tree and confirmed 25 files under `docs/`. Reviewed the README, roadmap, architecture overview, threat model, PostgreSQL recovery specification, canonical Windows scanner instructions and updater, and the complete CircleCI configuration. The product remains a LAN-first Rust modular monolith with PostgreSQL authority, durable scanner/PWA queues, human-reviewed audit findings, and the functional staff Constellation.
+- Inspected GitHub check runs for the starting head. SonarCloud Code Analysis failed its quality gate at 3.5% duplication on new code (maximum 3%); Socket Security succeeded. The combined commit status reported Vercel success. No CircleCI check/run was reported, so CircleCI execution remains unverified and must not be inferred from other checks.
+- Found a CI security-gate defect in `.circleci/config.yml`: the RustSec command piped `cargo audit` into `tee` without enabling Bash `pipefail`. A non-zero audit exit could therefore be masked by a successful `tee`, allowing the dependency-audit job to pass despite findings or an audit execution failure.
+- Changed the audit step to a multiline command beginning with `set -euo pipefail`, preserving the report artifact while ensuring the pipeline fails when `cargo audit` fails.
+- Implementation commit: `13136d8cf93b4b85d074176a4b63ec53e4f99040`.
+- The CI edit was committed through the GitHub contents API. The complete CircleCI pipeline, RustSec audit command, and other jobs have not been executed in this run. Re-run CircleCI on the new head and confirm the audit job fails when cargo-audit returns non-zero before marking this gate complete.
+- Remaining blockers include the SonarCloud duplication failure, absence of a reported CircleCI run, unsigned engineering-only scanner artifacts, organization-controlled Authenticode identity, encrypted off-host backup and restore rehearsal, and approved school-host/LAN pilot evidence.
+
 ## Latest implementation checkpoint — 27 December 2026
 
 - Re-inspected the live repository on `main` at `66f07797a17f72d640cdf0cf5d0e09e105b3d8c2`, repository metadata, README, CircleCI configuration, roadmap, architecture overview, module contract, threat model, OpenAPI contract, scanner instructions, backup/recovery specification, Constellation regression test, recent commits, and open issue/PR searches. The repository is public, `main` is the default branch, and the open issue and pull-request searches returned no results.
