@@ -202,6 +202,28 @@ for linked_input in archive manifest; do
   [[ "$exists" == "f" ]] || { echo "Symlink $linked_input created a database." >&2; exit 1; }
 done
 
+# A regular archive and manifest reached through a symlinked parent directory
+# must also be rejected before the target database is created.
+REAL_INPUT_PARENT="$WORK_DIR/real-input-parent"
+LINKED_INPUT_PARENT="$WORK_DIR/linked-input-parent"
+mkdir -p "$REAL_INPUT_PARENT"
+cp "$BACKUP_FILE" "$REAL_INPUT_PARENT/backup.dump"
+cp "$WORK_DIR/original.manifest" "$REAL_INPUT_PARENT/backup.manifest"
+ln -s "$REAL_INPUT_PARENT" "$LINKED_INPUT_PARENT"
+PARENT_SYMLINK_DB="${RESTORE_DB}_symlink_parent"
+if SAI_RESTORE_SERVICE="$SAI_TEST_RESTORE_SERVICE" \
+  SAI_RESTORE_DATABASE="$PARENT_SYMLINK_DB" \
+  PGSERVICEFILE="$PGSERVICEFILE" PGPASSFILE="$PGPASSFILE" \
+  bash "$ROOT/deploy/database/restore-sai-postgres.sh" "$LINKED_INPUT_PARENT/backup.dump"; then
+  echo "Restore unexpectedly accepted inputs under a symlinked parent directory." >&2
+  exit 1
+fi
+exists="$(database_exists "$PARENT_SYMLINK_DB")"
+[[ "$exists" == "f" ]] || {
+  echo "Symlinked parent input created a target database." >&2
+  exit 1
+}
+
 SAI_RESTORE_SERVICE="$SAI_TEST_RESTORE_SERVICE" \
   SAI_RESTORE_DATABASE="$RESTORE_DB" \
   PGSERVICEFILE="$PGSERVICEFILE" \
