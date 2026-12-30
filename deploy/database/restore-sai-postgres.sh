@@ -12,11 +12,44 @@ if [[ $# -ne 1 ]]; then
 fi
 
 backup_file="$1"
+# Accept the conventional leading ./ form, then anchor relative paths to the
+# physical working directory so each component can be checked unambiguously.
+while [[ "$backup_file" == ./* ]]; do
+  backup_file="${backup_file#./}"
+done
+if [[ "$backup_file" != /* ]]; then
+  backup_file="$(pwd -P)/$backup_file"
+fi
 manifest_file="${backup_file%.dump}.manifest"
 
 for command in pg_restore psql createdb dropdb sha256sum sed cut; do
   command -v "$command" >/dev/null 2>&1 || { echo "Missing required command: $command" >&2; exit 2; }
 done
+
+reject_symlink_path_components() {
+  local input_path="$1"
+  local path_prefix=""
+  local path_part
+  local -a path_parts
+  IFS='/' read -r -a path_parts <<< "$input_path"
+  for path_part in "${path_parts[@]}"; do
+    [[ -z "$path_part" ]] && continue
+    if [[ "$path_part" == "." || "$path_part" == ".." ]]; then
+      echo "Restore input paths must not contain dot path components." >&2
+      return 1
+    fi
+    path_prefix+="/$path_part"
+    if [[ -L "$path_prefix" ]]; then
+      echo "Restore input paths must not contain symbolic-link path components." >&2
+      return 1
+    fi
+  done
+}
+
+# Reject symlinks in parent directories as well as at the leaf. A regular
+# file reached through a symlinked parent is still an unsafe restore input.
+reject_symlink_path_components "$backup_file"
+reject_symlink_path_components "$manifest_file"
 
 if [[ ! -f "$backup_file" || -L "$backup_file" || ! -f "$manifest_file" || -L "$manifest_file" ]]; then
   echo "Backup and manifest must both be regular, non-symlink files." >&2
