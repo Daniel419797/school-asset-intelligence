@@ -224,6 +224,37 @@ exists="$(database_exists "$PARENT_SYMLINK_DB")"
   exit 1
 }
 
+# A conventional leading ./ path is accepted after normalization. Internal
+# dot-dot components are rejected even when they resolve back inside WORK_DIR.
+RELATIVE_DB="${RESTORE_DB}_relative"
+relative_backup="./backups/${BACKUP_FILE##*/}"
+(
+  cd "$WORK_DIR"
+  SAI_RESTORE_SERVICE="$SAI_TEST_RESTORE_SERVICE" \
+    SAI_RESTORE_DATABASE="$RELATIVE_DB" \
+    PGSERVICEFILE="$PGSERVICEFILE" \
+    PGPASSFILE="$PGPASSFILE" \
+    bash "$ROOT/deploy/database/restore-sai-postgres.sh" "$relative_backup"
+)
+relative_count="$(psql "service=$SAI_TEST_RESTORE_SERVICE dbname=$RELATIVE_DB" -X -A -t -v ON_ERROR_STOP=1 -c 'SELECT COUNT(*) FROM inventory_assets')"
+[[ "$relative_count" == "2" ]] || { echo "Relative ./ restore did not preserve synthetic assets." >&2; exit 1; }
+
+TRAVERSAL_DB="${RESTORE_DB}_dotdot"
+traversal_backup="backups/../backups/${BACKUP_FILE##*/}"
+if (
+  cd "$WORK_DIR"
+  SAI_RESTORE_SERVICE="$SAI_TEST_RESTORE_SERVICE" \
+    SAI_RESTORE_DATABASE="$TRAVERSAL_DB" \
+    PGSERVICEFILE="$PGSERVICEFILE" \
+    PGPASSFILE="$PGPASSFILE" \
+    bash "$ROOT/deploy/database/restore-sai-postgres.sh" "$traversal_backup"
+); then
+  echo "Restore unexpectedly accepted an internal dot-dot path component." >&2
+  exit 1
+fi
+exists="$(database_exists "$TRAVERSAL_DB")"
+[[ "$exists" == "f" ]] || { echo "Dot-dot restore path created a database." >&2; exit 1; }
+
 SAI_RESTORE_SERVICE="$SAI_TEST_RESTORE_SERVICE" \
   SAI_RESTORE_DATABASE="$RESTORE_DB" \
   PGSERVICEFILE="$PGSERVICEFILE" \
