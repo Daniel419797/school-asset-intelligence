@@ -1,3 +1,14 @@
+## Latest implementation checkpoint — 31 December 2026
+
+- Re-verified the public repository using the connected GitHub integration. The default branch is `main`; the starting head was `df55129c2c80e92199a6d6ee99563d23e459f9f1`. The repository is public, the connected account has push permission, and open issue and pull-request searches returned no results.
+- Reviewed the README, all 25 paths under `docs/` (including the complete architecture decision set, engineering principles, product capability and Constellation specifications, API contract, security threat model, audit/duplicate/exception workflows, mobile operations, scanner batches/history, maintenance, reporting, synchronization, and recovery), the CircleCI configuration, and the backup/restore implementation and integration test. The current product remains a single-authority, LAN-first Rust modular monolith with PostgreSQL as canonical state, durable client queues, and human-reviewed audit evidence.
+- The latest combined GitHub status for the starting head reports Vercel success only; no CircleCI status is reported. This does not satisfy the current-head CI acceptance gate. No CircleCI job execution is claimed.
+- Extended `deploy/database/test-backup-restore.sh` with two path-normalization regression cases: a conventional leading `./` relative archive path must restore successfully, while an internal `..` component must be rejected before target database creation. Added cleanup for both synthetic target names so the test remains isolated and repeatable.
+- Updated `docs/database-backup-recovery.md` to state the accepted relative-path form and rejected traversal form.
+- Commits: `ed94cb20706d9e787a84d036eed6b97ca1aa6f14` (relative/traversal regression cases), `6002dd36ea3188cf282c4037b57ca004cdb2d974` (test database cleanup), and the recovery documentation update follows.
+- These are committed regression cases, not passing PostgreSQL integration evidence. Shell syntax, the PostgreSQL suite, and CircleCI have not been executed in this run.
+- Remaining blockers: connect/enable CircleCI and obtain a complete green current-head run; resolve the historical SonarCloud new-code duplication failure with actual duplicated-source locations; implement and verify encrypted off-host backup replication and monitoring; perform a measured restore rehearsal; provision the organization's Authenticode signing identity and validate signed Windows upgrades/rollback; and obtain the permanent school host, LAN fleet, and staff pilot approval.
+
 ## Latest implementation checkpoint — 30 December 2026
 
 - Re-verified the public repository through the connected GitHub integration. The default branch is `main`; the starting head was `479ae53e1932acec5745da3813180a7402eaea6`, pushed on 28 December 2026. The repository has 317 recursive tree entries, 25 files under `docs/`, no open issues or pull requests, and the connected account has push permission.
