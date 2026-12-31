@@ -22,6 +22,8 @@ cleanup() {
   dropdb --maintenance-db="service=$SAI_TEST_RESTORE_SERVICE" --if-exists "$RESTORE_DB" >/dev/null 2>&1 || true
   dropdb --maintenance-db="service=$SAI_TEST_RESTORE_SERVICE" --if-exists "$EXISTING_DB" >/dev/null 2>&1 || true
   dropdb --maintenance-db="service=$SAI_TEST_RESTORE_SERVICE" --if-exists "$UPPERCASE_DB" >/dev/null 2>&1 || true
+  dropdb --maintenance-db="service=$SAI_TEST_RESTORE_SERVICE" --if-exists "${RESTORE_DB}_relative" >/dev/null 2>&1 || true
+  dropdb --maintenance-db="service=$SAI_TEST_RESTORE_SERVICE" --if-exists "${RESTORE_DB}_dotdot" >/dev/null 2>&1 || true
   dropdb --maintenance-db="service=$SAI_TEST_RESTORE_SERVICE" --if-exists "$SOURCE_DB" >/dev/null 2>&1 || true
   rm -rf "$WORK_DIR"
 }
