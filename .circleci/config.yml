@@ -44,6 +44,16 @@ jobs:
     steps:
       - checkout
       - run:
+          name: Validate PostgreSQL recovery script syntax
+          command: |
+            for script in \
+              deploy/database/backup-sai-postgres.sh \
+              deploy/database/restore-sai-postgres.sh \
+              deploy/database/test-backup-restore.sh; do
+              bash -n "$script"
+              printf 'Shell syntax OK: %s\\n' "$script"
+            done
+      - run:
           name: Install PostgreSQL readiness client
           command: |
             apt-get update
